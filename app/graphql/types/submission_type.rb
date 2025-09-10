@@ -88,7 +88,7 @@ module Types
       end
     end
 
-    field :submission_histories_connection, SubmissionHistoryType.connection_type, null: true do
+    field :submission_histories_connection, SubmissionHistoryType.connection_type, null: false do
       argument :filter, SubmissionHistoryFilterInputType, required: false, default_value: {}
       argument :order_by, SubmissionHistoryOrderInputType, required: false
     end
@@ -125,13 +125,22 @@ module Types
     field :lti_asset_reports_connection,
           LtiAssetReportType.connection_type,
           "Lti Asset Reports with active processors, with assets preloaded",
-          null: true
-    def lti_asset_reports_connection
+          null: true do
+      argument :latest, Boolean, required: false, default_value: false, description: "When true, returns only the asset reports of the latest submission attempt (as students would see them)"
+    end
+    def lti_asset_reports_connection(latest: false)
       load_association(:root_account).then do |root_account|
-        if root_account.feature_enabled?(:lti_asset_processor) && object.assignment.context.grants_right?(current_user, :manage_grades)
-          # We may need to adjust this in the future to allow students
-          # to see their own reports
-          Loaders::SubmissionLtiAssetReportsLoader.load(submission.id)
+        next unless root_account.feature_enabled?(:lti_asset_processor)
+
+        if object.assignment.context.grants_any_right?(current_user, :manage_grades, :view_all_grades)
+          if latest
+            # This is used when the student Grades is visited by a grader. Not implemented yet.
+            next
+          else
+            Loaders::SubmissionLtiAssetReportsLoader.load(object.id)
+          end
+        elsif object.user_can_read_grade?(current_user)
+          Loaders::SubmissionLtiAssetReportsStudentLoader.load(object.id)
         end
       end
     end
@@ -159,9 +168,36 @@ module Types
       end
     end
 
-    field :auto_grade_submission_errors, [String], null: false, description: "Issues related to the submission"
-    def auto_grade_submission_errors
+    field :auto_grade_submission_issues, Types::EligibilityIssueType, null: true, description: "Issues related to the submission"
+    def auto_grade_submission_issues
       GraphQLHelpers::AutoGradeEligibilityHelper.validate_submission(submission:)
+    end
+
+    field :auto_grade_submission_errors, [String], null: false, description: "Errors related to the submission"
+    def auto_grade_submission_errors
+      issues = GraphQLHelpers::AutoGradeEligibilityHelper.validate_submission(submission:)
+      issues ? [issues[:message]] : []
+    end
+
+    field :provisional_grades_connection, Types::ProvisionalGradeType.connection_type, null: true
+    def provisional_grades_connection
+      load_association(:assignment).then do
+        if submission.assignment.moderated_grading?
+          # The current user is an admin or moderator
+          if submission.assignment.permits_moderation?(current_user)
+            # Load all provisional grades for the submission
+            # (admins/moderators can see all grades)
+            load_association(:provisional_grades)
+          elsif submission.assignment.moderation_graders.where(user: current_user).exists?
+            # For provisional graders, only load their own grades
+            Loaders::SubmissionLoaders::ProvisionalGradesLoader.for(current_user).load(submission.id)
+          else
+            nil
+          end
+        else
+          nil
+        end
+      end
     end
   end
 end

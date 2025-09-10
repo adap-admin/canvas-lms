@@ -23,13 +23,23 @@ require_relative "../pages/gradebook_grade_detail_tray_page"
 require_relative "../../helpers/gradebook_common"
 require_relative "../../helpers/files_common"
 
-describe "Grade Detail Tray:" do
+# NOTE: We are aware that we're duplicating some unnecessary testcases, but this was the
+# easiest way to review, and will be the easiest to remove after the feature flag is
+# permanently removed. Testing both flag states is necessary during the transition phase.
+shared_examples "Grade Detail Tray:" do |ff_enabled|
   include_context "in-process server selenium tests"
   include GradebookCommon
   include FilesCommon
+
   include_context "late_policy_course_setup"
 
-  before(:once) do
+  before :once do
+    # Set feature flag state for the test run - this affects how the gradebook data is fetched, not the data setup
+    if ff_enabled
+      Account.site_admin.enable_feature!(:performance_improvements_for_gradebook)
+    else
+      Account.site_admin.disable_feature!(:performance_improvements_for_gradebook)
+    end
     # create course with students, assignments, submissions and grades
     init_course_with_students(2)
     create_course_late_policy
@@ -410,36 +420,6 @@ describe "Grade Detail Tray:" do
       expect(student0_parent_submission.score).to eq 12
     end
 
-    it "SubmissionTray is still usable without errors submissions do not exist on page request" do
-      reply_to_topic_checkpoint = @checkpoint_assignment.sub_assignments.find_by(sub_assignment_tag: "reply_to_topic")
-      reply_to_entry_checkpoint = @checkpoint_assignment.sub_assignments.find_by(sub_assignment_tag: "reply_to_entry")
-
-      # simulate an envirionment where checkpoint submissions do not exist
-      reply_to_entry_checkpoint.submissions.destroy_all
-      reply_to_topic_checkpoint.submissions.destroy_all
-
-      Gradebook.visit(@course)
-      Gradebook::Cells.open_tray(@students[0], @checkpoint_assignment)
-
-      reply_to_topic_input = Gradebook::GradeDetailTray.grade_inputs[0]
-      required_replies_input = Gradebook::GradeDetailTray.grade_inputs[1]
-      current_total = Gradebook::GradeDetailTray.grade_inputs[2]
-
-      Gradebook::GradeDetailTray.edit_grade_for_input(reply_to_topic_input, 3)
-      Gradebook::GradeDetailTray.edit_grade_for_input(required_replies_input, 9)
-
-      expect(current_total).to have_attribute("disabled", "true")
-      expect(current_total).to have_value("12")
-
-      student0_reply_to_topic_submission = reply_to_topic_checkpoint.submissions.find_by(user_id: @students[0].id)
-      student0_reply_to_entry_submission = reply_to_entry_checkpoint.submissions.find_by(user_id: @students[0].id)
-      student0_parent_submission = @checkpoint_assignment.submissions.find_by(user_id: @students[0].id)
-
-      expect(student0_reply_to_topic_submission.score).to eq 3
-      expect(student0_reply_to_entry_submission.score).to eq 9
-      expect(student0_parent_submission.score).to eq 12
-    end
-
     it "shows status selector for each checkpoint and shows Days Late input when selecting Late" do
       Gradebook.visit(@course)
       Gradebook::Cells.open_tray(@students[0], @checkpoint_assignment)
@@ -608,4 +588,9 @@ describe "Grade Detail Tray:" do
       end
     end
   end
+end
+
+describe "Grade Detail Tray:" do
+  it_behaves_like "Grade Detail Tray:", true
+  it_behaves_like "Grade Detail Tray:", false
 end

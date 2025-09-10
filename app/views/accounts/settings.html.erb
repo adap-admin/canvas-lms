@@ -35,9 +35,11 @@
     end
   )
 %>
+
 <% provide :right_side do %>
   <%= render :partial => "additional_settings_right_side" %>
 <% end %>
+
 <h1 class='screenreader-only'><%= t(:page_header_title, "Account Settings") %></h1>
 
 <style type="text/css" media="screen">
@@ -236,6 +238,11 @@
                     </td>
                   </tr>
                   <tr>
+                    <td colspan="2"><%= settings.check_box :restrict_grading_scheme_editing_to_admins, :checked => @account.settings[:restrict_grading_scheme_editing_to_admins] %>
+                    <%= settings.label :restrict_grading_scheme_editing_to_admins, :en => "Don't let teachers modify grading schemes" %>
+                    </td>
+                  </tr>
+                  <tr>
                     <td colspan="2"><%= settings.check_box :allow_sending_scores_in_emails, :checked => @account.settings[:allow_sending_scores_in_emails] != false %>
                     <%= settings.label :allow_sending_scores_in_emails, :en => "Students can opt-in to receiving scores in email notifications" %>
                     </td>
@@ -370,6 +377,26 @@
                   <% end %>
                 <% end %>
 
+                <% if @account.root_account.feature_enabled?(:course_pace_enable_from_account_setting) %>
+                  <%= settings.fields_for :enable_course_paces do |r| %>
+                    <% hash = @account.enable_course_paces %>
+                    <% disabled = hash[:locked] && hash[:inherited] %>
+                    <tr>
+                      <td colspan="2"><%= r.check_box :value, :checked => hash[:value], :disabled => disabled %>
+                        <%= r.label :value, t("Course pacing allowed") %>
+                      </td>
+                    </tr>
+                    <% unless disabled %>
+                      <tr>
+                        <td colspan="2" class="sub_checkbox">
+                          <%= r.check_box :locked, :checked => hash[:locked] %>
+                          <%= r.label :locked, :en => "Lock this setting for sub-accounts and courses" %>
+                        </td>
+                      </tr>
+                    <% end %>
+                  <% end %>
+                <% end %>
+
                 <%= settings.fields_for :enable_offline_web_export do |r| %>
                   <% hash = @account.enable_offline_web_export %>
                   <% disabled = hash[:locked] && hash[:inherited] %>
@@ -457,6 +484,12 @@
                     <td colspan="2">
                       <%= settings.check_box :limit_personal_access_tokens, checked: @account.limit_personal_access_tokens? %>
                       <%= settings.label :limit_personal_access_tokens, t("Limit personal access token creation to Admins.") %>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td colspan="2">
+                      <%= settings.check_box :restrict_personal_access_tokens_from_students, checked: @account.restrict_personal_access_tokens_from_students? %>
+                      <%= settings.label :restrict_personal_access_tokens_from_students, t("Restrict students from creating personal access tokens.") %>
                     </td>
                   </tr>
                 <% end%>
@@ -616,6 +649,16 @@
               </div>
             </div>
 
+            <% if @account.primary_settings_root_account? &&
+                  !@account.site_admin? &&
+                  Account.site_admin.grants_right?(@current_user, session, :read) &&  # Until the end of the EAP, only Instructure will be able to see this option.
+                  @account.grants_right?(@current_user, :manage_account_settings) %>
+              <div>
+                <%= settings.check_box :enable_content_a11y_checker, :checked => @account.settings[:enable_content_a11y_checker] %>
+                <%= settings.label :enable_content_a11y_checker, :en => "Content Accessibility Checker" %>
+              </div>
+            <% end %>
+
             <% if !@account.site_admin? && @account.feature_enabled?(:assign_to_differentiation_tags) %>
               <div>
                 <% diff_tags = @account.allow_assign_to_differentiation_tags %>
@@ -624,7 +667,17 @@
                   <%= diff.check_box :value, checked: diff_tags[:value], disabled: disabled %>
                   <%= diff.label :value, t("Differentiation Tags") %>
                 <% end %>
-                <div class="account_settings__help-text">
+                <div id="differentiation_tags_account_settings_warning_message" class="account_settings__diff-tags-help-text" data-diff-tags-originally-enabled="<%= diff_tags[:value] %>" <%= hidden(include_style: true) %>>
+                  <i class='icon-warning-borderless'></i>
+                  <div class="account_settings__diff-tags-help-text-container">
+                    <p>
+                      <%= t do %>
+                        Disabling tags will block users who have used tags to assign content from being able to modify that content (assignments, modules, etc) until the differentiation tags have been converted to be assigned to individual students or assigning via tag has been removed from that content. For more details, please refer to <a href="<%= t(:'#community.differentiation_tags_settings') %>" target="_blank">our documentation</a>.
+                      <% end %>
+                    </p>
+                  </div>
+                </div>
+                <div id="differentiation_tags_account_settings_description_message" class="account_settings__help-text">
                   <%= t("Differentiation Tags allow instructors to organize students by tags for a more personalized learning experience.") %>
                 </div>
                 <% unless disabled %>
@@ -811,6 +864,10 @@
                 <%= settings.check_box :enable_turnitin, :checked => @account.settings[:enable_turnitin] %>
                 <%= settings.label :enable_turnitin, :en => "Turnitin" %>
               </div>
+              <div>
+                <%= settings.check_box :suppress_assignments, :checked => @account.settings[:suppress_assignments] %>
+                <%= settings.label :suppress_assignments, :en => "Allow assignments to be suppressed" %>
+              </div>
             <% end %>
           <% end %>
 
@@ -926,6 +983,48 @@
           <% end %>
         <% end %>
 
+        <% if Account.site_admin.feature_enabled?(:new_quizzes_separators) &&
+              !@account.site_admin? &&
+              @account.grants_right?(@current_user, :manage_account_settings) &&
+              @context.root_account.settings[:provision]&.key?(Account::SERVICE_IDS[:new_quizzes]) %>
+          <fieldset>
+            <legend><%= t(:new_quizzes_settings_title, "New Quizzes Settings") %></legend>
+            <table class="formtable narrow">
+              <%= f.fields_for :settings do |settings| %>
+                <%= settings.fields_for :decimal_separator do |ds| %>
+                  <tr>
+                    <td><%= ds.blabel :value, :decimal_separator_label, :en => "Decimal separator" %></td>
+                    <td>
+                      <%= ds.select :value, [[t(:decimal_separator_no_language_preference, "Not set (defaults to Language setting)"), nil],
+                                             [t(:decimal_separator_period, "Period (.) - Example: 123.45"), :period],
+                                             [t(:decimal_separator_comma, "Comma (,) - Example: 123,45"), :comma],
+                      ], :selected => @account.decimal_separator[:value] %>
+                      <p class="aside">
+                        <%= t("If the wrong separator is used (e.g., 1,5 instead of 1.5), student answers might be marked incorrect.") %>
+                      </p>
+                    </td>
+                  </tr>
+                <% end %>
+                <%= settings.fields_for :thousand_separator do |ds| %>
+                  <tr>
+                    <td><%= ds.blabel :value, :thousand_separator_label, :en => "Thousand separator" %></td>
+                    <td>
+                      <%= ds.select :value, [[t(:thousand_separator_no_language_preference, "Not set (defaults to Language setting)"), nil],
+                                             [t(:thousand_separator_period, "Period (.) - Example: 1.234.567"), :period],
+                                             [t(:thousand_separator_comma, "Comma (,) - Example: 1,234,567"), :comma],
+                                             [t(:thousand_separator_space, "Space ( ) - Example: 1 234 567"), :space],
+                      ], :selected => @account.thousand_separator[:value] %>
+                      <p class="aside">
+                        <%= t("If the wrong separator is used (e.g., 1,5 instead of 1.5), student answers might be marked incorrect.") %>
+                      </p>
+                    </td>
+                  </tr>
+                <% end %>
+              <% end %>
+            </table>
+          </fieldset>
+        <% end %>
+
         <% if !@account.site_admin? &&
             @account.primary_settings_root_account? &&
             @account.feature_allowed?(:submission_comment_emojis) &&
@@ -968,41 +1067,39 @@ acknowledge that you have read and agreed to the
           <div id="service_mount"></div>
         <% end %>
 
-        <% if @account.root_account.feature_enabled?(:course_templates) %>
-          <fieldset>
-            <h2 class="screenreader-only"><%= t('Course Template') %></h2>
-            <legend><%= t('Course Template') %></legend>
-            <%
-              disabled = []
-              options = []
+        <fieldset>
+          <h2 class="screenreader-only"><%= t('Course Template') %></h2>
+          <legend><%= t('Course Template') %></legend>
+          <%
+            disabled = []
+            options = []
 
-              if @account.root_account?
-                options << [t("No Template Selected"), nil]
-                disabled << nil unless @account.course_template_id.nil? || @account.grants_any_right?(@current_user, :delete_course_template, :edit_course_template)
-              else
-                options << [t("Inherit (%{course_name})", course_name: @account.parent_account.effective_course_template&.name || t("No Template Selected")), nil ]
-                options << [t("No Template Selected"), 0]
-                disabled.concat([0, nil]) unless @account.course_template_id == 0 || @account.grants_any_right?(@current_user, :delete_course_template, :edit_course_template)
-              end
+            if @account.root_account?
+              options << [t("No Template Selected"), nil]
+              disabled << nil unless @account.course_template_id.nil? || @account.grants_any_right?(@current_user, :delete_course_template, :edit_course_template)
+            else
+              options << [t("Inherit (%{course_name})", course_name: @account.parent_account.effective_course_template&.name || t("No Template Selected")), nil ]
+              options << [t("No Template Selected"), 0]
+              disabled.concat([0, nil]) unless @account.course_template_id == 0 || @account.grants_any_right?(@current_user, :delete_course_template, :edit_course_template)
+            end
 
-              visible_templates = @account.root_account.all_courses.templates
-                                          .order(Course.best_unicode_collation_key('courses.name'))
-                                          .pluck(:name, :id)
-              if @account.course_template_id && !@account.course_template_id.zero?  && !visible_templates.find { |_, id| @account.course_template_id == id }
-                visible_templates.unshift([@account.course_template.name, @account.course_template_id])
-              end
-              options.concat(visible_templates)
+            visible_templates = @account.root_account.all_courses.templates
+                                        .order(Course.best_unicode_collation_key('courses.name'))
+                                        .pluck(:name, :id)
+            if @account.course_template_id && !@account.course_template_id.zero?  && !visible_templates.find { |_, id| @account.course_template_id == id }
+              visible_templates.unshift([@account.course_template.name, @account.course_template_id])
+            end
+            options.concat(visible_templates)
 
-              unless @account.grants_right?(@current_user, :edit_course_template)
-                nonselected = visible_templates.map(&:last)
-                nonselected.delete(@account.course_template_id)
-                disabled.concat(nonselected)
-              end
-            %>
-            <%= f.select :course_template_id, options, disabled: disabled %>
-            <p><%= f.label :course_template_id, en: 'The selected course template will be used for all new courses' %></p>
-          </fieldset>
-        <% end %>
+            unless @account.grants_right?(@current_user, :edit_course_template)
+              nonselected = visible_templates.map(&:last)
+              nonselected.delete(@account.course_template_id)
+              disabled.concat(nonselected)
+            end
+          %>
+          <%= f.select :course_template_id, options, disabled: disabled %>
+          <p><%= f.label :course_template_id, en: 'The selected course template will be used for all new courses' %></p>
+        </fieldset>
 
         <% if @account.primary_settings_root_account? && !@account.site_admin? %>
           <fieldset>
@@ -1214,7 +1311,7 @@ acknowledge that you have read and agreed to the
           <div class="grid-row">
             <div class="col-xs-12 col-lg-4">
               <i id="course-roles-label"><%= t "Course roles" %></i>
-              <div class="ic-Checkbox-group" role="radiogroup" aria-labelledby="course-roles-label">
+              <div class="ic-Checkbox-group" role="group" aria-labelledby="course-roles-label">
                 <% @course_roles.each do |r| %>
                   <div class="ic-Form-control ic-Form-control--checkbox">
                     <%= check_box_tag "account_notification_roles[]", r[:id], false, { :class => "account_notification_role_cbx", :id => "account_notification_role_#{r[:id]}_cbx" } %>
@@ -1241,7 +1338,7 @@ acknowledge that you have read and agreed to the
             </div>
             <div class="col-xs-12 col-lg-4">
               <i id="account-roles-label"><%= t "Account roles" %></i>
-              <div class="ic-Checkbox-group" role="radiogroup" aria-labelledby="account-roles-label">
+              <div class="ic-Checkbox-group" role="group" aria-labelledby="account-roles-label">
                 <% @account_roles.each do |r| %>
                   <div class="ic-Form-control ic-Form-control--checkbox">
                     <%= check_box_tag "account_notification_roles[]", r[:id], false, { :class => "account_notification_role_cbx", :id => "account_notification_role_#{r[:id]}_cbx" } %>
@@ -1311,7 +1408,7 @@ acknowledge that you have read and agreed to the
       <% end %>
     <% end %>
     <ul class="announcements_list unstyled_list">
-      <%= will_paginate(@announcements, params: {anchor: "tab-announcements-mount"}) %>
+      <%= will_paginate(@announcements, params: {anchor: "tab-announcements"}) %>
       <% @announcements.each do |announcement| %>
         <li class="announcements_list_item">
           <div class="ic-notification ic-notification--admin-created ic-notification--<%= notification_container_classname(announcement) %>">
@@ -1328,7 +1425,7 @@ acknowledge that you have read and agreed to the
                     <%= announcement.subject %>
                   </h2>
                   <span class="notification_message">
-                    <%= user_content(announcement.message) %>
+                    <%= user_content(announcement.message, location: announcement.asset_string) %>
                   </span>
                   <% if can_do(@account, @current_user, :manage_alerts) %>
                     <div class="ic-notification__admin-actions">
@@ -1456,6 +1553,5 @@ acknowledge that you have read and agreed to the
     </div>
   <% end %>
 <% end %>
-</div>
-<div id="rqd_mount"></div>
 
+<div id="rqd_mount"></div>

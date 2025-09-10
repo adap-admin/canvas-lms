@@ -27,10 +27,10 @@ class ContextExternalTool < ActiveRecord::Base
   has_many :context_external_tool_placements, autosave: true
   has_many :lti_resource_links, class_name: "Lti::ResourceLink"
   has_many :progresses, as: :context, inverse_of: :context
-  has_many :lti_notice_handlers, class_name: "Lti::NoticeHandler"
-  has_many :lti_asset_processors, class_name: "Lti::AssetProcessor"
+  has_many :lti_notice_handlers, class_name: "Lti::NoticeHandler", dependent: :destroy
+  has_many :lti_asset_processors, class_name: "Lti::AssetProcessor", dependent: :destroy
   has_many :lti_asset_processor_eula_acceptances, class_name: "Lti::AssetProcessorEulaAcceptance", inverse_of: :context_external_tool, dependent: :destroy
-  has_many :context_controls, class_name: "Lti::ContextControl", inverse_of: :deployment, dependent: :destroy
+  has_many :context_controls, class_name: "Lti::ContextControl", inverse_of: :deployment
 
   has_one :estimated_duration, dependent: :destroy, inverse_of: :external_tool
 
@@ -40,6 +40,7 @@ class ContextExternalTool < ActiveRecord::Base
   belongs_to :lti_registration, class_name: "Lti::Registration"
 
   include MasterCourses::Restrictor
+
   restrict_columns :content, [:name, :description]
   restrict_columns :settings, %i[consumer_key shared_secret url domain settings]
 
@@ -82,6 +83,7 @@ class ContextExternalTool < ActiveRecord::Base
   # add_identity_hash needs to calculate off of other data in the object, so it
   # should always be the last field change callback to run
   before_save :infer_defaults, :add_identity_hash
+  after_destroy :soft_delete_associated_context_controls
   after_save :touch_context, :check_global_navigation_cache, :clear_tool_domain_cache
   after_commit :update_unified_tool_id, if: :update_unified_tool_id?
   validate :check_for_xml_error
@@ -119,12 +121,12 @@ class ContextExternalTool < ActiveRecord::Base
   CUSTOM_EXTENSION_KEYS = {
     file_menu: [:accept_media_types].freeze,
     editor_button: [:use_tray].freeze,
+    ActivityAssetProcessor: [:eula].freeze,
     submission_type_selection: [:description, :require_resource_selection].freeze,
   }.freeze
 
   DISABLED_STATE = "disabled"
   QUIZ_LTI = "Quizzes 2"
-  ANALYTICS_2 = "fd75124a-140e-470f-944c-114d2d93bb40"
   ADMIN_ANALYTICS = "admin-analytics"
   PREFERRED_LTI_VERSION = "1_3"
 
@@ -151,6 +153,37 @@ class ContextExternalTool < ActiveRecord::Base
 
   def related_account
     account || course&.account
+  end
+
+  def available_in_context?(context)
+    return true unless context.root_account.feature_enabled?(:lti_registrations_next)
+    return true unless lti_registration
+
+    control = Lti::ContextControl.nearest_control_for_registration(context, lti_registration, self)
+
+    # If we don't have a control, log to Sentry so that we can fix it.
+    # We expect there to be an automatically created control for each tool.
+    if control.nil?
+      Sentry.with_scope do |scope|
+        scope.set_tags(context_id: context.global_id)
+        scope.set_tags(lti_registration_id: lti_registration.global_id)
+        scope.set_context("tool", global_id)
+        Sentry.capture_message("ContextExternalTool#available_in_context", level: :warning)
+      end
+    end
+
+    # Given that we expect to have auto-created a control for each tool, which should
+    # have defaulted to "available," if we are missing a context control we assume that
+    # the tool is available.
+    control.nil? || control.available?
+  end
+
+  def primary_context_control
+    if context_type == "Course"
+      context_controls.find_by(course_id: context_id)
+    elsif context_type == "Account"
+      context_controls.find_by(account_id: context_id)
+    end
   end
 
   class << self
@@ -323,6 +356,7 @@ class ContextExternalTool < ActiveRecord::Base
 
   def extension_setting(type, property = nil)
     val = calculate_extension_setting(type, property)
+
     if property == :icon_url
       # make sure it's a valid url
       begin
@@ -599,7 +633,7 @@ class ContextExternalTool < ActiveRecord::Base
     if tool_hash[:error]
       @config_errors << [error_field, tool_hash[:error]]
     else
-      Importers::ContextExternalToolImporter.import_from_migration(tool_hash, context, nil, self)
+      Importers::ContextExternalToolImporter.import_from_migration(tool_hash, context, item: self, persist: false)
     end
     self.name = real_name unless real_name.blank?
   rescue CC::Importer::BLTIConverter::CCImportError => e
@@ -903,7 +937,7 @@ class ContextExternalTool < ActiveRecord::Base
     Lti::ContextControl
       .where(deployment_id: id)
       .update_all(workflow_state: "deleted")
-    save!
+    run_callbacks(:destroy) { save! }
   end
 
   def precedence
@@ -1182,12 +1216,9 @@ class ContextExternalTool < ActiveRecord::Base
 
   def feature_flag_enabled?(context = nil)
     context ||= self.context
-
-    if tool_id == ANALYTICS_2
-      context.feature_enabled?(:analytics_2) && !context.feature_enabled?(:analytics_2_lti_13_enabled)
-    elsif tool_id == ADMIN_ANALYTICS
-      if context.is_a?(Course) && context.feature_enabled?(:analytics_2_lti_13_enabled)
-        true
+    if tool_id == ADMIN_ANALYTICS
+      if context.is_a?(Course)
+        context.feature_enabled?(:analytics_2)
       else
         context.feature_enabled?(:admin_analytics)
       end
@@ -1369,6 +1400,22 @@ class ContextExternalTool < ActiveRecord::Base
     ).delete_suffix("/deployment")
   end
 
+  def eula_settings
+    extension_setting(:ActivityAssetProcessor, :eula)
+  end
+
+  def eula_enabled?
+    !!eula_settings&.dig("enabled")
+  end
+
+  def eula_launch_url
+    eula_settings&.dig("target_link_uri")&.to_s || launch_url
+  end
+
+  def eula_custom_fields
+    eula_settings&.dig("custom_fields")&.transform_values(&:to_s) || {}
+  end
+
   private
 
   # Locally and in OSS installations, this can be configured in config/dynamic_settings.yml.
@@ -1420,5 +1467,9 @@ class ContextExternalTool < ActiveRecord::Base
 
     fields_for_utid = %w[tool_id name domain url settings]
     !!saved_changes.keys.intersect?(fields_for_utid)
+  end
+
+  def soft_delete_associated_context_controls
+    context_controls.active.in_batches.update_all(workflow_state: "deleted", updated_at: Time.current)
   end
 end

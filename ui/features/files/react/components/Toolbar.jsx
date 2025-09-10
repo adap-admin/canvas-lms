@@ -39,6 +39,7 @@ import {ltiState} from '@canvas/lti/jquery/messages'
 import doFetchApi from '@canvas/do-fetch-api-effect'
 import {showFlashError} from '@canvas/alerts/react/FlashAlert'
 import {reloadWindow} from '@canvas/util/globalUtils'
+import filesEnv from '@canvas/files/react/modules/filesEnv'
 
 const I18n = createI18nScope('react_files')
 
@@ -53,6 +54,13 @@ export default class Toolbar extends React.Component {
     userCanEditFilesForContext: PropTypes.bool,
     userCanDeleteFilesForContext: PropTypes.bool,
     userCanRestrictFilesForContext: PropTypes.bool,
+  }
+
+  constructor(props) {
+    super(props)
+    this.usageRightsBtnRef = React.createRef()
+    this.previewLinkRef = React.createRef()
+    this.searchTermRef = React.createRef()
   }
 
   UNSAFE_componentWillMount() {
@@ -141,17 +149,19 @@ export default class Toolbar extends React.Component {
       />
     )
 
-    return this.props.modalOptions.openModal(contents, () => this.refs.usageRightsBtn.focus())
+    return this.props.modalOptions.openModal(contents, () =>
+      this.usageRightsBtnRef.current?.focus(),
+    )
   }
 
   openPreview() {
-    FocusStore.setItemToFocus(this.refs.previewLink)
+    FocusStore.setItemToFocus(this.previewLinkRef.current)
     const queryString = $.param(this.props.getPreviewQuery())
     page(`${this.props.getPreviewRoute()}?${queryString}`)
   }
 
   onSubmitSearch() {
-    const searchTerm = this.refs.searchTerm.value
+    const searchTerm = this.searchTermRef.current?.value || ''
     page(`/search?search_term=${searchTerm}`)
   }
 
@@ -236,10 +246,16 @@ export default class Toolbar extends React.Component {
     const phoneHiddenSet = classnames({
       'hidden-phone': this.showingButtons,
     })
-    if (canManage) {
+
+    const showToggleButton =
+      ENV.FEATURES?.files_a11y_rewrite_toggle &&
+      ENV.FEATURES?.files_a11y_rewrite &&
+      ENV.current_user_id
+
+    if (canManage || showToggleButton) {
       return (
         <div className="ef-actions">
-          {ENV.FEATURES?.files_a11y_rewrite_toggle && ENV.FEATURES?.files_a11y_rewrite && (
+          {showToggleButton && (
             <button
               type="button"
               className="btn btn-switch-to-new-files-page"
@@ -249,24 +265,29 @@ export default class Toolbar extends React.Component {
               <span className={phoneHiddenSet}>{I18n.t('Switch to New Files Page')}</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => this.addFolder()}
-            className="btn btn-add-folder"
-            aria-label={I18n.t('Add Folder')}
-          >
-            <i className="icon-plus" />
-            &nbsp;
-            <span className={phoneHiddenSet}>{I18n.t('Folder')}</span>
-          </button>
-
-          <UploadButton
-            currentFolder={this.props.currentFolder}
-            showingButtons={!!this.showingButtons}
-            contextId={this.props.contextId}
-            contextType={this.props.contextType}
-          />
-          {this.renderTrayToolsMenu()}
+          {canManage && (
+            <>
+              <button
+                type="button"
+                onClick={() => this.addFolder()}
+                className="btn btn-add-folder"
+                aria-label={I18n.t('Add Folder')}
+              >
+                <i className="icon-plus" />
+                &nbsp;
+                <span className={phoneHiddenSet}>{I18n.t('Folder')}</span>
+              </button>
+              {!filesEnv.userFileAccessRestricted && (
+                <UploadButton
+                  currentFolder={this.props.currentFolder}
+                  showingButtons={!!this.showingButtons}
+                  contextId={this.props.contextId}
+                  contextType={this.props.contextType}
+                />
+              )}
+              {this.renderTrayToolsMenu()}
+            </>
+          )}
         </div>
       )
     }
@@ -297,7 +318,7 @@ export default class Toolbar extends React.Component {
     if (canManage) {
       return (
         <button
-          ref="usageRightsBtn"
+          ref={this.usageRightsBtnRef}
           type="button"
           disabled={!this.showingButtons}
           className="Toolbar__ManageUsageRights ui-button btn-rights"
@@ -417,6 +438,8 @@ export default class Toolbar extends React.Component {
       userCanDeleteFilesForContext,
     } = this.props
 
+    const isAccessRestricted = filesEnv.userFileAccessRestricted
+
     const canManage = permission => {
       return permission && !submissionsFolderSelected && !restrictedByMasterCourse
     }
@@ -450,7 +473,7 @@ export default class Toolbar extends React.Component {
             placeholder={I18n.t('Search for files')}
             aria-label={I18n.t('Search for files')}
             type="search"
-            ref="searchTerm"
+            ref={this.searchTermRef}
             className="ic-Input"
             defaultValue={this.props.query.search_term}
           />
@@ -465,7 +488,7 @@ export default class Toolbar extends React.Component {
             {/* TODO: use InstUI button */}
             {/* eslint-disable-next-line jsx-a11y/anchor-is-valid */}
             <a
-              ref="previewLink"
+              ref={this.previewLinkRef}
               href="#"
               onClick={!selectedItemIsFolder ? preventDefault(() => this.openPreview()) : () => {}}
               className={viewBtnClasses}
@@ -480,8 +503,9 @@ export default class Toolbar extends React.Component {
             </a>
 
             {this.renderManageAccessPermissionsButton(canManage(userCanRestrictFilesForContext))}
-            {this.renderDownloadButton()}
-            {this.renderCopyCourseButton(canManage(userCanEditFilesForContext))}
+            {!isAccessRestricted && this.renderDownloadButton()}
+            {!isAccessRestricted &&
+              this.renderCopyCourseButton(canManage(userCanEditFilesForContext))}
             {this.renderManageUsageRightsButton(
               canManage(userCanEditFilesForContext && this.props.usageRightsRequiredForContext),
             )}

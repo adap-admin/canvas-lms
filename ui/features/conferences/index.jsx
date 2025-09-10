@@ -25,10 +25,8 @@ import ConferenceCollection from './backbone/collections/ConferenceCollection'
 import Conference from './backbone/models/Conference'
 import ConferenceView from './backbone/views/ConferenceView'
 import ConcludedConferenceView from './backbone/views/ConcludedConferenceView'
-import EditConferenceView from './backbone/views/EditConferenceView'
 import '@canvas/jquery/jquery.ajaxJSON'
 import '@canvas/jquery/jquery.instructure_forms'
-import 'jqueryui/dialog'
 import '@canvas/jquery/jquery.instructure_misc_helpers'
 import '@canvas/jquery-keycodes'
 import '@canvas/loading-image'
@@ -44,88 +42,83 @@ import {initializeTopNavPortalWithDefaults} from '@canvas/top-navigation/react/T
 
 const I18n = createI18nScope('conferences')
 
-if (ENV.can_create_conferences) {
-  if (ENV.render_alternatives) {
-    const node = document.getElementById('conference-alternatives-container')
-    if (!node) {
-      throw new Error('Could not find #conference-alternatives-container')
-    }
-    renderConferenceAlternatives(node)
-  }
-}
-
-const ConferencesRouter = Backbone.Router.extend({
-  routes: {
-    '': 'index',
-    'conference_:id': 'edit',
-  },
-
-  editView: null,
-  currentConferences: null,
-  concludedConferences: null,
-
-  initialize() {
-    this.close = this.close.bind(this)
-    // populate the conference list with inital set of data
-    this.editView = new EditConferenceView()
-
-    this.currentConferences = new ConferenceCollection(ENV.current_conferences)
-    this.currentConferences.on('change', () => {
-      // focus if edit finalized (element is redrawn so we find by id)
-      if (this.editConferenceId) {
-        $(`#new-conference-list div[data-id=${this.editConferenceId}] .al-trigger`).focus()
+ready(() => {
+  if (ENV.can_create_conferences) {
+    if (ENV.render_alternatives) {
+      const node = document.getElementById('conference-alternatives-container')
+      if (!node) {
+        throw new Error('Could not find #conference-alternatives-container')
       }
-    })
-    let view = (this.currentView = new CollectionView({
-      el: $('#new-conference-list'),
-      itemView: ConferenceView,
-      collection: this.currentConferences,
-      emptyMessage: I18n.t('no_new_conferences', 'There are no new conferences'),
-      listClassName: 'ig-list',
-    }))
-    view.render()
-
-    this.concludedConferences = new ConferenceCollection(ENV.concluded_conferences)
-    view = this.concludedView = new CollectionView({
-      el: $('#concluded-conference-list'),
-      itemView: ConcludedConferenceView,
-      collection: this.concludedConferences,
-      emptyMessage: I18n.t('no_concluded_conferences', 'There are no concluded conferences'),
-      listClassName: 'ig-list',
-    })
-    view.render()
-
-    $.screenReaderFlashMessage(
-      I18n.t(
-        'notifications.inaccessible',
-        'Warning: This page contains third-party content which is not accessible to screen readers.',
-      ),
-      20000,
-    )
-
-    const handleBreadCrumbSetter = ({getCrumbs, setCrumbs}) => {
-      const currentCrumbs = getCrumbs()
-      currentCrumbs.at(-1).url = ''
-      setCrumbs(currentCrumbs)
+      renderConferenceAlternatives(node)
     }
+  }
 
-    initializeTopNavPortalWithDefaults({
-      getBreadCrumbSetter: handleBreadCrumbSetter,
-      useStudentView: true,
-    })
+  const ConferencesRouter = Backbone.Router.extend({
+    routes: {
+      '': 'index',
+      'conference_:id': 'edit',
+    },
 
-    $('.new-conference-btn').on('click', () => this.create())
-  },
+    editView: null,
+    currentConferences: null,
+    concludedConferences: null,
 
-  index() {
-    this.editView.close()
-  },
+    initialize() {
+      this.close = this.close.bind(this)
+      // populate the conference list with inital set of data
 
-  create() {
-    const conference = new Conference(clone(ENV.default_conference))
-    conference.once('startSync', () => this.currentConferences.unshift(conference))
-    if (conference.get('permissions').create) {
-      if (ENV.bbb_modal_update) {
+      this.currentConferences = new ConferenceCollection(ENV.current_conferences)
+      this.currentConferences.on('change', () => {
+        // focus if edit finalized (element is redrawn so we find by id)
+        if (this.editConferenceId) {
+          $(`#new-conference-list div[data-id=${this.editConferenceId}] .al-trigger`).focus()
+        }
+      })
+      let view = (this.currentView = new CollectionView({
+        el: $('#new-conference-list'),
+        itemView: ConferenceView,
+        collection: this.currentConferences,
+        emptyMessage: I18n.t('no_new_conferences', 'There are no new conferences'),
+        listClassName: 'ig-list',
+      }))
+      view.render()
+
+      this.concludedConferences = new ConferenceCollection(ENV.concluded_conferences)
+      view = this.concludedView = new CollectionView({
+        el: $('#concluded-conference-list'),
+        itemView: ConcludedConferenceView,
+        collection: this.concludedConferences,
+        emptyMessage: I18n.t('no_concluded_conferences', 'There are no concluded conferences'),
+        listClassName: 'ig-list',
+      })
+      view.render()
+
+      $.screenReaderFlashMessage(
+        I18n.t(
+          'notifications.inaccessible',
+          'Warning: This page contains third-party content which is not accessible to screen readers.',
+        ),
+        20000,
+      )
+
+      const handleBreadCrumbSetter = ({getCrumbs, setCrumbs}) => {
+        const currentCrumbs = getCrumbs()
+        currentCrumbs.at(-1).url = ''
+        setCrumbs(currentCrumbs)
+      }
+
+      initializeTopNavPortalWithDefaults({
+        getBreadCrumbSetter: handleBreadCrumbSetter,
+        useStudentView: true,
+      })
+
+      $('.new-conference-btn').on('click', () => this.create())
+    },
+
+    create() {
+      const conference = new Conference(clone(ENV.default_conference))
+      conference.once('startSync', () => this.currentConferences.unshift(conference))
+      if (conference.get('permissions').create) {
         const {attributes} = conference
 
         const availableAttendeesList = ENV.users.map(({id, name}) => {
@@ -263,23 +256,19 @@ const ConferencesRouter = Backbone.Router.extend({
           />,
           document.getElementById('react-conference-modal-container'),
         )
-      } else {
-        this.editView.show(conference)
       }
-    }
-  },
+    },
 
-  edit(conference) {
-    conference =
-      this.currentConferences.get(conference) || this.concludedConferences.get(conference)
-    if (!conference) return
-    if (!conference.get('permissions').update) {
-      // reached when a user without edit permissions navigates
-      // to a specific conference's url directly
-      $(`#conf_${conference.get('id')}`)[0].scrollIntoView()
-      return
-    }
-    if (ENV.bbb_modal_update) {
+    edit(conference) {
+      conference =
+        this.currentConferences.get(conference) || this.concludedConferences.get(conference)
+      if (!conference) return
+      if (!conference.get('permissions').update) {
+        // reached when a user without edit permissions navigates
+        // to a specific conference's url directly
+        $(`#conf_${conference.get('id')}`)[0].scrollIntoView()
+        return
+      }
       const {attributes} = conference
       const options = []
       const invitationOptions = []
@@ -465,19 +454,14 @@ const ConferencesRouter = Backbone.Router.extend({
         />,
         document.getElementById('react-conference-modal-container'),
       )
-    } else {
-      this.editConferenceId = conference.get('id')
-      this.editView.show(conference, {isEditing: true})
-    }
-  },
+    },
 
-  close(conference) {
-    this.currentConferences.remove(conference)
-    this.concludedConferences.unshift(conference)
-  },
-})
+    close(conference) {
+      this.currentConferences.remove(conference)
+      this.concludedConferences.unshift(conference)
+    },
+  })
 
-ready(() => {
   window.router = new ConferencesRouter()
   Backbone.history.start()
 })

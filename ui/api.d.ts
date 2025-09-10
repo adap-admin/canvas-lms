@@ -43,6 +43,8 @@ export type Enrollment = Readonly<{
   updated_at: string
   user_id: string
   grades: {
+    // *_grades are represented as strings in the backend, but for some reason they are defined as
+    // number here
     html_url: string
     current_grade: null | number
     current_score: null | number
@@ -63,7 +65,7 @@ export type Student = Readonly<{
   group_ids: string[]
   id: string
   integration_id: null | string
-  login_id: string
+  login_id: string | null
   short_name: string
   sis_import_id: null | string
   sis_user_id: null | string
@@ -134,6 +136,7 @@ export type StudentGroupCategory = Readonly<{
   self_signup: null | string
   sis_group_category_id: null | string
   sis_import_id: null | string
+  non_collaborative: null | boolean
 }>
 
 export type StudentGroupMap = {
@@ -221,7 +224,7 @@ export type Assignment = Readonly<{
   original_lti_resource_link_id: null | string
   original_quiz_id: null | string
   peer_reviews: boolean
-  points_possible: number
+  points_possible: number | null
   position: number
   post_to_sis: boolean
   published: boolean
@@ -229,6 +232,7 @@ export type Assignment = Readonly<{
   secure_params: string
   sis_assignment_id: null | string
   submission_types: string[]
+  suppress_assignment: boolean
   submissions_download_url: string
   unlock_at: null | string
   unpublishable: boolean
@@ -294,6 +298,7 @@ export type AttachmentData = Readonly<{
 }>
 
 export type Attachment = {
+  _id: string
   canvadoc_url?: string
   comment_id?: string
   content_type: string
@@ -421,7 +426,7 @@ export type Submission = Readonly<{
   entered_score: null | number
   grade_matches_current_submission: boolean
   gradeLocked: boolean
-  grading_period_id: string
+  grading_period_id: string | null
   grading_type: GradingType
   has_originality_report: boolean
   has_postable_comments: boolean
@@ -445,7 +450,6 @@ export type Submission = Readonly<{
   sub_assignment_submissions?: SubAssignmentSubmission[]
 }> & {
   assignedAssessments?: AssignedAssessments[]
-  attempt?: number
   excused: boolean
   external_tool_url?: string
   grade: string | null
@@ -458,6 +462,7 @@ export type Submission = Readonly<{
   rawGrade: string | null
   submission_comments: SubmissionComment[]
   submitted_at: null | Date
+  // this type is possibly wrong, it should be Record<string, TurnitinAsset>...
   turnitin_data?: TurnitinAsset & {
     // TODO: refactor to separate out the dynamic object
     [key: string]: any
@@ -754,3 +759,47 @@ export type SisImport = {
   diff_row_count_threshold: number
   user: User
 }
+
+export type ExperienceSummary = {
+  current_app: string
+  available_apps: string[]
+}
+
+export type SwitchExperienceResponse = {
+  experience: string
+}
+
+export type YoutubeEmbed = Readonly<{
+  path: string
+  src: string
+  resource_type: string
+  field: string
+  id: number
+  resource_group_key: string
+  converted?: boolean
+  converted_at?: string
+}>
+
+export type YoutubeScanResource = Readonly<{
+  id: number
+  name: string
+  type: string
+  content_url: string
+  count: number
+  converted_count?: number
+  failed?: boolean
+  embeds: Array<YoutubeEmbed>
+}>
+
+export type YoutubeScanWorkflowState = 'completed' | 'failed' | 'queued' | 'running'
+
+export type YoutubeScanResultReport = Readonly<{
+  workflow_state: YoutubeScanWorkflowState | null
+  resources: Array<YoutubeScanResource>
+  total_count: number | null
+  total_converted?: number
+  id: number
+  page: number
+  per_page: number
+  total_pages: number
+}>

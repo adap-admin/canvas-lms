@@ -80,6 +80,27 @@ describe Types::FileType do
     ).not_to include("verifier=#{uuid}")
   end
 
+  it "add a location query param to url if file_association_access feature flag is enabled" do
+    file.root_account.enable_feature!(:file_association_access)
+    file_type = GraphQLTypeTester.new(file, current_user: @teacher, in_app: true, domain_root_account: Account.default, asset_location: "course_#{file.context_id}")
+    expect(
+      file_type.resolve("url", request: ActionDispatch::TestRequest.create, current_user: @student)
+    ).to include("location=course_#{file.context_id}")
+  end
+
+  it "does not add a location query param to url if file_association_access feature flag is disabled" do
+    file.root_account.disable_feature!(:file_association_access)
+    file.root_account.disable_feature!(:disable_adding_uuid_verifier_in_api)
+    file_type = GraphQLTypeTester.new(file, current_user: @teacher, in_app: true, domain_root_account: Account.default, asset_location: "course_#{file.context_id}")
+    resolver = file_type.resolve("url", request: ActionDispatch::TestRequest.create, current_user: @student)
+    expect(
+      resolver
+    ).not_to include("location")
+    expect(
+      resolver
+    ).to include("verifier=#{file.uuid}")
+  end
+
   it "returns nil for the url if the file is locked" do
     file.locked = true
     file.save!
@@ -94,6 +115,30 @@ describe Types::FileType do
     expect(
       f_type.resolve("thumbnailUrl", request: ActionDispatch::TestRequest.create, current_user: @student).start_with?("http://localhost/images/thumbnails/show")
     ).to be true
+  end
+
+  it "prevents N+1 queries when loading thumbnail URLs for multiple files" do
+    # Create multiple files
+    files = Array.new(5) do |i|
+      attachment_with_context(course, uploaded_data: stub_png_data, content_type: "image/png", filename: "test#{i}.png")
+    end
+
+    # Count queries that match any thumbnail queries
+    query_count = 0
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _start, _finish, _id, payload|
+      query_count += 1 if /SELECT.*thumbnails/.match?(payload[:sql])
+    end
+
+    # Test the ThumbnailLoader directly using GraphQL::Batch
+    GraphQL::Batch.batch do
+      files.each do |file|
+        Loaders::ThumbnailLoader.for.load(file).then(&:thumbnail)
+      end
+    end
+
+    # Should have at most 1 bulk query instead of N individual queries
+    expect(query_count).to be <= 1
+    ActiveSupport::Notifications.unsubscribe(subscriber)
   end
 
   describe "url" do

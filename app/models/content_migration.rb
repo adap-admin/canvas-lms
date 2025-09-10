@@ -574,6 +574,14 @@ class ContentMigration < ActiveRecord::Base
     migration_settings[:migration_ids_to_import][:copy][asset_type][mig_id] = "1"
   end
 
+  def import_module?(mig_id)
+    import_object?("context_modules", mig_id) || import_object?("modules", mig_id)
+  end
+
+  def import_module_item?(mig_id)
+    import_object?("module_items", mig_id)
+  end
+
   def is_set?(option)
     Canvas::Plugin.value_to_boolean option
   end
@@ -810,6 +818,12 @@ class ContentMigration < ActiveRecord::Base
           Rails.logger.debug { "skipping deletion sync for #{content.asset_string} due to there are active Alignments to Content" }
           add_skipped_item(child_tag)
         else
+          if content.is_a?(Attachment)
+            Attachment.not_deleted_content_tags_for_attachments([content.id]).find_each do |tag|
+              tag.skip_downstream_changes!
+              tag.destroy
+            end
+          end
           Rails.logger.debug("syncing deletion of #{content.asset_string} from master course")
           content.skip_downstream_changes! if content.respond_to?(:skip_downstream_changes!)
           content.destroy
@@ -1258,9 +1272,6 @@ class ContentMigration < ActiveRecord::Base
     dest_id = dest_asset_fields[:id]
 
     mapping[key][src_id] = dest_id if src_id.present?
-
-    return unless asset_map_v2?
-
     mapping[key][mig_id] = {
       source: src_asset_fields,
       destination: dest_asset_fields
@@ -1370,40 +1381,32 @@ class ContentMigration < ActiveRecord::Base
 
   def asset_map_url(generate_if_needed: false)
     generate_asset_map if !asset_map_attachment && generate_if_needed
-    asset_map_attachment && file_download_url(
-      asset_map_attachment,
-      {
-        verifier: asset_map_attachment.uuid,
-        download: "1",
-        download_frd: "1",
-        host: context.root_account.domain(ApplicationController.test_cluster_name)
-      }
-    )
-  end
+    return nil unless asset_map_attachment
 
-  def asset_map_v2?
-    Account.site_admin.feature_enabled?(:content_migration_asset_map_v2)
+    options = {
+      download: "1",
+      download_frd: "1",
+      host: context.root_account.domain(ApplicationController.test_cluster_name)
+    }
+    options[:verifier] = asset_map_attachment.uuid unless context.root_account.feature_enabled?(:disable_adding_uuid_verifier_in_api)
+    file_download_url(asset_map_attachment, options)
   end
 
   def generate_asset_map
     data = asset_id_mapping
     return if data.nil?
 
+    root_folder = Folder.root_folders(context).first
     payload = {
       "source_host" => source_course&.root_account&.domain(ApplicationController.test_cluster_name),
       "source_course" => source_course_id&.to_s,
-      "contains_migration_ids" => Account.site_admin.feature_enabled?(:content_migration_asset_map_v2),
       "resource_mapping" => data,
-      "migration_user_uuid" => user&.uuid
+      "migration_user_uuid" => user&.uuid,
+      "destination_course" => context.id.to_s,
+      "destination_hosts" => destination_hosts,
+      "attachment_path_id_lookup" => migration_settings[:attachment_path_id_lookup].presence || attachment_path_id_lookup
     }
-
-    if asset_map_v2?
-      payload["destination_course"] = context.id.to_s
-      payload["destination_hosts"] = destination_hosts
-      root_folder = Folder.root_folders(context).first
-      payload["destination_root_folder"] = root_folder.name + "/" if root_folder
-      payload["attachment_path_id_lookup"] = migration_settings[:attachment_path_id_lookup].presence || attachment_path_id_lookup
-    end
+    payload["destination_root_folder"] = root_folder.name + "/" if root_folder
 
     self.asset_map_attachment = Attachment.new(context: self, filename: "asset_map.json")
     Attachments::Storage.store_for_attachment(asset_map_attachment, StringIO.new(payload.to_json))

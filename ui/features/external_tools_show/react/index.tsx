@@ -31,6 +31,7 @@ import {
 type ENVType = {
   ACCOUNT_LEVEL_MASTERY_SCALES: boolean
   ASSIGNMENT_ID: string
+  ASSIGNMENT_POINTS?: number
   COURSE_ID: string
   PERMISSIONS: {
     manage_rubrics: boolean
@@ -44,6 +45,7 @@ type ENVType = {
   rubric_association: RubricAssociationUnderscore
   rubric_self_assessment_ff_enabled: boolean
   context_asset_string: string
+  current_user_id: string
 }
 declare const ENV: ENVType
 
@@ -71,7 +73,6 @@ $(() => {
     const assignmentRubric = envRubric
       ? {
           ...mapRubricUnderscoredKeysToCamelCase(ENV.assigned_rubric),
-          can_update: ENV.assigned_rubric?.can_update,
           association_count: ENV.assigned_rubric?.association_count,
         }
       : undefined
@@ -82,13 +83,13 @@ $(() => {
     createOrUpdateRoot(
       'enhanced-rubric-assignment-edit-mount-point',
       <RubricAssignmentContainer
-        accountMasterScalesEnabled={ENV.ACCOUNT_LEVEL_MASTERY_SCALES}
         assignmentId={ENV.ASSIGNMENT_ID}
         assignmentRubric={assignmentRubric}
         assignmentRubricAssociation={assignmentRubricAssociation}
+        assignmentPointsPossible={ENV.ASSIGNMENT_POINTS}
         canManageRubrics={ENV.PERMISSIONS?.manage_rubrics}
-        contextAssetString={ENV.context_asset_string}
         courseId={ENV.COURSE_ID}
+        currentUserId={ENV.current_user_id}
         rubricSelfAssessmentFFEnabled={ENV.rubric_self_assessment_ff_enabled}
         aiRubricsEnabled={ENV.ai_rubrics_enabled}
       />,

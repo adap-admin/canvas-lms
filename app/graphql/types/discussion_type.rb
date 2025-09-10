@@ -52,6 +52,7 @@ module Types
     implements Interfaces::TimestampInterface
     implements Interfaces::ModuleItemInterface
     implements Interfaces::LegacyIDInterface
+    implements Interfaces::AssignedDatesInterface
 
     include Rails.application.routes.url_helpers
     include Canvas::LockExplanation
@@ -151,6 +152,31 @@ module Types
     field :reply_to_entry_required_count, Integer, null: false
     def reply_to_entry_required_count
       object.root_topic ? object.root_topic.reply_to_entry_required_count : object.reply_to_entry_required_count
+    end
+
+    field :submissions_connection, SubmissionType.connection_type, null: true do
+      description "submissions for this assignment"
+      argument :filter, SubmissionSearchFilterInputType, required: false
+      argument :order_by, [SubmissionSearchOrderInputType], required: false
+    end
+    def submissions_connection(filter: nil, order_by: nil)
+      return nil if current_user.nil? || object.assignment.nil?
+
+      filter = filter.to_h
+      order_by ||= []
+      filter[:states] ||= DEFAULT_SUBMISSION_STATES
+      filter[:states] = filter[:states] + ["unsubmitted"].freeze if filter[:include_unsubmitted]
+      filter[:order_by] = order_by.map(&:to_h)
+      SubmissionSearch.new(object.assignment, current_user, session, filter).search
+    end
+
+    field :checkpoints, [CheckpointType], "a list of checkpoints(also known as sub_assignments) that belong to this discussion", null: true
+    def checkpoints
+      load_association(:assignment).then do |assignment|
+        if assignment&.context&.discussion_checkpoints_enabled?
+          assignment.ordered_sub_assignments
+        end
+      end
     end
 
     field :assignment, Types::AssignmentType, null: true
@@ -336,7 +362,8 @@ module Types
 
     field :can_unpublish, Boolean, null: false
     def can_unpublish
-      object.can_unpublish?
+      # Use batch loader to avoid N+1 queries when checking multiple topics
+      Loaders::DiscussionTopicLoaders::CanUnpublishLoader.for(object.context).load(object.id)
     end
 
     field :can_reply_anonymously, Boolean, null: false
@@ -429,12 +456,19 @@ module Types
     end
 
     def sort_order
-      object.sort_order.to_sym || DiscussionTopic::SortOrder::DESC.to_sym
+      object.sort_order.to_sym
     end
 
     field :participant, Types::DiscussionParticipantType, null: true
     def participant
       object.participant(current_user) || object.update_or_create_participant(current_user:)
+    end
+
+    field :pinned_entries, [Types::DiscussionEntryType], null: true
+    def pinned_entries
+      return [] unless object.context.feature_enabled?(:discussion_pin_post)
+
+      object.pinned_entries
     end
   end
 end

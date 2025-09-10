@@ -17,8 +17,10 @@
  */
 
 import {EnvContentMigrations} from './ContentMigrations'
+import {EnvAccessibilityChecker} from './EnvAccessibilityChecker'
 import {EnvAccounts} from './EnvAccounts'
 import {EnvAlerts} from './EnvAlerts'
+import {EnvAms} from './EnvAms'
 import {EnvAssignments} from './EnvAssignments'
 import {EnvChangePassword} from './EnvChangePassword'
 import {EnvCommon} from './EnvCommon'
@@ -40,6 +42,8 @@ import {EnvReleaseNotes} from './EnvReleaseNotes'
 import {EnvSmartSearch} from './EnvSmartSearch'
 import {EnvUserMerge} from './EnvUserMerge'
 import {EnvWikiPages} from './EnvWikiPages'
+import {EnvAuthentication} from './EnvAuthentication'
+import {EnvWidgetDashboard} from './EnvWidgetDashboard'
 
 /**
  * Top level ENV variable.
@@ -57,6 +61,8 @@ export type GlobalEnv =
     // Individual typescript files can narrow the type of ENV to include them
     Partial<
       EnvAccounts &
+        EnvAms &
+        EnvAccessibilityChecker &
         EnvAssignments &
         EnvCourse &
         EnvCoursePaces &
@@ -78,5 +84,7 @@ export type GlobalEnv =
         EnvUserMerge &
         EnvLtiRegistrations &
         EnvSmartSearch &
-        EnvHorizon
+        EnvHorizon &
+        EnvAuthentication &
+        EnvWidgetDashboard
     >

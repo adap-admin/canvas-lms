@@ -74,10 +74,10 @@ describe AssignmentOverrideApplicator do
     @module_override
   end
 
-  def create_assignment(*args)
+  def create_assignment(*)
     # need to make sure it doesn't invalidate the cache right away
     Timecop.freeze(5.seconds.ago) do
-      assignment_model(*args)
+      assignment_model(*)
     end
   end
 
@@ -1635,6 +1635,12 @@ describe AssignmentOverrideApplicator do
     it "fallbacks on the assignment's due_at" do
       due_at = AssignmentOverrideApplicator.overridden_due_at(@assignment, [@override])
       expect(due_at).to eq @assignment.due_at
+    end
+
+    it "does not fall back on assignment's due_at if only module overrides exist" do
+      @override.context_module_id = 123
+      due_at = AssignmentOverrideApplicator.overridden_due_at(@assignment, [@override])
+      expect(due_at).to eq @override.due_at
     end
 
     it "recognizes overrides with overridden-but-nil due_at" do

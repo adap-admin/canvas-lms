@@ -165,6 +165,7 @@ RSpec.shared_examples "DiscussionType" do
                                                  context: @course,
                                                  user: @teacher,
                                                  editor: @teacher,
+                                                 saving_user: @teacher,
                                                  attachment:,
                                                  is_anonymous_author: true)
       discussion_type = GraphQLTypeTester.new(discussion_topic, current_user: @teacher, domain_root_account: attachment.root_account)
@@ -177,7 +178,7 @@ RSpec.shared_examples "DiscussionType" do
   it "returns if the current user requires an initial post" do
     discussion.update!(require_initial_post: true)
     student_in_course(active_all: true)
-    discussion.discussion_entries.create!(message: "other student entry", user: @student)
+    discussion.discussion_entries.create!(message: "other student entry", user: @student, saving_user: @student)
 
     student_in_course(active_all: true)
     type_with_student = GraphQLTypeTester.new(discussion, current_user: @student)
@@ -185,7 +186,7 @@ RSpec.shared_examples "DiscussionType" do
     expect(type_with_student.resolve("initialPostRequiredForCurrentUser")).to be true
     expect(type_with_student.resolve("discussionEntriesConnection { nodes { message } }").count).to eq 0
 
-    discussion.discussion_entries.create!(message: "Here is my entry", user: @student)
+    discussion.discussion_entries.create!(message: "Here is my entry", user: @student, saving_user: @student)
     expect(type_with_student.resolve("initialPostRequiredForCurrentUser")).to be false
     expect(type_with_student.resolve("discussionEntriesConnection { nodes { message } }").count).to eq 2
   end
@@ -230,23 +231,21 @@ RSpec.shared_examples "DiscussionType" do
   end
 
   it "orders root_entries by their created_at" do
-    de = discussion.discussion_entries.create!(message: "root entry", user: @teacher)
-    de2 = discussion.discussion_entries.create!(message: "root entry", user: @teacher)
-    de3 = discussion.discussion_entries.create!(message: "root entry", user: @teacher)
+    de = discussion.discussion_entries.create!(message: "root entry", user: @teacher, saving_user: @teacher)
+    de2 = discussion.discussion_entries.create!(message: "root entry", user: @teacher, saving_user: @teacher)
+    de3 = discussion.discussion_entries.create!(message: "root entry", user: @teacher, saving_user: @teacher)
     # adding a discussion entry should NOT impact sort order of root entries
-    discussion.discussion_entries.create!(message: "sub entry", user: @teacher, parent_id: de2.id)
+    discussion.discussion_entries.create!(message: "sub entry", user: @teacher, parent_id: de2.id, saving_user: @teacher)
     discussion.update!(sort_order: "asc", sort_order_locked: true)
-    Account.site_admin.enable_feature!(:discussion_default_sort)
     expect(discussion_type.resolve("discussionEntriesConnection(rootEntries: true) { nodes { _id } }")).to eq [de.id, de2.id, de3.id].map(&:to_s)
     discussion.update!(sort_order: "desc")
     expect(discussion_type.resolve("discussionEntriesConnection(rootEntries: true) { nodes { _id } }")).to eq [de3.id, de2.id, de.id].map(&:to_s)
-    discussion.discussion_entries.create!(message: "sub entry", user: @teacher, parent_id: de3.id)
+    discussion.discussion_entries.create!(message: "sub entry", user: @teacher, parent_id: de3.id, saving_user: @teacher)
     expect(discussion_type.resolve("discussionEntriesConnection(rootEntries: true) { nodes { _id } }")).to eq [de3.id, de2.id, de.id].map(&:to_s)
-    Account.site_admin.disable_feature!(:discussion_default_sort)
   end
 
   it "loads discussion_entry_drafts" do
-    de = discussion.discussion_entries.create!(message: "root entry", user: @teacher)
+    de = discussion.discussion_entries.create!(message: "root entry", user: @teacher, saving_user: @teacher)
     dr = DiscussionEntryDraft.upsert_draft(user: @teacher, topic: discussion, message: "hey")
     dr2 = DiscussionEntryDraft.upsert_draft(user: @teacher, topic: discussion, message: "hooo", parent: de)
     dr3 = DiscussionEntryDraft.upsert_draft(user: @teacher, topic: discussion, message: "party now", entry: de)
@@ -259,8 +258,8 @@ RSpec.shared_examples "DiscussionType" do
   end
 
   it "allows querying root discussion entries" do
-    de = discussion.discussion_entries.create!(message: "root entry", user: @teacher)
-    discussion.discussion_entries.create!(message: "sub entry", user: @teacher, parent_id: de.id)
+    de = discussion.discussion_entries.create!(message: "root entry", user: @teacher, saving_user: @teacher)
+    discussion.discussion_entries.create!(message: "sub entry", user: @teacher, parent_id: de.id, saving_user: @teacher)
 
     result = discussion_type.resolve("discussionEntriesConnection(rootEntries:true) { nodes { message } }")
     expect(result.count).to be 1
@@ -974,9 +973,133 @@ describe Types::DiscussionType do
     end
   end
 
+  context "submissions_connection" do
+    before(:once) do
+      course_with_teacher(active_all: true)
+
+      @student = student_in_course(active_all: true).user
+
+      @topic = discussion_topic_model(context: @course)
+      @assignment = assignment_model(course: @course)
+      @topic.assignment = @assignment
+      @topic.save!
+
+      @assignment.submissions.where(user_id: @student.id).delete_all
+      @submission = @assignment.submissions.create!(
+        user: @student,
+        submission_type: "online_text_entry",
+        body: "This is a test submission",
+        workflow_state: "submitted"
+      )
+
+      @teacher_type = GraphQLTypeTester.new(@topic, current_user: @teacher)
+      @student_type = GraphQLTypeTester.new(@topic, current_user: @student)
+    end
+
+    it "returns nil when user is not logged in" do
+      guest_type = GraphQLTypeTester.new(@topic, current_user: nil)
+      expect(guest_type.resolve("submissionsConnection { nodes { _id } }")).to be_nil
+    end
+
+    it "returns nil when topic has no assignment" do
+      topic_without_assignment = discussion_topic_model(context: @course)
+      student_type = GraphQLTypeTester.new(topic_without_assignment, current_user: @student)
+      expect(student_type.resolve("submissionsConnection { nodes { _id } }")).to be_nil
+    end
+
+    it "returns submissions for the teacher" do
+      submission_in_db = Submission.find_by(id: @submission.id)
+      expect(submission_in_db).not_to be_nil
+      expect(submission_in_db.user_id).to eq(@student.id)
+
+      submission_ids = @teacher_type.resolve("submissionsConnection { nodes { _id } }")
+      expect(submission_ids).to include(@submission.id.to_s)
+    end
+
+    it "returns the student's own submission" do
+      submission_ids = @student_type.resolve("submissionsConnection { nodes { _id } }")
+      expect(submission_ids).to include(@submission.id.to_s)
+    end
+
+    it "applies filters correctly" do
+      @submission.update!(score: 10, workflow_state: "graded")
+      filter_query = "submissionsConnection(filter: {states: [graded]}) { nodes { _id } }"
+      submission_ids = @teacher_type.resolve(filter_query)
+      expect(submission_ids).to include(@submission.id.to_s)
+    end
+  end
+
   context "checkpoints" do
     before do
       course_with_teacher(active_all: true)
+      @student = student_in_course(active_all: true).user
+    end
+
+    describe "checkpoints field" do
+      before(:once) do
+        @topic = discussion_topic_model(context: @course)
+        @assignment = assignment_model(course: @course)
+        @topic.assignment = @assignment
+        @topic.save!
+        @teacher_type = GraphQLTypeTester.new(@topic, current_user: @teacher)
+      end
+
+      it "returns nil when checkpoints are not enabled" do
+        allow_any_instance_of(Course).to receive(:discussion_checkpoints_enabled?).and_return(false)
+        expect(@teacher_type.resolve("checkpoints { name }")).to be_nil
+      end
+
+      it "returns checkpoints when enabled" do
+        allow_any_instance_of(Course).to receive(:discussion_checkpoints_enabled?).and_return(true)
+
+        # Set up assignment for sub-assignments
+        @assignment.update!(has_sub_assignments: true)
+
+        # Create sub-assignments using the association
+        @assignment.sub_assignments.create!(
+          context: @course,
+          title: "Reply to Topic",
+          points_possible: 5,
+          sub_assignment_tag: CheckpointLabels::REPLY_TO_TOPIC
+        )
+
+        @assignment.sub_assignments.create!(
+          context: @course,
+          title: "Reply to Entry",
+          points_possible: 10,
+          sub_assignment_tag: CheckpointLabels::REPLY_TO_ENTRY
+        )
+
+        # Refresh the topic to ensure associations are loaded
+        @topic.reload
+        @assignment.reload
+
+        checkpoint_names = @teacher_type.resolve("checkpoints { name }")
+        expect(checkpoint_names).to include("Reply to Topic", "Reply to Entry")
+      end
+
+      it "returns correct checkpoint data including details" do
+        allow_any_instance_of(Course).to receive(:discussion_checkpoints_enabled?).and_return(true)
+
+        # Set up assignment for sub-assignments
+        @assignment.update!(has_sub_assignments: true)
+
+        # Create a single sub-assignment for detailed testing
+        @assignment.sub_assignments.create!(
+          context: @course,
+          title: "Reply to Topic",
+          points_possible: 5,
+          sub_assignment_tag: CheckpointLabels::REPLY_TO_TOPIC
+        )
+
+        # Refresh from database
+        @topic.reload
+        @assignment.reload
+
+        expect(@teacher_type.resolve("checkpoints { name }")).to include("Reply to Topic")
+        expect(@teacher_type.resolve("checkpoints { pointsPossible }")).to include(5)
+        expect(@teacher_type.resolve("checkpoints { tag }")).to include("reply_to_topic")
+      end
     end
 
     it "returns the reply to entry required count" do
@@ -1032,8 +1155,6 @@ describe Types::DiscussionType do
       @account = Account.create!
       @group = Group.create!(name: "Admin Group", context: @account)
       @group_student, @group_teacher = create_users(2, return_type: :record)
-      puts @group_teacher
-      puts "Hello"
       group.bulk_add_users_to_group([@group_teacher, @group_student])
 
       @group_topic = DiscussionTopic.create!(title: "Admin Group Topic", context: group, user: @group_teacher, editor: @group_teacher)
@@ -1041,7 +1162,6 @@ describe Types::DiscussionType do
     end
 
     it "returns the correct htmlUrl for" do
-      puts @group_topic
       discussion_type = GraphQLTypeTester.new(
         @group_topic,
         current_user: @group_teacher,
@@ -1053,6 +1173,56 @@ describe Types::DiscussionType do
       entries_url.each do |entry|
         expect(entry).to end_with("/groups/#{@group.id}/users/#{@group_student.id}")
       end
+    end
+  end
+
+  describe "assignedToDates field" do
+    before(:once) do
+      course_with_teacher(active_all: true)
+      student_in_course(course: @course, active_all: true)
+    end
+
+    let(:graded_discussion) { DiscussionTopic.create_graded_topic!(course: @course, title: "Graded Discussion") }
+    let(:discussion_type) { GraphQLTypeTester.new(graded_discussion, current_user: @student) }
+
+    context "for graded discussions with assignments" do
+      it "returns standardized date hash" do
+        result = discussion_type.resolve("assignedToDates { id dueAt title base }")
+        expect(result).to be_an(Array)
+        expect(result.length).to eq(1)
+      end
+    end
+
+    context "for ungraded discussions" do
+      let(:ungraded_discussion) { @course.discussion_topics.create!(title: "Ungraded Discussion") }
+      let(:ungraded_discussion_type) { GraphQLTypeTester.new(ungraded_discussion, current_user: @student) }
+
+      it "returns nil for discussions without assignments" do
+        expect(ungraded_discussion_type.resolve("assignedToDates { id }")).to be_nil
+      end
+    end
+  end
+
+  describe "pinned entries" do
+    before(:once) do
+      course_with_teacher(active_all: true)
+    end
+
+    let(:discussion) { @course.discussion_topics.create!(title: "Topic with pinned entries") }
+    let(:discussion_type) { GraphQLTypeTester.new(discussion, current_user: @teacher) }
+
+    it "return pinned entries" do
+      Account.site_admin.enable_feature!(:discussion_pin_post)
+      entry = discussion.discussion_entries.create!(message: "This is it", pinned_by: @teacher, pin_type: "reply")
+
+      expect(discussion_type.resolve("pinnedEntries { _id }")).to eq([entry.id.to_s])
+    end
+
+    it "return an empty array when the feature is disabled" do
+      Account.site_admin.disable_feature!(:discussion_pin_post)
+      discussion.discussion_entries.create!(message: "This is it", pinned_by: @teacher, pin_type: "reply")
+
+      expect(discussion_type.resolve("pinnedEntries { _id }")).to eq([])
     end
   end
 end

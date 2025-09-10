@@ -54,7 +54,9 @@ describe "Differentiation Tag Management" do
 
     @single_tag_with_long_name = @course.group_categories.create!(name: "tag with a really long truncated name", non_collaborative: true)
     @single_tag_with_long_name_1 = @course.groups.create!(name: "tag with a really long truncated name variant", group_category: @single_tag_with_long_name)
-    @single_tag_with_long_name_2 = @course.groups.create!(name: "tag with a really long truncated name variant", group_category: @single_tag_with_long_name)
+
+    # Add @single_tag_2 to the long name category so we have a second tag for testing without breaking single tag behavior
+    @single_tag_2 = @course.groups.create!(name: "my tag 2", group_category: @single_tag_with_long_name)
   end
 
   describe "in the people page" do
@@ -336,13 +338,6 @@ describe "Differentiation Tag Management" do
           expect(f("body")).to contain_jqcss("[data-testid='differentiation-tag-pagination']")
         end
 
-        it "opens the edit modal when the + tag variant button is pressed" do
-          fj("button:contains('+ Add a variant')").click
-          wait_for_ajaximations
-
-          expect(fj("span:contains('Edit Tag')")).to be_displayed
-        end
-
         it "shows an empty state if there are no categories" do
           @course.differentiation_tag_categories.destroy_all
           refresh_page
@@ -399,10 +394,25 @@ describe "Differentiation Tag Management" do
           f("button[data-testid='user-diff-tag-manager-tag-as-button']").click
           wait_for_ajaximations
 
+          force_click("span:contains('#{@single_tag_2.name}')")
+          wait_for_ajaximations
+
+          expect(@student.current_differentiation_tag_memberships.pluck(:group_id)).to include @single_tag_2.id
+        end
+
+        it "Removes a single tag from the selected user" do
+          # First, add the tag to the student
+          @single_tag_1.add_user(@student)
+
+          f("input[type='checkbox'][aria-label='Select #{@student.name}']").click
+          expect(f("input[type='checkbox'][aria-label='Select #{@student.name}']").attribute("checked")).to be_truthy
+          f("button[data-testid='user-diff-tag-manager-tag-as-button']").click
+          wait_for_ajaximations
+
           force_click("span:contains('#{@single_tag_1.name}')")
           wait_for_ajaximations
 
-          expect(@student.current_differentiation_tag_memberships.pluck(:group_id)).to include @single_tag_1.id
+          expect(@student.current_differentiation_tag_memberships.pluck(:group_id)).not_to include @single_tag_1.id
         end
 
         it "Adds a multiple tag variant to the selected user" do
@@ -439,8 +449,12 @@ describe "Differentiation Tag Management" do
           # remove the user from the tag
           f("a[aria-label='View #{@student.name} user tags']").click
           wait_for_ajaximations
+
+          # Wait for the user tags modal to load and find the remove button for the specific tag
+          keep_trying_until { element_exists?("button[data-testid='user-tag-#{@multiple_tags_1.id}']") }
           f("button[data-testid='user-tag-#{@multiple_tags_1.id}']").click
           wait_for_ajaximations
+
           expect(fj("h2:contains('Remove Tag')")).to be_displayed
           fj("button:contains('Confirm')").click
           wait_for_ajaximations
@@ -661,6 +675,8 @@ describe "Differentiation Tag Management" do
             ff("button[data-testid='remove-tag']")[0].click
             wait_for_ajaximations
 
+            f("[data-testid='continue-warning-modal']").click
+
             fj("button:contains('Save')").click
             wait_for_ajaximations
 
@@ -681,6 +697,8 @@ describe "Differentiation Tag Management" do
             # Delete the second tag variant via its remove button (updated selector)
             ff("button[data-testid='remove-tag']")[0].click
             wait_for_ajaximations
+
+            f("[data-testid='continue-warning-modal']").click
 
             # Add a new tag variant (updated button text)
             fj("button:contains('+ Add another tag')").click
@@ -721,6 +739,81 @@ describe "Differentiation Tag Management" do
 
             expect(fj("h2:contains('Create Tag')")).to be_displayed
             expect(f(".flashalert-message")).to be_displayed
+          end
+
+          it "Displays an info alert if tag variant limit is reached", :ignore_js_errors do
+            multiple_tags_full = @course.group_categories.create!(name: "Project Tags", non_collaborative: true)
+            (1..10).each do |x|
+              @course.groups.create!(name: x, group_category: multiple_tags_full)
+            end
+            refresh_page
+
+            fj("button:contains('Manage Tags')").click
+            wait_for_ajaximations
+            f("button[aria-label='Edit tag set: #{multiple_tags_full.name}']").click
+            wait_for_ajaximations
+
+            expect(f("body")).not_to contain_jqcss("button:contains('+ Add another tag')")
+
+            expect(fj("div:contains('Variant limit reached. Current limit is #{Group.MAX_VARIANTS_PER_TAG_CATEGORY}')")).to be_displayed
+          end
+
+          it "Displays an error message for tag limit", :ignore_js_errors do
+            tags_to_create = GroupCategory.MAX_DIFFERENTIATION_TAG_PER_COURSE - @multiple_tags.max_diff_tag_validation_count
+            (1..tags_to_create).each do |x|
+              st = @course.group_categories.create!(name: "st #{x}", non_collaborative: true)
+              @course.groups.create!(name: "st #{x}", group_category: st)
+            end
+            expect(@multiple_tags.max_diff_tag_validation_count).to eq GroupCategory.MAX_DIFFERENTIATION_TAG_PER_COURSE
+
+            fj("button:contains('+ Tag')").click
+            wait_for_ajaximations
+
+            tag_input = f("[data-testid='tag-name-input']")
+            tag_input.send_keys("No more tags")
+            fj("button:contains('Save')").click
+            wait_for_ajaximations
+            expect(f(".flashalert-message")).to be_displayed
+            expect(fj("p:contains('Validation failed: You have reached the tag limit for this course')")).to be_displayed
+          end
+
+          it "focus the edit button after tag creation" do
+            fj("button:contains('+ Tag')").click
+            wait_for_ajaximations
+
+            expect(fj("h2:contains('Create Tag')")).to be_displayed
+
+            tag_input = f("[data-testid='tag-name-input']")
+            tag_input.send_keys("New Single Tag")
+
+            fj("button:contains('Save')").click
+            wait_for_ajaximations
+
+            # Verify that the modal is closed and the new tag is visible in the tray
+            expect(f("body")).not_to contain_jqcss("h2:contains('Create Tag')")
+            expect(fj("span:contains('New Single Tag')")).to be_displayed
+
+            active_element = driver.switch_to.active_element
+            expect(active_element.attribute("data-testid")).to eq "edit-button-tag-cat-#{GroupCategory.last.id}"
+
+            fj("button:contains('+ Tag')").click
+            wait_for_ajaximations
+
+            expect(fj("h2:contains('Create Tag')")).to be_displayed
+
+            tag_input = f("[data-testid='tag-name-input']")
+            tag_input.send_keys("New Single Tag 2")
+
+            fj("button:contains('Save')").click
+            wait_for_ajaximations
+
+            # Verify that the modal is closed and the new tag is visible in the tray
+            expect(f("body")).not_to contain_jqcss("h2:contains('Create Tag')")
+            expect(fj("span:contains('New Single Tag 2')")).to be_displayed
+
+            # Verify that focus is returned to the new tag on another page
+            active_element = driver.switch_to.active_element
+            expect(active_element.attribute("data-testid")).to eq "edit-button-tag-cat-#{GroupCategory.last.id}"
           end
         end
       end
@@ -767,8 +860,8 @@ describe "Differentiation Tag Management" do
           f("input[type='checkbox'][aria-label='Select #{@student.name}']").click
           expect(f("input[type='checkbox'][aria-label='Select #{@student.name}']").attribute("checked")).to be_truthy
           # Use the role filter dropdown (assumed to have id 'role-filter') to filter by "Student"
-          student_role_id = Role.where(name: "StudentEnrollment", root_account_id: @course.account.root_account.id).first.id
-          click_option("select[name=enrollment_role_id]", student_role_id.to_s, :value)
+          student_role_name = Role.role_data(@course, @teacher).find { |r| r[:name] == "StudentEnrollment" }[:label]
+          click_option("#people-filter-select", student_role_name, :text)
           wait_for_ajaximations
 
           # Check the second student from the filtered results
@@ -776,7 +869,7 @@ describe "Differentiation Tag Management" do
           expect(f("input[type='checkbox'][aria-label='Select #{@other_student.name}']").attribute("checked")).to be_truthy
 
           # Clear the role filter by selecting "All"
-          click_option("select[name=enrollment_role_id]", "All Roles")
+          click_option("#people-filter-select", "All Roles")
           wait_for_ajaximations
 
           # Verify that both checkboxes remain checked

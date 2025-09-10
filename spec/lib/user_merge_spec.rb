@@ -41,11 +41,7 @@ describe UserMerge do
       merger = user_model
       mergeme = UserMerge.from(user2)
       mergeme.into(user1, merger:, source: "this spec")
-      expected_result = if RUBY_VERSION >= "3.4.0"
-                          "{merger_id: #{merger.id}, source: \"this spec\"}"
-                        else
-                          "{:merger_id=>#{merger.id}, :source=>\"this spec\"}"
-                        end
+      expected_result = "{merger_id: #{merger.id}, source: \"this spec\"}"
       expect(mergeme.merge_data.items.find_by(item_type: "logs").item).to eq expected_result
     end
 
@@ -137,7 +133,7 @@ describe UserMerge do
     end
 
     it "moves access tokens to the new user" do
-      at = AccessToken.create!(user: user2, developer_key: DeveloperKey.default)
+      at = AccessToken.create!(user: user2, developer_key: DeveloperKey.default, purpose: "test")
       UserMerge.from(user2).into(user1)
       at.reload
       expect(at.user_id).to eq user1.id
@@ -1284,11 +1280,14 @@ describe UserMerge do
                                                 uploaded_data: StringIO.new("unique_data"))
       end
 
-      UserMerge.from(user1).into(@user2)
+      expect do
+        UserMerge.from(user1).into(@user2)
+      end.to change { Delayed::Job.where(tag: "Attachment.migrate_attachments").count }.by(1)
+
       run_jobs
 
-      # 3 from user1, and 3 from @user2
-      expect(@user2.attachments.not_deleted.count).to eq 6
+      # 2 from user1 (since the identical one didn't copy), and 3 from @user2
+      expect(@user2.attachments.not_deleted.count).to eq 5
 
       new_user2_attachment1 = @user2.attachments.not_deleted.detect { |a| a.md5 == user1_attachment2.md5 && a.id != @user2_attachment2.id }
       expect(new_user2_attachment1.root_attachment).to eq @user2_attachment2

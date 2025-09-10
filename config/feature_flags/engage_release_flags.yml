@@ -2,11 +2,13 @@
 assignment_enhancements_teacher_view:
   state: hidden
   applies_to: RootAccount
+  shadow: true
   display_name: Assignment Enhancements Teacher View (Saved)
   description: Updates to the Teacher saved view of assignments.
 assignment_edit_enhancements_teacher_view:
   state: hidden
   applies_to: RootAccount
+  shadow: true
   display_name: Assignment Enhancements Teacher View (Create/Edit)
   description: Updates to the Teacher create/edit view of assignments.
 assign_to_differentiation_tags:
@@ -28,6 +30,7 @@ self_signup_deadline:
 people_page_modernization:
   state: hidden
   applies_to: Account
+  shadow: true
   display_name: People Page Modernization
   description: People page modernization
 deprecate_context_groups_old_view:
@@ -35,14 +38,21 @@ deprecate_context_groups_old_view:
   applies_to: SiteAdmin
   display_name: Deprecate Legacy View of Context Groups
   description: Removes dead code from the context groups view that is no longer used.
-checkpoints_group_discussions:
+peer_review_allocation_and_grading:
   state: hidden
-  applies_to: Account
+  applies_to: Course
   shadow: true
-  display_name: Checkpoints Group Discussions
-  description: Allows instructors to create group discussions with checkpoints.
+  display_name: Peer Review Allocation and Grading
+  description: Enable dynamic peer review allocation and separate due dates and grading for a streamlined, flexible review experience.
+updated_mastery_connect_icon:
+  state: hidden
+  applies_to: SiteAdmin
+  display_name: Updated Mastery Connect Icon
+  description: If set, displays updated mastery connect icon
   environments:
+    ci:
+      state: allowed_on
     development:
       state: allowed_on
-    ci:
+    test:
       state: allowed_on

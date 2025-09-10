@@ -549,7 +549,7 @@ module Api
     end
   end
 
-  def media_comment_json(media_object_or_hash)
+  def media_comment_json(media_object_or_hash, location: nil)
     media_object_or_hash = OpenStruct.new(media_object_or_hash) if media_object_or_hash.is_a?(Hash)
     convert_media_type = Attachment.mime_class(media_object_or_hash.media_type)
     {
@@ -560,7 +560,8 @@ module Api
       "url" => user_media_download_url(user_id: @current_user.id,
                                        entryId: media_object_or_hash.media_id,
                                        type: "mp4",
-                                       redirect: "1")
+                                       redirect: "1",
+                                       location: (location if @domain_root_account&.feature_enabled?(:file_association_access))),
     }
   end
 
@@ -665,11 +666,14 @@ module Api
                                     target_shard:)
     account = Context.get_account(context) || @domain_root_account
     include_mobile = !(respond_to?(:in_app?, true) && in_app?)
+    # Native mobile apps are detected via User-Agent strings
+    is_native_mobile_app = respond_to?(:native_app?, true) && native_app?
     Html::Content.rewrite_outgoing(
       html,
       account,
       url_helper,
       include_mobile:,
+      is_native_mobile_app:,
       rewrite_api_urls: options[:rewrite_api_urls]
     )
   end

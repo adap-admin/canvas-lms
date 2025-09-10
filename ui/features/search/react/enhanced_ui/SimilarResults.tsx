@@ -19,8 +19,8 @@
 import {Flex} from '@instructure/ui-flex'
 import type {Result} from '../types'
 import {useScope as createI18nScope} from '@canvas/i18n'
-import {Text} from '@instructure/ui-text'
 import ResultCard from './ResultCard'
+import {Heading} from '@instructure/ui-heading'
 
 const I18n = createI18nScope('SmartSearch')
 
@@ -34,19 +34,19 @@ export default function SimilarResults(props: Props) {
     return null
   }
   return (
-    <Flex gap="small" direction="column">
+    <Flex gap="sectionElements" direction="column">
       <Flex.Item>
-        <Text as="h2" size="x-large" weight="bold">
-          {I18n.t('Similar Results')}
-        </Text>
-        <Text>
-          {I18n.t(
-            'While not a direct match, these results could still provide useful information.',
-          )}
-        </Text>
+        <Heading variant="titleSection" level="h2">
+          {I18n.t('You may also be interested in')}
+        </Heading>
       </Flex.Item>
       {props.results.map((result, index) => (
-        <ResultCard key={index} result={result} searchTerm={props.searchTerm} />
+        <ResultCard
+          key={index}
+          result={result}
+          searchTerm={props.searchTerm}
+          resultType="similar"
+        />
       ))}
     </Flex>
   )

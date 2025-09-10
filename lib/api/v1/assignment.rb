@@ -64,6 +64,7 @@ module Api::V1::Assignment
       moderated_grading
       hide_in_gradebook
       omit_from_final_grade
+      suppress_assignment
       anonymous_instructor_annotations
       anonymous_grading
       allowed_attempts
@@ -131,7 +132,8 @@ module Api::V1::Assignment
       include_planner_override: false,
       include_can_edit: false,
       include_webhook_info: false,
-      include_assessment_requests: false
+      include_assessment_requests: false,
+      include_peer_review: false
     )
 
     if opts[:override_dates] && !assignment.new_record?
@@ -161,6 +163,7 @@ module Api::V1::Assignment
     hash["lti_context_id"] = assignment.lti_context_id if assignment.has_attribute?(:lti_context_id)
     hash["course_id"] = assignment.context_id
     hash["name"] = assignment.title
+    hash["suppress_assignment"] = assignment.suppress_assignment
     hash["submission_types"] = assignment.submission_types_array
     hash["has_submitted_submissions"] = assignment.has_submitted_submissions?
     hash["due_date_required"] = assignment.due_date_required?
@@ -358,6 +361,7 @@ module Api::V1::Assignment
 
     if opts[:include_discussion_topic] && assignment.discussion_topic?
       extend Api::V1::DiscussionTopics
+
       hash["discussion_topic"] = discussion_topic_api_json(
         assignment.discussion_topic,
         assignment.discussion_topic.context,
@@ -378,10 +382,10 @@ module Api::V1::Assignment
           hash["all_dates"] = []
 
           assignment.sub_assignments.each do |sub_assignment|
-            hash["all_dates"].concat(sub_assignment.formatted_dates_hash_visible_to(user))
+            hash["all_dates"].concat(sub_assignment.dates_hash_visible_to(user))
           end
         elsif override_count < ALL_DATES_LIMIT
-          hash["all_dates"] = assignment.formatted_dates_hash_visible_to(user)
+          hash["all_dates"] = assignment.dates_hash_visible_to(user)
         else
           hash["all_dates_count"] = override_count
         end
@@ -518,6 +522,17 @@ module Api::V1::Assignment
       hash["estimated_duration"] = estimated_duration_json(assignment.estimated_duration, user, session)
     end
 
+    if opts[:include_peer_review] && assignment.context.feature_enabled?(:peer_review_allocation_and_grading)
+      peer_review_sub_assignment = assignment.peer_review_sub_assignment
+      if peer_review_sub_assignment
+        # Exclude recursive peer_review_sub_assignment
+        sub_opts = opts.merge(include_peer_review: false)
+        peer_review_json = assignment_json(peer_review_sub_assignment, user, session, sub_opts)
+      end
+
+      hash["peer_review_sub_assignment"] = peer_review_json
+    end
+
     hash
   end
 
@@ -571,6 +586,7 @@ module Api::V1::Assignment
     peer_review_count
     automatic_peer_reviews
     intra_group_peer_reviews
+    peer_review
     grade_group_students_individually
     turnitin_enabled
     vericite_enabled
@@ -581,6 +597,7 @@ module Api::V1::Assignment
     integration_id
     hide_in_gradebook
     omit_from_final_grade
+    suppress_assignment
     anonymous_instructor_annotations
     allowed_attempts
     important_dates
@@ -622,6 +639,19 @@ module Api::V1::Assignment
                    prepared_create[:assignment].save!
                    :created
                  end
+    end
+
+    if [:created, :ok].include?(response) &&
+       prepared_create[:assignment].peer_reviews &&
+       prepared_create[:assignment].context.feature_enabled?(:peer_review_allocation_and_grading)
+
+      begin
+        create_api_peer_review_sub_assignment(prepared_create[:assignment], assignment_params[:peer_review])
+        prepared_create[:assignment].association(:peer_review_sub_assignment).reload
+      rescue
+        prepared_create[:assignment].destroy
+        return :peer_review_error
+      end
     end
 
     calc_grades = calculate_grades ? value_to_boolean(calculate_grades) : true
@@ -735,6 +765,24 @@ module Api::V1::Assignment
         end
 
         opts[:migrated_urls_content_migration_id] = content_migration.global_id
+      end
+    end
+
+    if response == :ok && prepared_update[:assignment].context.feature_enabled?(:peer_review_allocation_and_grading)
+      begin
+        if prepared_update[:assignment].peer_review_sub_assignment.present?
+          if prepared_update[:assignment].peer_reviews
+            update_api_peer_review_sub_assignment(prepared_update[:assignment], assignment_params[:peer_review])
+          else
+            prepared_update[:assignment].peer_review_sub_assignment.destroy
+          end
+        else
+          create_api_peer_review_sub_assignment(prepared_update[:assignment], assignment_params[:peer_review])
+        end
+
+        prepared_update[:assignment].association(:peer_review_sub_assignment).reload
+      rescue
+        return :peer_review_error
       end
     end
 
@@ -880,11 +928,13 @@ module Api::V1::Assignment
 
     if update_params.key?("grading_standard_id")
       standard_id = update_params.delete("grading_standard_id")
-      if standard_id.present?
-        grading_standard = GradingStandard.for(context).where(id: standard_id).first
-        assignment.grading_standard = grading_standard if grading_standard
-      else
-        assignment.grading_standard = nil
+      if assignment.grants_right?(user, :set_grading_scheme)
+        if standard_id.present?
+          grading_standard = GradingStandard.for(context).where(id: standard_id).first
+          assignment.grading_standard = grading_standard if grading_standard
+        else
+          assignment.grading_standard = nil
+        end
       end
     end
 
@@ -931,6 +981,7 @@ module Api::V1::Assignment
     # TODO: allow rubric creation
 
     if update_params.key?("description")
+      assignment.saving_user = user
       update_params["description"] = process_incoming_html_content(update_params["description"])
     end
 
@@ -1019,11 +1070,17 @@ module Api::V1::Assignment
       update_params["important_dates"] = value_to_boolean(update_params["important_dates"])
     end
 
+    # Extract peer_review parameter to avoid conflict with assignment attributes
+    peer_review_sub_assignment_params = update_params.delete("peer_review")
+
     apply_report_visibility_options!(assignment_params, assignment)
 
     assignment.updating_user = user
     assignment.attributes = update_params
     assignment.infer_times
+
+    # Store peer review params in assignment_params for later use
+    assignment_params[:peer_review] = peer_review_sub_assignment_params if peer_review_sub_assignment_params.present?
 
     assignment
   end
@@ -1126,7 +1183,7 @@ module Api::V1::Assignment
 
     apply_external_tool_settings(assignment, assignment_params)
     begin
-      apply_asset_processor_settings(assignment, assignment_params) if assignment.root_account.feature_enabled?(:lti_asset_processor)
+      apply_asset_processor_settings_if_updated(assignment, assignment_params)
     rescue Schemas::Base::InvalidSchema
       assignment.errors.add("asset_processors", I18n.t("The document processing app is invalid. Please contact the tool provider"))
       return invalid
@@ -1171,6 +1228,8 @@ module Api::V1::Assignment
       assignment.line_item_resource_id = line_item[:resourceId]
       assignment.line_item_tag = line_item[:tag]
     end
+
+    assignment.saving_user = user
 
     {
       assignment:,
@@ -1272,23 +1331,36 @@ module Api::V1::Assignment
     end
   end
 
-  def apply_asset_processor_settings(assignment, assignment_params)
-    # Ignore unless truly an edit (e.g. ignore publish/unpublish, which should really be a PATCH, but the API doesn't work that way...)
-    submission_types = assignment_params["submission_types"]
-    return unless submission_types.present?
+  def apply_asset_processor_settings_if_updated(assignment, assignment_params)
+    return unless assignment.root_account.feature_enabled?(:lti_asset_processor)
 
-    if asset_processor_capable?(submission_types:)
-      add_or_remove_asset_processors(assignment, assignment_params)
-    elsif asset_processor_capable?(submission_types: assignment.submission_types_array)
-      # Remove APs if the assignment is no longer capable.
+    # Submission types and asset processors set in the API call
+    # "new_asset_processors" is an array of hashes with either "existing_id" or "new_content_item"
+    will_be_ap_capable = asset_processor_capable?(
+      assignment:,
+      submission_types: assignment_params["submission_types"] || assignment.submission_types_array
+    )
+    was_ap_capable = asset_processor_capable?(
+      assignment:,
+      submission_types: assignment.submission_types_array
+    )
+
+    asset_processors_from_params = assignment_params["asset_processors"]
+    if will_be_ap_capable && !asset_processors_from_params.nil?
+      # Don't change asset processors if asset_processors is nil or wasn't
+      # given in the API call. Still handle the case where asset_processors is
+      # [] (meaning, delete all processors).
+      sync_asset_processors(assignment, asset_processors_from_params:)
+    end
+
+    if was_ap_capable && !will_be_ap_capable
       assignment.lti_asset_processors.destroy_all
     end
   end
 
-  def add_or_remove_asset_processors(assignment, assignment_params)
-    asset_processors = assignment_params["asset_processors"] || []
-    existing_ids_to_keep = asset_processors.filter_map { |ap| ap["existing_id"] }
-    content_items_to_create = asset_processors.filter_map { |ap| ap["new_content_item"] }
+  def sync_asset_processors(assignment, asset_processors_from_params:)
+    existing_ids_to_keep = asset_processors_from_params.filter_map { |ap| ap["existing_id"] }
+    content_items_to_create = asset_processors_from_params.filter_map { |ap| ap["new_content_item"] }
 
     assignment.lti_asset_processors.where.not(id: existing_ids_to_keep).destroy_all
     assignment.lti_asset_processors += content_items_to_create.filter_map do |content_item|
@@ -1326,8 +1398,18 @@ module Api::V1::Assignment
       assignment_params["submission_types"].include?("online_text_entry"))
   end
 
-  def asset_processor_capable?(submission_types:)
-    submission_types.presence&.include?("online_upload")
+  def asset_processor_capable?(assignment:, submission_types:)
+    return true if submission_types.presence&.include?("online_upload")
+    return true if submission_types.presence&.include?("online_text_entry")
+
+    return false unless assignment.root_account.feature_enabled?(:lti_asset_processor_discussions)
+
+    submission_types == ["discussion_topic"] ||
+      (
+        # This case happens when creating a discussion topic:
+        submission_types.blank? && assignment.submission_types.blank? &&
+        assignment.discussion_topic.present?
+      )
   end
 
   def submissions_download_url(context, assignment)
@@ -1351,7 +1433,9 @@ module Api::V1::Assignment
       { "external_tool_tag_attributes" => strong_anything },
       ({ "submission_types" => strong_anything } if should_update_submission_types),
       { "ab_guid" => strong_anything },
+      ({ "suppress_assignment" => strong_anything } if assignment.root_account.suppress_assignments?),
       ({ "estimated_duration_attributes" => strong_anything } if estimated_duration_enabled?(assignment)),
+      ({ "peer_review" => %w[points_possible grading_type due_at unlock_at lock_at] } if assignment.context.feature_enabled?(:peer_review_allocation_and_grading)),
     ].compact
   end
 
@@ -1408,5 +1492,27 @@ module Api::V1::Assignment
       end
       json[:available] = assessment_request.available?
     end
+  end
+
+  def peer_review_params(params)
+    peer_review_params = {}
+
+    unless params.nil?
+      peer_review_params[:points_possible] = params[:points_possible] if params[:points_possible].present?
+      peer_review_params[:grading_type] = params[:grading_type] if params[:grading_type].present?
+      peer_review_params[:due_at] = params[:due_at] if params[:due_at].present?
+      peer_review_params[:unlock_at] = params[:unlock_at] if params[:unlock_at].present?
+      peer_review_params[:lock_at] = params[:lock_at] if params[:lock_at].present?
+    end
+
+    peer_review_params
+  end
+
+  def create_api_peer_review_sub_assignment(parent_assignment, params)
+    PeerReview::PeerReviewCreatorService.call(parent_assignment:, **peer_review_params(params))
+  end
+
+  def update_api_peer_review_sub_assignment(parent_assignment, params)
+    PeerReview::PeerReviewUpdaterService.call(parent_assignment:, **peer_review_params(params))
   end
 end

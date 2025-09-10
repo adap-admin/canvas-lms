@@ -74,6 +74,7 @@ export type GradebookSettings = {
   student_column_display_as: 'last_first' | 'first_last'
   student_column_secondary_info: string
   view_ungraded_as_zero: 'false' | 'true'
+  view_hidden_grades_indicator: 'false' | 'true'
   colors?: StatusColors
 }
 
@@ -177,6 +178,7 @@ export type GradebookOptions = {
   stickers_enabled: boolean
   student_groups: StudentGroupCategoryMap
   user_asset_string: string
+  performance_improvements_for_gradebook: boolean
   teacher_notes: {
     hidden: boolean
     id: string
@@ -200,6 +202,7 @@ export type GradebookViewOptions = {
   hideAssignmentGroupTotals: boolean
   statusColors: StatusColors
   viewUngradedAsZero: boolean
+  viewHiddenGradesIndicator: boolean
 }
 
 export type LatePolicy = {
@@ -293,6 +296,7 @@ export type FilterType =
   | 'section'
   | 'start-date'
   | 'student-group'
+  | 'non-collaborative-group'
   | 'submissions'
   | 'unposted'
 

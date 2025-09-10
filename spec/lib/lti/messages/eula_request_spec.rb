@@ -53,7 +53,10 @@ describe Lti::Messages::EulaRequest do
   it "includes eulaservice type claim" do
     expect(subject["#{IMS_CLAIM_PREFIX}/eulaservice"]).to eq({
                                                                "url" => tool.asset_processor_eula_url,
-                                                               "scope" => ["https://purl.imsglobal.org/spec/lti/scope/eula"]
+                                                               "scope" => [
+                                                                 "https://purl.imsglobal.org/spec/lti/scope/eula/user",
+                                                                 "https://purl.imsglobal.org/spec/lti/scope/eula/deployment"
+                                                               ]
                                                              })
   end
 
@@ -68,6 +71,14 @@ describe Lti::Messages::EulaRequest do
   end
 
   it "includes custom params claim" do
-    expect(subject["#{IMS_CLAIM_PREFIX}/custom"]).to eq({})
+    tool.custom_fields = { "field1" => "$Canvas.user.id", "field2" => "$Canvas.user.id" }
+    tool.settings["ActivityAssetProcessor"] = {
+      "eula" => { "custom_fields" => { "field1" => "$Canvas.user.id" } }
+    }
+    tool.save!
+    expect(subject["#{IMS_CLAIM_PREFIX}/custom"]).to eq({
+                                                          "field1" => user.id.to_s,
+                                                          "field2" => user.id.to_s,
+                                                        })
   end
 end

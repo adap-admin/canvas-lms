@@ -26,15 +26,14 @@ const {
 const MomentTimezoneDataPlugin = require('moment-timezone-data-webpack-plugin')
 const {WebpackManifestPlugin} = require('rspack-manifest-plugin')
 const {RetryChunkLoadPlugin} = require('webpack-retry-chunk-load-plugin')
-const {
-  container: {ModuleFederationPlugin},
-} = require('@rspack/core')
+const {ModuleFederationPlugin} = require('@module-federation/enhanced/rspack')
 const WebpackHooks = require('./webpackHooks')
 const {
   fetchSpeedGraderLibrary,
   fetchAnalyticsHub,
   fetchLtiUsage,
-  fetchCanvasCareerApp,
+  fetchCanvasCareerLearningProviderApp,
+  fetchCanvasCareerLearnerApp,
 } = require('./remotes')
 
 // determines which folder public assets are compiled to
@@ -170,9 +169,11 @@ exports.moduleFederation = new ModuleFederationPlugin({
   remotes: {
     analyticshub: `promise new Promise(${fetchAnalyticsHub.toString()})`,
     speedgrader: `promise new Promise(${fetchSpeedGraderLibrary.toString()})`,
-    canvascareer: `promise new Promise(${fetchCanvasCareerApp.toString()})`,
+    canvas_career_learning_provider: `promise new Promise(${fetchCanvasCareerLearningProviderApp.toString()})`,
+    canvas_career_learner: `promise new Promise(${fetchCanvasCareerLearnerApp.toString()})`,
     ltiusage: `promise new Promise(${fetchLtiUsage.toString()})`,
   },
   exposes: {},
   shared: {},
+  dts: false,
 })

@@ -35,6 +35,8 @@ import React from 'react'
 import EditView from '../EditView'
 import '@canvas/jquery/jquery.simulate'
 import fetchMock from 'fetch-mock'
+import {setupServer} from 'msw/node'
+import {http, HttpResponse} from 'msw'
 
 jest.mock('@canvas/rce/serviceRCELoader')
 jest.mock('@canvas/external-tools/react/components/ExternalToolModalLauncher')
@@ -65,6 +67,52 @@ $.widget = jest.fn((name, base, prototype = {}) => {
   $[namespace] = $[namespace] || {}
   $[namespace][widgetName] = jest.fn()
   $.fn[widgetName] = jest.fn()
+})
+
+// MSW server setup
+const server = setupServer(
+  // Mock all XMLHttpRequest calls to localhost to return empty responses
+  http.all('http://127.0.0.1:80/*', () => {
+    return HttpResponse.json([])
+  }),
+  http.all('http://localhost:80/*', () => {
+    return HttpResponse.json([])
+  }),
+  http.all('http://localhost/*', () => {
+    return HttpResponse.json([])
+  }),
+  // Mock specific API endpoints that might be called
+  http.get(/\/api\/v1\/courses\/\d+\/lti_apps\/launch_definitions/, () => {
+    return HttpResponse.json([])
+  }),
+  http.get(/\/api\/v1\/courses\/\d+\/assignments\/\d+/, () => {
+    return HttpResponse.json({})
+  }),
+  http.get(/\/api\/v1\/courses\/\d+\/settings/, () => {
+    return HttpResponse.json({})
+  }),
+  http.get(/\/api\/v1\/courses\/\d+\/sections/, () => {
+    return HttpResponse.json([])
+  }),
+  // Default handler for other API calls
+  http.all(/\/api\/.*/, () => {
+    return HttpResponse.json([])
+  }),
+)
+
+// Start server before all tests
+beforeAll(() => {
+  server.listen({onUnhandledRequest: 'bypass'})
+})
+
+// Reset handlers after each test
+afterEach(() => {
+  server.resetHandlers()
+})
+
+// Clean up after all tests
+afterAll(() => {
+  server.close()
 })
 
 const s_params = 'some super secure params'
@@ -147,10 +195,48 @@ const disableCheckbox = id => {
 }
 
 beforeEach(() => {
+  // Use fetchMock for REST API calls
   fetchMock.get(/\/api\/v1\/courses\/\d+\/lti_apps\/launch_definitions/, [])
   fetchMock.get(/\/api\/v1\/courses\/\d+\/assignments\/\d+/, [])
   fetchMock.get(/\/api\/v1\/courses\/\d+\/settings/, {})
   fetchMock.get(/\/api\/v1\/courses\/\d+\/sections/, [])
+
+  // Mock GraphQL endpoint with fetch-mock
+  fetchMock.post('http://localhost/api/graphql', (url, opts) => {
+    const body = JSON.parse(opts.body)
+
+    // Check if this is the Selective_Release_GetStudentsQuery
+    if (body.query && body.query.includes('Selective_Release_GetStudentsQuery')) {
+      return {
+        data: {
+          __typename: 'Query',
+          legacyNode: {
+            __typename: 'Course',
+            id: '1',
+            name: 'Test Course',
+            enrollmentsConnection: {
+              edges: [],
+            },
+          },
+        },
+      }
+    }
+
+    // Default response for any other GraphQL queries
+    return {
+      data: {
+        __typename: 'Query',
+        legacyNode: {
+          __typename: 'Course',
+          id: '1',
+          name: 'Test Course',
+          enrollmentsConnection: {
+            edges: [],
+          },
+        },
+      },
+    }
+  })
 })
 
 afterEach(() => {
@@ -191,6 +277,9 @@ describe('EditView#handleModeratedGradingChanged', () => {
       COURSE_ID: 1,
       PERMISSIONS: {
         can_edit_grades: true,
+      },
+      SETTINGS: {
+        suppress_assignments: false,
       },
       context_asset_string: 'course_1',
       ASSIGNMENT_GROUPS: [],
@@ -248,6 +337,9 @@ describe('EditView#handleGraderCommentsVisibleToGradersChanged', () => {
       PERMISSIONS: {
         can_edit_grades: true,
       },
+      SETTINGS: {
+        suppress_assignments: false,
+      },
       context_asset_string: 'course_1',
       ASSIGNMENT_GROUPS: [],
       GROUP_CATEGORIES: [],
@@ -304,6 +396,9 @@ describe('EditView#uncheckAndHideGraderAnonymousToGraders', () => {
       COURSE_ID: 1,
       PERMISSIONS: {
         can_edit_grades: true,
+      },
+      SETTINGS: {
+        suppress_assignments: false,
       },
       context_asset_string: 'course_1',
       ASSIGNMENT_GROUPS: [],
@@ -382,6 +477,9 @@ describe('EditView student annotation submission', () => {
       COURSE_ID: 1,
       PERMISSIONS: {
         can_edit_grades: true,
+      },
+      SETTINGS: {
+        suppress_assignments: false,
       },
       context_asset_string: 'course_1',
       ASSIGNMENT_GROUPS: [],

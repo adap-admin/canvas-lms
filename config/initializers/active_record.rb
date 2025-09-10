@@ -59,16 +59,11 @@ class ActiveRecord::Base
       ].map do |method|
         next unless method
 
-        search_name = if RUBY_VERSION >= "3.4.0"
-                        owner_str = method.owner.to_s
-
-                        if owner_str =~ /\A#<Class:(.+)>\z/
-                          "'#{Regexp.last_match(1)}.#{method.name}'"
-                        else
-                          "'#{owner_str}##{method.name}'"
-                        end
+        owner_str = method.owner.to_s
+        search_name = if owner_str =~ /\A#<Class:(.+)>\z/
+                        "'#{Regexp.last_match(1)}.#{method.name}'"
                       else
-                        "`#{method.name}'"
+                        "'#{owner_str}##{method.name}'"
                       end
 
         regex = /\A#{Regexp.escape(method.source_location.first)}:\d+:in #{Regexp.escape(search_name)}\z/
@@ -271,7 +266,7 @@ class ActiveRecord::Base
   end
 
   def touch_context
-    return if @@skip_touch_context ||= false || @skip_touch_context ||= false
+    return if @@skip_touch_context ||= @skip_touch_context ||= false
 
     self.class.connection.after_transaction_commit do
       if respond_to?(:context_type) && respond_to?(:context_id) && context_type && context_id
@@ -838,13 +833,13 @@ end
 
 module UsefulFindInBatches
   # add the strategy param
-  def find_each(start: nil, finish: nil, order: :asc, **kwargs, &block)
+  def find_each(start: nil, finish: nil, order: :asc, **, &block)
     if block
-      find_in_batches(start:, finish:, order:, **kwargs) do |records|
+      find_in_batches(start:, finish:, order:, **) do |records|
         records.each(&block)
       end
     else
-      enum_for(:find_each, start:, finish:, order:, **kwargs) do
+      enum_for(:find_each, start:, finish:, order:, **) do
         relation = self
         order = build_batch_orders(order)
         apply_limits(relation, start, finish, order).size
@@ -853,17 +848,17 @@ module UsefulFindInBatches
   end
 
   # add the strategy param
-  def find_in_batches(batch_size: 1000, start: nil, finish: nil, order: :asc, **kwargs)
+  def find_in_batches(batch_size: 1000, start: nil, finish: nil, order: :asc, **)
     relation = self
     unless block_given?
-      return to_enum(:find_in_batches, start:, finish:, order:, batch_size:, **kwargs) do
+      return to_enum(:find_in_batches, start:, finish:, order:, batch_size:, **) do
         order = build_batch_orders(order)
         total = apply_limits(relation, start, finish, order).size
         (total - 1).div(batch_size) + 1
       end
     end
 
-    in_batches(of: batch_size, start:, finish:, order:, load: true, **kwargs) do |batch|
+    in_batches(of: batch_size, start:, finish:, order:, load: true, **) do |batch|
       yield batch.to_a
     end
   end
@@ -977,7 +972,7 @@ module UsefulFindInBatches
     end
     full_query = "COPY (#{relation_for_copy.to_sql}) TO STDOUT"
     conn = connection
-    full_query = conn.annotate_sql(full_query) if defined?(Marginalia)
+    full_query = ActiveRecord::QueryLogs.call(full_query, conn) if Rails.application.config.active_record.query_log_tags_enabled
     pool = conn.pool
     # remove the connection from the pool so that any queries executed
     # while we're running this will get a new connection
@@ -1642,9 +1637,9 @@ ActiveRecord::Associations::CollectionProxy.class_eval do
       proxy_association.klass.respond_to?(name, include_private)
   end
 
-  def temp_record(*args)
+  def temp_record(*)
     # creates a record with attributes like a child record but is not added to the collection for autosaving
-    record = klass.unscoped.merge(scope).new(*args)
+    record = klass.unscoped.merge(scope).new(*)
     @association.set_inverse_instance(record)
     record
   end
@@ -1775,9 +1770,6 @@ module Migrator
 
   def execute_migration_in_transaction(migration)
     old_in_migration, ActiveRecord::Base.in_migration = ActiveRecord::Base.in_migration, true
-    if defined?(Marginalia)
-      old_migration_name, Marginalia::Comment.migration = Marginalia::Comment.migration, migration.name
-    end
     if down? && !Rails.env.test? && !$confirmed_migrate_down
       require "highline"
       if HighLine.new.ask("Revert migration #{migration.name} (#{migration.version}) ? [y/N/a] > ") !~ /^([ya])/i
@@ -1790,7 +1782,6 @@ module Migrator
     super
   ensure
     ActiveRecord::Base.in_migration = old_in_migration
-    Marginalia::Comment.migration = old_migration_name if defined?(Marginalia)
   end
 end
 ActiveRecord::Migrator.prepend(Migrator)
@@ -2306,5 +2297,21 @@ module RollbackIgnoreNonDatedMigrations
   end
 end
 ActiveRecord::MigrationContext.prepend(RollbackIgnoreNonDatedMigrations)
+
+class NullSchemaMigration
+  def create_table; end
+  def integer_versions = []
+end
+
+module WithMigrationAdvisoryLock
+  def with_advisory_lock(&)
+    return yield if ActiveRecord::Base.in_migration
+
+    ActiveRecord::MigrationContext.new([], NullSchemaMigration.new)
+                                  .open
+                                  .send(:with_advisory_lock, &)
+  end
+end
+ActiveRecord::Migrator.singleton_class.include(WithMigrationAdvisoryLock)
 
 ActiveRecord::Enum.prepend(Extensions::ActiveRecord::Enum)

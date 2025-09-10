@@ -247,6 +247,14 @@ describe Assignment do
         assignment.update!(due_at: 1.day.from_now)
       end
 
+      it "does not create a ScheduledSmartAlert if course is not active" do
+        assignment = @course.assignments.new(assignment_valid_attributes)
+        @course.enrollment_term.update!(start_at: 1.month.from_now, end_at: 3.months.from_now)
+        expect(ScheduledSmartAlert).not_to receive(:upsert)
+
+        assignment.update!(due_at: 2.months.from_now)
+      end
+
       it "deletes the ScheduledSmartAlert if the due date is removed" do
         assignment = @course.assignments.new(assignment_valid_attributes)
         assignment.update!(due_at: 1.day.from_now)
@@ -798,65 +806,61 @@ describe Assignment do
     end
   end
 
-  describe "#anonymous_grader_identities_by_user_id" do
+  describe "#grader_identities" do
     before(:once) do
       @teacher = User.create!
       @course.enroll_teacher(@teacher, enrollment_state: :active)
       @assignment = @course.assignments.create!(moderated_grading: true, grader_count: 2, final_grader: @teacher)
     end
 
-    it "includes users that have taken a grader slot" do
+    it "returns an empty array when moderated_grading? is false" do
+      @assignment.update!(moderated_grading: false)
+      expect(@assignment.grader_identities).to eq []
+    end
+
+    it "includes real user names" do
       @assignment.create_moderation_grader(@teacher, occupy_slot: true)
-      expect(@assignment.anonymous_grader_identities_by_user_id).to have_key @teacher.id
+      identities = @assignment.grader_identities
+      expect(identities.length).to eq 1
+      expect(identities.first[:name]).to eq @teacher.name
+      expect(identities.first[:user_id]).to eq @teacher.id
     end
 
-    it "assigns grader names based on the ordered anonymous IDs" do
-      second_teacher = User.create!
+    it "includes all graders who have taken slots in position order" do
+      second_teacher = User.create!(name: "Second Teacher")
+      third_teacher = User.create!(name: "Third Teacher")
       @course.enroll_teacher(second_teacher, enrollment_state: :active)
-      @assignment.moderation_graders.create!(user: @teacher, anonymous_id: "bbbbb", slot_taken: true)
-      @assignment.moderation_graders.create!(user: second_teacher, anonymous_id: "aaaaa", slot_taken: true)
-      anonymous_name = @assignment.anonymous_grader_identities_by_user_id.dig(second_teacher.id, :name)
-      expect(anonymous_name).to eq "Grader 1"
-    end
+      @course.enroll_teacher(third_teacher, enrollment_state: :active)
 
-    it "excludes users that have not taken a grader slot" do
-      @assignment.create_moderation_grader(@teacher, occupy_slot: false)
-      expect(@assignment.anonymous_grader_identities_by_user_id).not_to have_key @teacher.id
-    end
+      # Create in non-sequential order to verify sorting
+      @assignment.moderation_graders.create!(user: third_teacher, anonymous_id: "anon3", slot_taken: true)
+      @assignment.moderation_graders.create!(user: @teacher, anonymous_id: "anon1", slot_taken: true)
+      @assignment.moderation_graders.create!(user: second_teacher, anonymous_id: "anon2", slot_taken: true)
 
-    it "excludes users that do not have a moderation grader record for the assignment" do
-      expect(@assignment.anonymous_grader_identities_by_user_id).not_to have_key @teacher.id
+      identities = @assignment.grader_identities
+      expect(identities.length).to eq 3
+      expect(identities.pluck(:user_id)).to eq [@teacher.id, second_teacher.id, third_teacher.id]
     end
   end
 
-  describe "#anonymous_grader_identities_by_anonymous_id" do
+  describe "anonymous grader identity methods" do
     before(:once) do
       @teacher = User.create!
       @course.enroll_teacher(@teacher, enrollment_state: :active)
       @assignment = @course.assignments.create!(moderated_grading: true, grader_count: 2, final_grader: @teacher)
+      @grader = @assignment.create_moderation_grader(@teacher, occupy_slot: true)
     end
 
-    it "includes users that have taken a grader slot" do
-      grader = @assignment.create_moderation_grader(@teacher, occupy_slot: true)
-      expect(@assignment.anonymous_grader_identities_by_anonymous_id).to have_key grader.anonymous_id
+    it "#anonymous_grader_identities_by_user_id integrates properly with the Assignment model and ModerationGrader" do
+      identities = @assignment.anonymous_grader_identities_by_user_id
+      expect(identities[@teacher.id][:id]).to eq @grader.anonymous_id
+      expect(identities[@teacher.id][:name]).to eq "Grader 1"
     end
 
-    it "assigns grader names based on the ordered anonymous IDs" do
-      second_teacher = User.create!
-      @course.enroll_teacher(second_teacher, enrollment_state: :active)
-      @assignment.moderation_graders.create!(user: @teacher, anonymous_id: "bbbbb", slot_taken: true)
-      grader = @assignment.moderation_graders.create!(user: second_teacher, anonymous_id: "aaaaa", slot_taken: true)
-      anonymous_name = @assignment.anonymous_grader_identities_by_anonymous_id.dig(grader.anonymous_id, :name)
-      expect(anonymous_name).to eq "Grader 1"
-    end
-
-    it "excludes users that have not taken a grader slot" do
-      grader = @assignment.create_moderation_grader(@teacher, occupy_slot: false)
-      expect(@assignment.anonymous_grader_identities_by_anonymous_id).not_to have_key grader.anonymous_id
-    end
-
-    it "excludes users that do not have a moderation grader record for the assignment" do
-      expect(@assignment.anonymous_grader_identities_by_anonymous_id).not_to have_key @teacher.id
+    it "#anonymous_grader_identities_by_anonymous_id integrates properly with the Assignment model and ModerationGrader" do
+      identities = @assignment.anonymous_grader_identities_by_anonymous_id
+      expect(identities[@grader.anonymous_id][:id]).to eq @grader.anonymous_id
+      expect(identities[@grader.anonymous_id][:name]).to eq "Grader 1"
     end
   end
 
@@ -1332,6 +1336,135 @@ describe Assignment do
           @course.student_view_student
           expect(@assignment).not_to be_anonymize_students
         end
+      end
+    end
+  end
+
+  describe "#can_read_assignment?" do
+    let_once(:course) { Course.create! }
+    let_once(:teacher) { course_with_teacher(course:, active_all: true).user }
+    let_once(:student) { student_in_course(course:, active_all: true).user }
+    let_once(:admin) { account_admin_user(account: course.account) }
+    let_once(:ta) { ta_in_course(course:, active_all: true).user }
+    let_once(:assignment) { course.assignments.create!(title: "Test Assignment") }
+
+    context "when assignment is published" do
+      before { assignment.update!(workflow_state: "published") }
+
+      it "returns true for teacher with read permission" do
+        expect(assignment.can_read_assignment?(teacher)).to be true
+      end
+
+      it "returns true for admin with read permission" do
+        expect(assignment.can_read_assignment?(admin)).to be true
+      end
+
+      it "returns true for TA with read permission" do
+        expect(assignment.can_read_assignment?(ta)).to be true
+      end
+
+      it "returns false for nil user" do
+        expect(assignment.can_read_assignment?(nil)).to be false
+      end
+
+      it "returns false for user without read permission" do
+        other_course = Course.create!
+        other_teacher = course_with_teacher(course: other_course, active_all: true).user
+        expect(assignment.can_read_assignment?(other_teacher)).to be false
+      end
+
+      it "returns false for student with deactivated enrollment" do
+        student_enrollment = course.enrollments.find_by(user: student)
+        student_enrollment.deactivate
+        expect(assignment.can_read_assignment?(student)).to be false
+      end
+
+      it "returns false for user from different account without cross-account access" do
+        other_account = Account.create!
+        other_course = other_account.courses.create!
+        other_user = course_with_teacher(course: other_course, active_all: true).user
+        expect(assignment.can_read_assignment?(other_user)).to be false
+      end
+
+      it "returns false for user without enrollment" do
+        random_user = User.create!
+        expect(assignment.can_read_assignment?(random_user)).to be false
+      end
+
+      it "returns true for student with concluded course" do
+        course.complete!
+        expect(assignment.can_read_assignment?(student)).to be true
+      end
+
+      it "returns true for teacher with concluded course" do
+        course.complete!
+        expect(assignment.can_read_assignment?(teacher)).to be true
+      end
+
+      it "returns true for TA with concluded course" do
+        course.complete!
+        expect(assignment.can_read_assignment?(ta)).to be true
+      end
+    end
+
+    context "when assignment is unpublished" do
+      before { assignment.update!(workflow_state: "unpublished") }
+
+      it "returns true for teacher with view_unpublished_items permission" do
+        expect(assignment.can_read_assignment?(teacher)).to be true
+      end
+
+      it "returns true for admin with view_unpublished_items permission" do
+        expect(assignment.can_read_assignment?(admin)).to be true
+      end
+
+      it "returns true for ta with view_unpublished_items permission" do
+        expect(assignment.can_read_assignment?(ta)).to be true
+      end
+
+      it "returns false for student without view_unpublished_items permission" do
+        expect(assignment.can_read_assignment?(student)).to be false
+      end
+
+      it "returns false for nil user" do
+        expect(assignment.can_read_assignment?(nil)).to be false
+      end
+
+      it "returns false for admin without read_course_content permission" do
+        account = course.root_account
+        role = custom_account_role("CustomAccountUser", account:)
+        RoleOverride.manage_role_override(account, role, :read_course_content, override: false)
+        custom_admin = account_admin_user(account:, role:, active_all: true)
+        expect(assignment.can_read_assignment?(custom_admin)).to be false
+      end
+
+      it "returns true for admin with read_course_content permission" do
+        account = course.root_account
+        role = custom_account_role("CustomAccountUser", account:)
+        RoleOverride.manage_role_override(account, role, :read_course_content, override: true)
+        custom_admin = account_admin_user(account:, role:, active_all: true)
+        expect(assignment.can_read_assignment?(custom_admin)).to be true
+      end
+
+      it "returns true when passed with valid session parameter" do
+        session = { user_id: teacher.id }
+        expect(assignment.can_read_assignment?(teacher, session)).to be true
+      end
+
+      it "returns true when passed with nil session parameter" do
+        expect(assignment.can_read_assignment?(teacher, nil)).to be true
+      end
+
+      it "returns true for teacher with concluded enrollment" do
+        teacher_enrollment = course.enrollments.find_by(user: teacher)
+        teacher_enrollment.conclude
+        expect(assignment.can_read_assignment?(teacher)).to be true
+      end
+
+      it "returns true for ta with concluded enrollment" do
+        ta_enrollment = course.enrollments.find_by(user: ta)
+        ta_enrollment.conclude
+        expect(assignment.can_read_assignment?(ta)).to be true
       end
     end
   end
@@ -1938,7 +2071,7 @@ describe Assignment do
     let_once(:old_importing_assignment) do
       @course.assignments.create!(
         workflow_state: "importing",
-        importing_started_at: 20.minutes.ago,
+        importing_started_at: 35.minutes.ago,
         **assignment_valid_attributes
       )
     end
@@ -2252,6 +2385,7 @@ describe Assignment do
 
     context "group assignments with all students assigned to a group" do
       include GroupsCommon
+
       it "sorts by group name" do
         student_one = student_in_course(
           active_all: true, name: "Frodo Bravo", sortable_name: "Bravo, Frodo"
@@ -2324,6 +2458,7 @@ describe Assignment do
 
     context "group assignments with some students assigned to a group and some not" do
       include GroupsCommon
+
       it "sorts by student name and group name" do
         student_one = student_in_course(
           active_all: true, name: "Frodo Bravo", sortable_name: "Bravo, Frodo"
@@ -2383,10 +2518,71 @@ describe Assignment do
         expect(representatives).not_to include @initial_student
       end
     end
+
+    context "filter SpeedGrader by student group" do
+      include GroupsCommon
+
+      before do
+        @course.account.enable_feature!(:assign_to_differentiation_tags)
+        @course.account.settings[:allow_assign_to_differentiation_tags] = { value: true }
+        @course.account.save!
+        @course.root_account.enable_feature!(:filter_speed_grader_by_student_group)
+        @course.update!(filter_speed_grader_by_student_group: true)
+        @course.account.reload
+
+        @collab_student = student_in_course(active_all: true, name: "Collab Student").user
+        @non_collab_student = student_in_course(active_all: true, name: "Non Collab Student").user
+
+        collab_group_category = @course.group_categories.create!(name: "Collab Group Set")
+        @collab_group = @course.groups.create!(name: "Collab Group", group_category: collab_group_category)
+
+        non_collab_group_category = @course.group_categories.create!(name: "Non Collab Group Set", non_collaborative: true)
+        @non_collab_group = @course.groups.create!(name: "Non Collab Group", group_category: non_collab_group_category, non_collaborative: true)
+
+        @non_collab_group.add_user(@non_collab_student)
+        @collab_group.add_user(@collab_student)
+
+        @assignment = @course.assignments.create!(
+          title: "filtering assignment",
+          submission_types: "online_text_entry",
+          grading_type: "points",
+          points_possible: 10
+        )
+      end
+
+      it "returns collaborative groups_members when asked for" do
+        @teacher.preferences[:gradebook_settings] = {
+          @course.global_id => {
+            "filter_rows_by" => {
+              "student_group_id" => @collab_group.id,
+            }
+          }
+        }
+
+        # when representatives is requested by speedgrader, it passes ignore_student_visibility: true
+        representatives = @assignment.representatives(user: @teacher, group_id: @collab_group.id, ignore_student_visibility: true)
+        expect(representatives).to contain_exactly(@collab_student)
+      end
+
+      it "returns non-collaborative groups_members when asked for" do
+        @teacher.preferences[:gradebook_settings] = {
+          @course.global_id => {
+            "filter_rows_by" => {
+              "student_group_id" => @non_collab_group.id,
+            }
+          }
+        }
+
+        # when representatives is requested by speedgrader, it passes ignore_student_visibility: true
+        representatives = @assignment.representatives(user: @teacher, group_id: @non_collab_group.id, ignore_student_visibility: true)
+        expect(representatives).to contain_exactly(@non_collab_student)
+      end
+    end
   end
 
   context "group assignments with all students assigned to a group and grade_group_students_individually set to true" do
     include GroupsCommon
+
     it "sorts by sortable_name" do
       student_one = student_in_course(
         active_all: true, name: "Frodo Bravo", sortable_name: "Bravo, Frodo"
@@ -2612,6 +2808,26 @@ describe Assignment do
       it "returns nil for an empty string" do
         expect(@assignment.grade_to_score("")).to be_nil
       end
+    end
+  end
+
+  describe "#save_grade_to_submission" do
+    before(:once) do
+      setup_assignment_with_students
+    end
+
+    it "sets workflow_state to unsubmitted when score is nil and there's no attempt" do
+      @assignment.grade_student(@student, grade: 10, grader: @teacher)
+      @submission = @assignment.grade_student(@student, grade: nil, grader: @teacher).first
+      expect(@submission.workflow_state).to eq("unsubmitted")
+    end
+
+    it "does not set workflow_state to unsubmitted when score is nil but there is an attempt" do
+      @assignment.submit_homework(@student, body: "attempt for #{@student.name}")
+      @assignment.grade_student(@student, grade: 10, grader: @teacher)
+      @submission = @assignment.grade_student(@student, grade: nil, grader: @teacher).first
+
+      expect(@submission.workflow_state).to_not eq("unsubmitted")
     end
   end
 
@@ -3272,15 +3488,15 @@ describe Assignment do
     end
 
     context "topics" do
-      let(:submission_type) { "discussion_topic" }
-
-      include_examples "submittable"
+      it_behaves_like "submittable" do
+        let(:submission_type) { "discussion_topic" }
+      end
     end
 
     context "pages" do
-      let(:submission_type) { "wiki_page" }
-
-      include_examples "submittable"
+      it_behaves_like "submittable" do
+        let(:submission_type) { "wiki_page" }
+      end
     end
   end
 
@@ -4231,6 +4447,30 @@ describe Assignment do
         end.not_to change {
           unrelated_annotation_context.reload.submission_attempt
         }
+      end
+    end
+
+    context "group submissions real_submitter_id" do
+      it "sets real_submitter_id to the original submitter for all group member submissions" do
+        student1 = @user
+        student2 = student_in_course(active_all: true).user
+        group_category = @course.group_categories.create!(name: "Group Set")
+        group = @course.groups.create!(name: "Group 1", group_category:)
+        group.add_user(student1)
+        group.add_user(student2)
+
+        assignment = @course.assignments.create!(
+          assignment_valid_attributes.merge(
+            group_category:,
+            submission_types: "online_text_entry"
+          )
+        )
+
+        primary_submission = assignment.submit_homework(student1, submission_type: "online_text_entry", body: "hello")
+        groupmate_submission = assignment.submissions.find_by!(user: student2)
+
+        expect(primary_submission.reload.real_submitter_id).to eq(student1.id)
+        expect(groupmate_submission.reload.real_submitter_id).to eq(student1.id)
       end
     end
 
@@ -5443,6 +5683,19 @@ describe Assignment do
           end
         end
       end
+
+      context "touch_assignment_and_submittables" do
+        it "does touch assignment" do
+          expect(@assignment).to receive(:touch).once
+          @assignment.touch_assignment_and_submittable
+        end
+
+        it "does not schedule 'do_auto_peer_review' job" do
+          expects_job_with_tag("Assignment#do_auto_peer_review", 0) do
+            @assignment.touch_assignment_and_submittable
+          end
+        end
+      end
     end
   end
 
@@ -6337,44 +6590,44 @@ describe Assignment do
     end
 
     context "topics" do
-      let(:submission_type) { "discussion_topic" }
-      let(:submission_class) { DiscussionTopic }
+      it_behaves_like "submittable" do
+        let(:submission_type) { "discussion_topic" }
+        let(:submission_class) { DiscussionTopic }
 
-      include_examples "submittable"
+        it "does not delete the topic if non-empty when unlinked" do
+          expect(@a.submission_types).to eql(submission_type)
+          @topic = @a.discussion_topic
+          expect(@topic).not_to be_nil
+          expect(@topic.assignment_id).to eql(@a.id)
+          @topic.discussion_entries.create!(user: @user, message: "testing")
+          @a.discussion_topic.reload
+          @a.submission_types = "on_paper"
+          @a.save!
+          @a.reload
+          expect(@a.discussion_topic).to be_nil
+          expect(@a.state).to be(:published)
+          @topic = submission_class.find(@topic.id)
+          expect(@topic.assignment_id).to be_nil
+          expect(@topic.state).to be(:active)
+        end
 
-      it "does not delete the topic if non-empty when unlinked" do
-        expect(@a.submission_types).to eql(submission_type)
-        @topic = @a.discussion_topic
-        expect(@topic).not_to be_nil
-        expect(@topic.assignment_id).to eql(@a.id)
-        @topic.discussion_entries.create!(user: @user, message: "testing")
-        @a.discussion_topic.reload
-        @a.submission_types = "on_paper"
-        @a.save!
-        @a.reload
-        expect(@a.discussion_topic).to be_nil
-        expect(@a.state).to be(:published)
-        @topic = submission_class.find(@topic.id)
-        expect(@topic.assignment_id).to be_nil
-        expect(@topic.state).to be(:active)
-      end
-
-      it "grabs the original topic if unlinked and relinked" do
-        expect(@a.submission_types).to eql(submission_type)
-        @topic = @a.discussion_topic
-        expect(@topic).not_to be_nil
-        expect(@topic.assignment_id).to eql(@a.id)
-        @topic.discussion_entries.create!(user: @user, message: "testing")
-        @a.discussion_topic.reload
-        @a.submission_types = "on_paper"
-        @a.save!
-        @a.submission_types = "discussion_topic"
-        @a.save!
-        @a.reload
-        expect(@a.discussion_topic).to eql(@topic)
-        expect(@a.state).to be(:published)
-        @topic.reload
-        expect(@topic.state).to be(:active)
+        it "grabs the original topic if unlinked and relinked" do
+          expect(@a.submission_types).to eql(submission_type)
+          @topic = @a.discussion_topic
+          expect(@topic).not_to be_nil
+          expect(@topic.assignment_id).to eql(@a.id)
+          @topic.discussion_entries.create!(user: @user, message: "testing")
+          @a.discussion_topic.reload
+          @a.submission_types = "on_paper"
+          @a.save!
+          @a.submission_types = "discussion_topic"
+          @a.save!
+          @a.reload
+          expect(@a.discussion_topic).to eql(@topic)
+          expect(@a.state).to be(:published)
+          @topic.reload
+          expect(@topic.state).to be(:active)
+        end
       end
     end
 
@@ -6388,7 +6641,7 @@ describe Assignment do
           @course.save!
         end
 
-        include_examples "submittable"
+        it_behaves_like "submittable"
       end
 
       it "does not create a record if feature is disabled" do
@@ -6769,6 +7022,19 @@ describe Assignment do
       expect(subs.map(&:group_id).uniq).to eql([@group.id])
       expect(subs.map(&:submission_type).uniq).to eql(["online_text_entry"])
       expect(subs.map(&:body).uniq).to eql(["Some text for you"])
+    end
+
+    it "creates attachment associations for all students in the same group when file_association_access flag is enabled" do
+      attachment = attachment_model(context: @u1)
+      attachment.root_account.enable_feature!(:file_association_access)
+      body = "<a href='/users/#{@u1.id}/files/#{attachment.id}'>#{attachment.display_name}</a>"
+      @a.submit_homework(@u1, submission_type: "online_text_entry", body:)
+      @a.reload
+
+      sub1, sub2 = @a.all_submissions.where(user_id: [@u1.id, @u2.id])
+
+      expect(attachment.attachment_associations.count).to eq(2)
+      expect(attachment.attachment_associations.pluck(:context_id)).to match_array([sub1.id, sub2.id])
     end
 
     it "submits the homework for all students in the group if grading them individually" do
@@ -7486,6 +7752,59 @@ describe Assignment do
               :refresh_content_participation_counts,
               singleton: "refresh_content_participation_counts:#{@assignment.context.global_id}")
       @assignment.destroy
+    end
+
+    it "destroys associated comment bank items" do
+      assignment = @course.assignments.create!(title: "Test Assignment")
+      user = User.create!(name: "Test User")
+      @course.enroll_teacher(user)
+      comment_bank_item = CommentBankItem.create!(
+        course: @course,
+        user:,
+        assignment:,
+        comment: "Test comment"
+      )
+
+      expect(comment_bank_item.reload.workflow_state).to eq "active"
+      assignment.destroy
+      expect(comment_bank_item.reload.workflow_state).to eq "deleted"
+    end
+
+    describe "before_soft_delete callback" do
+      let(:assignment_with_peer_review) { @course.assignments.create!(assignment_valid_attributes) }
+
+      def create_peer_review_sub_assignment(assignment = assignment_with_peer_review)
+        PeerReviewSubAssignment.create!(
+          title: "Peer Review Sub Assignment",
+          context: @course,
+          parent_assignment: assignment
+        )
+      end
+
+      it "destroys peer_review_sub_assignment when assignment is deleted" do
+        peer_review_sub = create_peer_review_sub_assignment
+
+        expect(assignment_with_peer_review.peer_review_sub_assignment).to eq(peer_review_sub)
+        expect(peer_review_sub.workflow_state).to eq("published")
+
+        assignment_with_peer_review.destroy
+
+        expect(assignment_with_peer_review.reload.peer_review_sub_assignment).to be_nil
+        expect(PeerReviewSubAssignment.unscoped.find_by(id: peer_review_sub.id)&.workflow_state).to eq("deleted")
+      end
+
+      it "handles destroy gracefully when no peer_review_sub_assignment exists" do
+        expect(assignment_with_peer_review.peer_review_sub_assignment).to be_nil
+        expect { assignment_with_peer_review.destroy }.not_to raise_error
+        expect(assignment_with_peer_review.reload.workflow_state).to eq("deleted")
+      end
+
+      it "calls destroy on peer_review_sub_assignment during soft delete" do
+        peer_review_sub = create_peer_review_sub_assignment
+
+        expect(peer_review_sub).to receive(:destroy).once
+        assignment_with_peer_review.destroy
+      end
     end
   end
 
@@ -8228,6 +8547,24 @@ describe Assignment do
               singleton: "refresh_content_participation_counts:#{assignment.context.global_id}")
         .once
       assignment.restore
+    end
+
+    it "restores associated comment bank items" do
+      assignment = @course.assignments.create!(title: "Test Assignment")
+      user = User.create!(name: "Test User")
+      @course.enroll_teacher(user)
+      comment_bank_item = CommentBankItem.create!(
+        course: @course,
+        user:,
+        assignment:,
+        comment: "Test comment"
+      )
+
+      assignment.destroy
+      expect(comment_bank_item.reload.workflow_state).to eq "deleted"
+
+      assignment.restore
+      expect(comment_bank_item.reload.workflow_state).to eq "active"
     end
   end
 
@@ -9281,6 +9618,26 @@ describe Assignment do
       let(:secure_params) { "notajwt" }
 
       it { is_expected.to be_nil }
+    end
+  end
+
+  describe "#touch_assignment_and_submittable" do
+    it "does touch assignment" do
+      assignment = @course.assignments.create!(points_possible: 10, unlock_at: 30.minutes.from_now)
+      expect(assignment).to receive(:touch).once
+      assignment.touch_assignment_and_submittable
+    end
+  end
+
+  describe "#touch_on_unlock_if_necessary" do
+    it "schedules touch on unlock assignment delayed job" do
+      unlock_at_date = 30.minutes.from_now
+      assignment = @course.assignments.create!(points_possible: 10, unlock_at: unlock_at_date)
+      singleton = "touch_on_unlock_assignment_#{assignment.global_id}_#{unlock_at_date}"
+      assignment.touch_on_unlock_if_necessary
+
+      job = Delayed::Job.where(tag: "Assignment#touch_assignment_and_submittable", singleton:).last
+      expect(job.run_at).to eq unlock_at_date
     end
   end
 
@@ -10873,17 +11230,16 @@ describe Assignment do
 
     describe "#update_line_items" do
       let(:use_1_3) { true }
-      let(:dev_key) { DeveloperKey.create! }
+      let(:registration) do
+        lti_registration_with_tool(account: course.root_account,
+                                   created_by: user_model,
+                                   configuration_params: {
+                                     target_link_uri: "http://www.tool.com/launch",
+                                     oidc_initiation_url: "https://www.tool.com/launch",
+                                   })
+      end
       let(:tool) do
-        course.context_external_tools.create!(
-          consumer_key: "key",
-          shared_secret: "secret",
-          name: "test tool",
-          url: "http://www.tool.com/launch",
-          lti_version: use_1_3 ? "1.3" : "1.1",
-          workflow_state: "public",
-          developer_key: dev_key
-        )
+        registration.new_external_tool(course)
       end
       let(:custom_params) do
         {
@@ -11136,7 +11492,16 @@ describe Assignment do
       end
 
       context "given an assignment bound to a non-LTI 1.3 tool" do
-        let(:use_1_3) { false }
+        let(:tool) do
+          course.context_external_tools.create!(
+            consumer_key: "key",
+            shared_secret: "secret",
+            name: "test tool",
+            url: "http://www.tool.com/launch",
+            lti_version: "1.1",
+            workflow_state: "public"
+          )
+        end
 
         it "does not create line items and resource links" do
           expect(assignment.line_items).to be_empty
@@ -12394,6 +12759,137 @@ describe Assignment do
       @assignment.update!(rubric_self_assessment_enabled: true, group_category:)
 
       expect(@assignment.rubric_self_assessment_enabled?).to be_falsey
+    end
+  end
+
+  describe "#delete_allocation_rules" do
+    before(:once) do
+      course_with_teacher(active_all: true)
+      @assignment = @course.assignments.create!(title: "Test Assignment", points_possible: 10, peer_reviews: true)
+      @student1 = user_factory
+      @student2 = user_factory
+      @course.enroll_student(@student1, enrollment_state: "active")
+      @course.enroll_student(@student2, enrollment_state: "active")
+    end
+
+    it "deletes all allocation rules associated with the assignment" do
+      AllocationRule.create!(
+        assignment: @assignment,
+        course: @course,
+        assessor_id: @student1.id,
+        assessee_id: @student2.id
+      )
+
+      AllocationRule.create!(
+        assignment: @assignment,
+        course: @course,
+        assessor_id: @student2.id,
+        assessee_id: @student1.id
+      )
+
+      expect { @assignment.update!(peer_reviews: false) }
+        .to change { AllocationRule.where(assignment: @assignment).pluck(:workflow_state).uniq }.from(["active"]).to(["deleted"])
+    end
+
+    it "is not triggered when peer_reviews changes from false to true" do
+      assignment = @course.assignments.create!(title: "Test Assignment", points_possible: 10, peer_reviews: false)
+
+      expect(assignment).not_to receive(:delete_allocation_rules)
+      assignment.update!(peer_reviews: true)
+    end
+
+    it "is not triggered when peer_reviews stays the same" do
+      expect(@assignment).not_to receive(:delete_allocation_rules)
+      @assignment.update!(title: "Updated Title")
+    end
+  end
+
+  it_behaves_like "an accessibility scannable resource" do
+    let(:course) { course_model }
+    let(:valid_attributes) { { title: "Test Assignment", course: } }
+    let(:relevant_attributes_for_scan) { { description: "<p>Lorem ipsum</p>" } }
+  end
+
+  describe "peer_review_sub_assignment association" do
+    let(:assignment) { @course.assignments.create!(assignment_valid_attributes) }
+
+    def create_peer_review_sub_assignment
+      PeerReviewSubAssignment.create!(
+        title: "Peer Review Sub Assignment",
+        context: @course,
+        parent_assignment: assignment
+      )
+    end
+
+    describe "has_one relationship" do
+      it "allows an assignment to have one peer review sub assignment" do
+        peer_review_sub = create_peer_review_sub_assignment
+        expect(assignment.peer_review_sub_assignment).to eq(peer_review_sub)
+      end
+
+      it "allows only one peer review sub assignment per parent assignment" do
+        create_peer_review_sub_assignment
+
+        expect do
+          create_peer_review_sub_assignment
+        end.to raise_error(ActiveRecord::RecordInvalid, /Parent assignment has already been taken/)
+      end
+
+      it "returns nil when no peer review sub assignment exists" do
+        expect(assignment.peer_review_sub_assignment).to be_nil
+      end
+
+      it "uses the active scope to exclude deleted peer review sub assignments" do
+        peer_review_sub = create_peer_review_sub_assignment
+        expect(assignment.peer_review_sub_assignment).to eq(peer_review_sub)
+
+        peer_review_sub.destroy
+        assignment.reload
+
+        expect(assignment.peer_review_sub_assignment).to be_nil
+      end
+    end
+
+    describe "foreign key and inverse relationship" do
+      it "uses parent_assignment_id as foreign key" do
+        peer_review_sub = create_peer_review_sub_assignment
+
+        expect(peer_review_sub.parent_assignment_id).to eq(assignment.id)
+        expect(assignment.peer_review_sub_assignment).to eq(peer_review_sub)
+      end
+
+      it "maintains proper inverse relationship" do
+        peer_review_sub = create_peer_review_sub_assignment
+
+        expect(peer_review_sub.parent_assignment).to eq(assignment)
+        expect(assignment.peer_review_sub_assignment).to eq(peer_review_sub)
+      end
+    end
+
+    describe "destroy behavior" do
+      it "destroys peer review sub assignment when parent assignment is destroyed" do
+        peer_review_sub = create_peer_review_sub_assignment
+        assignment.destroy
+
+        expect(assignment.reload.peer_review_sub_assignment).to be_nil
+        expect(PeerReviewSubAssignment.unscoped.find_by(id: peer_review_sub.id)&.workflow_state).to eq("deleted")
+      end
+
+      it "properly handles destroy of peer review sub assignment" do
+        peer_review_sub = create_peer_review_sub_assignment
+
+        expect(assignment.peer_review_sub_assignment).to eq(peer_review_sub)
+
+        peer_review_sub.destroy
+        assignment.reload
+
+        expect(assignment.peer_review_sub_assignment).to be_nil
+        expect(PeerReviewSubAssignment.unscoped.find(peer_review_sub.id).workflow_state).to eq("deleted")
+      end
+
+      it "does not raise error when destroying assignment without peer review sub assignment" do
+        expect { assignment.destroy }.not_to raise_error
+      end
     end
   end
 end

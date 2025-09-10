@@ -25,6 +25,7 @@ require_relative "../pages/speedgrader_page"
 describe "SpeedGrader - grade display" do
   include_context "in-process server selenium tests"
   include SpeedGraderCommon
+
   include_context "late_policy_course_setup"
   include GradebookCommon
 
@@ -185,7 +186,6 @@ describe "SpeedGrader - grade display" do
         course_with_teacher_logged_in
         student_in_course(active_all: true)
         Account.site_admin.enable_feature!(:discussions_speedgrader_revisit)
-        Account.site_admin.enable_feature!(:react_discussions_post)
 
         @dt = DiscussionTopic.create_graded_topic!(course: @course, title: "graded topic")
         @dt.discussion_entries.create!(

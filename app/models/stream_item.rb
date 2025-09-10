@@ -292,7 +292,7 @@ class StreamItem < ActiveRecord::Base
           }
         end
         # set the hidden flag if this submission is not posted
-        if object.is_a?(Submission) && !object.posted? && (owner_insert = inserts.detect { |i| i[:user_id] == object.user_id })
+        if object.is_a?(Submission) && (!object.posted? || object.assignment.suppress_assignment?) && (owner_insert = inserts.detect { |i| i[:user_id] == object.user_id })
           owner_insert[:hidden] = true
         end
 
@@ -406,8 +406,8 @@ class StreamItem < ActiveRecord::Base
     count
   end
 
-  scope :before, ->(id) { where("id<?", id).order("updated_at DESC").limit(21) }
-  scope :after, ->(start_at) { where("updated_at>?", start_at).order("updated_at DESC").limit(21) }
+  scope :before, ->(id) { where("id<?", id).order(updated_at: :desc).limit(21) }
+  scope :after, ->(start_at) { where("updated_at>?", start_at).order(updated_at: :desc).limit(21) }
 
   def associated_shards
     if self.context.try(:respond_to?, :associated_shards)

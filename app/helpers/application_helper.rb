@@ -42,7 +42,7 @@ module ApplicationHelper
     user_id = user.is_a?(User) ? user.id : user
     Rails
       .cache
-      .fetch(["context_user_name", context, user_id].cache_key, { expires_in: 15.minutes }) do
+      .fetch(["context_user_name", context, user_id].cache_key, { expires_in: 15.minutes }) do # rubocop:disable Lint/UselessDefaultValueArgument -- this is not an Array or Hash
         user = User.find_by(id: user_id)
         user && context_user_name_display(user)
       end
@@ -231,7 +231,7 @@ module ApplicationHelper
     @script_chunks ||= []
     preload_chunks =
       new_js_bundles.map do |(bundle, plugin, *)|
-        ::Canvas::Cdn.registry.scripts_for("#{plugin ? "#{plugin}-" : ""}#{bundle}")
+        ::Canvas::Cdn.registry.scripts_for("#{"#{plugin}-" if plugin}#{bundle}")
       end.flatten.uniq - @script_chunks - @rendered_preload_chunks # subtract out the ones we already preloaded in the <head>
     @rendered_preload_chunks += preload_chunks
 
@@ -250,7 +250,7 @@ module ApplicationHelper
         concat javascript_tag new_js_bundles.map { |(bundle, plugin, defer)|
                                 defer ||= defer_js_bundle?(bundle)
                                 container = defer ? "window.deferredBundles" : "window.bundles"
-                                "(#{container} || (#{container} = [])).push('#{plugin ? "#{plugin}-" : ""}#{bundle}');"
+                                "(#{container} || (#{container} = [])).push('#{"#{plugin}-" if plugin}#{bundle}');"
                               }.join("\n")
       end
     end
@@ -337,6 +337,10 @@ module ApplicationHelper
     stylesheet_link_tag css_url_for(:common), media: "all"
   end
 
+  def include_masquerade_stylesheets
+    stylesheet_link_tag css_url_for(:user_masquerade), media: "all"
+  end
+
   def embedded_chat_quicklaunch_params
     {
       user_id: @current_user.id,
@@ -383,32 +387,6 @@ module ApplicationHelper
     return false unless tool
 
     available_section_tabs.find { |tc| tc[:id] == tool.asset_string }.present?
-  end
-
-  def license_help_link
-    @include_license_dialog = true
-    css_bundle("license_help")
-    js_bundle("license_help")
-    icon = safe_join ["<i class='icon-question' aria-hidden='true'></i>".html_safe]
-    link_to(
-      icon,
-      "#",
-      role: "button",
-      class: "license_help_link no-hover",
-      title: I18n.t("Help with content licensing")
-    )
-  end
-
-  def visibility_help_link
-    js_bundle("visibility_help")
-    icon = safe_join ["<i class='icon-question' aria-hidden='true'></i>".html_safe]
-    link_to(
-      icon,
-      "#",
-      role: "button",
-      class: "visibility_help_link no-hover",
-      title: I18n.t("Help with course visibilities")
-    )
   end
 
   def equella_enabled?
@@ -508,7 +486,7 @@ module ApplicationHelper
     # called outside of Lti::ContextToolFinder to make sure that
     # @context is non-nil and also a type of Context that would have
     # tools in it (ie Course/Account/Group/User)
-    contexts = Lti::ContextToolFinder.contexts_to_search(@context)
+    contexts = Lti::ToolFinderUtils.contexts_to_search(@context)
     return [] if contexts.empty?
 
     cached_tools =
@@ -1178,27 +1156,18 @@ module ApplicationHelper
   end
 
   def generate_access_verifier(return_url: nil, fallback_url: nil, authorization: nil)
-    if @advantage_token_developer_key.present?
-      DeveloperKeys::AccessVerifier.generate(
-        authorization:,
-        developer_key: @advantage_token_developer_key,
-        root_account: @domain_root_account,
-        oauth_host: request.host_with_port,
-        return_url:,
-        fallback_url:
-      )
-    else
-      Users::AccessVerifier.generate(
-        authorization:,
-        user: @current_user,
-        real_user: logged_in_user,
-        developer_key: @access_token&.developer_key,
-        root_account: @domain_root_account,
-        oauth_host: request.host_with_port,
-        return_url:,
-        fallback_url:
-      )
-    end
+    developer_key = @advantage_token_developer_key || @access_token&.developer_key
+    verifier_type = @advantage_token_developer_key.present? ? DeveloperKeys::AccessVerifier : Users::AccessVerifier
+    verifier_type.generate(
+      authorization:,
+      user: @current_user,
+      real_user: logged_in_user,
+      developer_key:,
+      root_account: @domain_root_account,
+      oauth_host: request.host_with_port,
+      return_url:,
+      fallback_url:
+    )
   end
 
   def validate_access_verifier
@@ -1372,30 +1341,37 @@ module ApplicationHelper
     render json: { location:, token: file_authenticator.instfs_bearer_token }
   end
 
-  def authenticated_url_options(attachment)
-    options = { original_url: request.original_url }
+  def authenticated_url_options(attachment, options: {})
+    options[:fallback_url] ||= request.original_url
     options[:tenant_auth] = attachment.instfs_tenant_auth if attachment&.instfs_tenant_auth.present?
     options
   end
 
-  def authenticated_download_url(attachment)
-    file_authenticator.download_url(attachment, options: authenticated_url_options(attachment))
+  def authenticated_download_url(attachment, options: {})
+    file_authenticator.download_url(attachment, options: authenticated_url_options(attachment, options:))
   end
 
-  def authenticated_inline_url(attachment)
-    file_authenticator.inline_url(attachment, options: authenticated_url_options(attachment))
+  def authenticated_inline_url(attachment, options: {})
+    file_authenticator.inline_url(attachment, options: authenticated_url_options(attachment, options:))
   end
 
-  def authenticated_thumbnail_url(attachment, options = {})
-    options[:original_url] = request.original_url
-    file_authenticator.thumbnail_url(attachment, options)
+  def authenticated_thumbnail_url(attachment, options: {})
+    file_authenticator.thumbnail_url(attachment, authenticated_url_options(attachment, options:))
   end
 
   def thumbnail_image_url(attachment, uuid = nil, url_options = {})
-    # this thumbnail url is a route that redirects to local/s3 appropriately.
-    # deferred redirect through route because it may be saved for later use
-    # after a direct link to attachment.thumbnail_url would have expired
-    super(attachment, uuid || attachment.uuid, url_options)
+    # thumbnail_image_url is used in a lot of the remaining ERBs and in the API, so rather than edit those large amount
+    # of places now, we'll shim in this call to the plain_url.  When we go to remove the old thumbnail_image_url when
+    # this feature is on, we can then update the method name to remove plain and we should be able to just remove this
+    # method (and update call sites that pass the uuid.)
+    if attachment.root_account.feature_enabled?(:file_association_access)
+      thumbnail_image_plain_url(attachment, url_options)
+    else
+      # this thumbnail url is a route that redirects to local/s3 appropriately.
+      # deferred redirect through route because it may be saved for later use
+      # after a direct link to attachment.thumbnail_url would have expired
+      super(attachment, uuid || attachment.uuid, url_options)
+    end
   end
 
   def prefetch_assignment_external_tools

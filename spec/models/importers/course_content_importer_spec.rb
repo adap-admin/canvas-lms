@@ -40,7 +40,10 @@ describe Course do
       data["all_files_export"] = {
         "file_path" => File.join(IMPORT_JSON_DIR, "import_from_migration_small.zip")
       }
-      migration = ContentMigration.create!(context: @course, started_at: Time.zone.now)
+      aa_test_data = AttachmentAssociationsSpecHelper.new(@course.account, @course)
+      data[:course] = { syllabus_body: aa_test_data.base_html }
+
+      migration = ContentMigration.create!(context: @course, started_at: Time.zone.now, user: account_admin_user)
       allow(migration).to receive(:canvas_import?).and_return(true)
 
       params = { copy: {
@@ -75,6 +78,9 @@ describe Course do
 
       Importers::CourseContentImporter.import_content(@course, data, params, migration)
       @course.reload
+
+      expect(@course.attachment_associations.count).to eq 1
+      expect(@course.attachment_associations.first.attachment_id).to eq aa_test_data.attachment1.id
 
       # discussion topic tests
       expect(@course.discussion_topics.length).to eq(3)
@@ -115,6 +121,8 @@ describe Course do
 
       # assignment tests
       @course.reload
+
+      @course.assignments.pluck(:migration_id)
       expect(@course.assignments.length).to eq 4
       expect(@course.assignments.map(&:migration_id).sort).to(
         eq(%w[1865116155002 1865116014002 4407365899221 4469882339231].sort)
@@ -157,6 +165,7 @@ describe Course do
       expect(@course.rubrics.length).to eq(1)
       rubric = @course.rubrics.first
       expect(rubric.data.length).to eq(3)
+      expect(rubric.association_count).to eq 1
       # Spelling
       criterion = rubric.data[0].with_indifferent_access
       expect(criterion["description"]).to eq("Spelling")
@@ -197,8 +206,10 @@ describe Course do
       expect(@course.groups.length).to eq(2)
 
       # files
-      expect(@course.attachments.length).to eq(4)
+      expect(@course.attachments.length).to eq(6)
       @course.attachments.each do |f|
+        next if [aa_test_data.attachment1.id, aa_test_data.attachment2.id].include?(f.id)
+
         expect(File).to exist(f.full_filename)
       end
       file = @course.attachments.where(migration_id: "1865116044002").first
@@ -812,11 +823,11 @@ describe Course do
     end
 
     context "with allow_student_discussion_reporting" do
-      include_examples "setting set correctly", :allow_student_discussion_reporting
+      it_behaves_like "setting set correctly", :allow_student_discussion_reporting
     end
 
     context "with allow_student_anonymous_discussion_topics" do
-      include_examples "setting set correctly", :allow_student_anonymous_discussion_topics
+      it_behaves_like "setting set correctly", :allow_student_anonymous_discussion_topics
     end
   end
 
@@ -878,7 +889,7 @@ describe Course do
       migration.save!
 
       Importers::CourseContentImporter.import_content(@course, @data, @params, migration)
-      expect(@module.content_tags.order("position").pluck(:content_type)).to eq(%w[ContextModuleSubHeader Assignment])
+      expect(@module.content_tags.order(:position).pluck(:content_type)).to eq(%w[ContextModuleSubHeader Assignment])
     end
 
     it "can insert items from one module to an existing module" do
@@ -902,7 +913,7 @@ describe Course do
       migration.save!
 
       Importers::CourseContentImporter.import_content(@course, @data, @params, migration)
-      expect(@module.content_tags.order("position").pluck(:content_type)).to eq(%w[Assignment ContextModuleSubHeader])
+      expect(@module.content_tags.order(:position).pluck(:content_type)).to eq(%w[Assignment ContextModuleSubHeader])
     end
 
     it "respects insert_into_module_type" do
@@ -913,7 +924,7 @@ describe Course do
       migration.migration_settings[:insert_into_module_type] = "assignment"
       migration.save!
       Importers::CourseContentImporter.import_content(@course, @data, @params, migration)
-      expect(@module.content_tags.order("position").pluck(:content_type)).to eq(%w[ContextModuleSubHeader Assignment])
+      expect(@module.content_tags.order(:position).pluck(:content_type)).to eq(%w[ContextModuleSubHeader Assignment])
     end
   end
 

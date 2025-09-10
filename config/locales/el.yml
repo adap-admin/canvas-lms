@@ -1770,6 +1770,7 @@ el:
   allows_the_scheduling_of_recurring_calendar_events_aac71007: "Επιτρέπει τον προγραμματισμό επαναλαμβανόμενων εκδηλώσεων στο ημερολόγιο"
   allows_users_with_international_phone_numbers_to_r_f90f8522: "Επιτρέπει στους χρήστες με διεθνείς τηλεφωνικούς αριθμούς να λαμβάνουν γραπτά μηνύματα από το Canvas."
   alphabetically_60ab47e4: Αλφαβητικά
+  alt_text_c12d1c1c: "Alt text (εναλλακτικό κείμενο)"
   always_3a59e701: Πάντα
   an_alert_is_generated_for_each_student_that_meets__c36e3561: "Δημιουργείται μια ειδοποίηση για κάθε μαθητή που πληρεί όλα τα κριτήρια. Ελέγχονται καθημερινά, και οι ειδοποιήσεις θα αποστέλλονται σε μαθητή, δάσκαλο και/ή λογαριασμό διαχειριστή μέχρι το πρόβλημα να λυθεί."
   an_alert_is_generated_for_each_student_that_meets__fcd175ac: "Δημιουργείται μια ειδοποίηση για κάθε σπουδαστή που πληρεί όλα τα κριτήρια. Ελέγχονται καθημερινά, και οι ειδοποιήσεις θα αποστέλλονται σε φοιτητή/τρια, καθηγητή/τρια μέχρι το πρόβλημα να λυθεί."
@@ -3294,6 +3295,7 @@ el:
   can_t_unpublish_item_name_if_there_are_student_sub_b83c7a9f: "Δεν γίνεται να απενεργοποιηθεί η δημοσίευση %{item_name} αν υπάρχουν υποβολές σπουδαστών"
   can_t_unpublish_name_if_there_are_student_submissi_8ab8086c: "Δεν γίνεται να απενεργοποιηθεί η δημοσίευση %{name} αν υπάρχουν υποβολές σπουδαστών"
   cancel_caeb1e68: Ακύρωση
+  canceled_5a6e0ec8: Ακυρώθηκε
   cannot_be_blank_c4e30496: "Δεν πρέπει να παραμείνει κενό"
   cannot_be_nil_when_account_id_is_nil_be6d1d60: "δεν μπορεί να είναι μηδέν όταν το account_id είναι μηδέν"
   cannot_be_nil_when_course_id_is_nil_f539388: "δεν μπορεί να είναι μηδέν όταν το course_id είναι μηδέν"
@@ -3321,6 +3323,9 @@ el:
   canvas_alert_invited_course_as_role_type_ea825937: "Ειδοποίηση Canvas - Προσκλήθηκε: course ως %{role_type}"
   canvas_alert_late_submission_user_name_assignment__ee1301ac: "<mrk mid=\"1742\" mtype=\"seg\">Ειδοποίηση Canvas - Εκπρόθεσμη Υποβολή:</mrk> <mrk mid=\"1743\" mtype=\"seg\">%{user_name}, %{assignment_name}</mrk>"
   canvas_by_instructure_1490381: "Canvas από την Instructure"
+  canvas_can_t_bind_login_to_your_ldap_server_2642aef1: "To Canvas δεν μπορεί να συνδεθεί (login) στον LDAP διακομιστή σας"
+  canvas_can_t_connect_to_your_ldap_server_ca901b43: "To Canvas δεν μπορεί να συνδεθεί στο LDAP διακομιστή σας."
+  canvas_can_t_search_your_ldap_instance_7f5f53c3: "Το Canvas δεν μπορεί να ερευνήσει την LPAP σύνδεσή σας"
   canvas_cartridge_description: "Αυτή η επιλογή επιτρέπει τη μετατροπή εξαγωγής του canvas στην ενδιάμεση μορφή json για εισαγωγή"
   canvas_cartridge_display: "Common Cartridge του Canvas"
   canvas_cartridge_file_description: "Πακέτο Εξαγωγής Μαθήματος του Canvas"
@@ -3334,6 +3339,7 @@ el:
   canvas_error_report_ff678539: "Αναφορά Σφάλματος Canvas"
   canvas_id_f42f6ad: "Canvas ID"
   canvas_introduction_video_2d81f3ad: "Εισαγωγικό Βίντεο στο Canvas"
+  canvas_is_connecting_to_ips_9af7da93: "Το Canvas συνδέεται στο %{ips}"
   canvas_lms_6ce68514: "Σύστημα Διαχείρισης Εκπαιδευτικού Περιεχομένου Canvas"
   canvas_login_failure_message_4c922f2f: "Μήνυμα απο το Canvas σχετικά με την αποτυχία σύνδεσης"
   canvas_login_instructure_271b8d00: "Σύνδεση Στο Canvas"
@@ -3372,6 +3378,7 @@ el:
   change_dcaa253a: Αλλαγή
   change_ending_date_to_d2cebd54: "Αλλαγή ημερομηνίας λήξης"
   change_groups_4e2ab6c3: "Αλλαγή Ομάδων"
+  change_image_d56c695f: "Αλλαγή Εικόνας"
   change_name_c8cce76c: "Αλλαγή Ονόματος"
   change_name_to_568374c8: "Αλλαγή \"%{name}\" σε"
   change_points_possible_to_match_rubric_dialog: 
@@ -3382,6 +3389,7 @@ el:
   change_to_b757d327: "αλλαγή σε"
   changes_will_still_apply_if_you_leave_this_page_935cedc6: "Οι αλλαγές θα εφαρμοστούν ακόμα και εάν φύγετε από αυτή τη σελίδα"
   chat_2153c6b7: "Συζήτηση (Chat)"
+  check_your_firewall_settings_are_all_canvas_ip_add_cbd119c5: "Ελέγξτε τις ρυθμίσεις του τείχους προστασίας σας. Επιτρέπεται σε όλες τις διευθύνσεις IP του Canvas να έχουν πρόσβαση στο διακομιστή σας;"
   child_s_username_dde3aa9: "Όνομα Χρήστη Παιδιού"
   choose_a_color_or_course_nickname_for_course_2585e42c: "Επιλέξτε ένα χρώμα ή υποκοριστικό μαθήματος για %{course}"
   choose_a_course_home_page_8059c7b: "Επιλογή Αρχικής Σελίδας Μαθήματος"
@@ -3735,6 +3743,7 @@ el:
       importing_button: "Εισαγωγή...μπορεί να πάρει λίγη ώρα"
     titles: 
       home_page: "Αρχική Σελίδα"
+  content_licensing_help_3d15e649: "Βοήθεια για την Αδειοδότηση του Περιεχομένου"
   content_locks: 
     buttons: 
       ok_thanks: "ΟΚ, ευχαριστούμε"
@@ -4191,6 +4200,7 @@ el:
       add: "Προσθήκη Λειτουργικής Μονάδας"
       add_item: "Πρόσθεση Στοιχείου στο %{module}"
       add_prerequisite: "Προσθήκη Προαπαιτούμενου στην ενότητα *%{module}*"
+      course_modules: "Ενότητες Μαθήματος"
       edit: "Τροποποίηση Ρυθμίσεων Ενότητας"
       edit_item: "Επεξεργασία Λεπτομερειών Αντικειμένου"
     url_show: 
@@ -4446,6 +4456,8 @@ el:
   count_points_4735a2e8: 
     one: "1 μόριο"
     other: "%{count} μόρια"
+  count_results_9926447c: 
+    zero: "Κανένα αποτέλεσμα"
   count_sections_bf1baf0a: 
     one: "1 τομέας"
     other: "%{count} τομείς"
@@ -4788,6 +4800,8 @@ el:
     link_validator: 
       link_validator: "Λειτουργία Επικύρωσης Συνδέσμων Μαθήματος"
       page_title: "Λειτουργία Επικύρωσης Συνδέσμων Μαθήματος"
+    links: 
+      student_progress: "Εμφάνιση Προόδου"
     master_course_restrictions: 
       labels: 
         due_dates: "Καταληκτικές Ημερομηνίες"
@@ -5406,6 +5420,7 @@ el:
   deactivate_this_key_3e79a2b5: "Απενεργοποιήστε αυτό το κλειδί"
   deactivate_user_86c09036: "Απενεργοποίηση Χρήστη"
   decaying_average_8bf6a0dd: "Υπολογισμός Με Μεγαλύτερο Βάρος στα Πιο Πρόσφατη βαθμολογία"
+  decline_7eeb5ff4: Απόρριψη
   decrease_indent_d9cf469d: "Μείωση Εσοχής Κειμένου"
   deep_orange_4c7eea99: "Βαθύ πορτοκαλί"
   deep_purple_bb3e2907: "Βαθύ μοβ"
@@ -5432,6 +5447,7 @@ el:
   delete_grading_scheme_6b308832: "Διαγραφή Κανονισμού Βαθμολόγησης"
   delete_group_86c381ec: "Αφαίρεση Ομάδας"
   delete_my_account_41060aad: "Διαγραφή του λογαριασμού μου"
+  delete_name_81c1b5b2: "Αφαίρεση %{name}"
   delete_outcome_cc6546f1: "Αφαίρεση Αποτελέσματος"
   delete_quiz_142b8099: "Αφαίρεση του Κουίζ"
   delete_requirement_bce2d943: "Διαγραφή απαίτησης"
@@ -5875,6 +5891,7 @@ el:
   divide_into_equal_slots_of_num_minutes_minutes_go_52caee81: "<mrk mid=\"4631\" mtype=\"seg\">Καταμερισμός σε ίσες χρονοθυρίδες %{num_minutes} λεπτών.</mrk> <mrk mid=\"4632\" mtype=\"seg\">*Πηγαίνετε στο*</mrk>"
   do_nothing_9672b478: "Καμία δράση"
   does_not_meet_expectations_b0736d20: "Δεν Ικανοποιεί τις Προσδοκίες"
+  does_the_username_require_more_scoping_information_40d51df: "Πρέπει να υπάρξει για το όνομα χρήστη περισσότερη πληροφορία για οριοθέτηση; (π.χ. 'cn=Canvas,ou=people,dc=example,dc=com'). "
   domain_3b54c511: Domain
   domain_69fe564b: "Domain:"
   domain_is_required_1d4c8b25: "Απαιτείται domain"
@@ -6055,6 +6072,10 @@ el:
   end_date_e0093ed7: "Ημερομηνία Λήξης"
   ending_date_e1ea13a4: "Ημερομηνία Λήξης"
   ends_e3a6843f: Τελειώνει
+  enhanced-rubrics-assignment-container: 
+    discussion_points_possible: 
+      one: "%{count} πιθανό μόριο"
+      other: "%{count} πιθανά μόρια"
   enhanced_individual_gradebook: 
     avg_score: "Μέσος όρος"
     high_score: "Υψηλή Βαθμολογία"
@@ -7601,6 +7622,7 @@ el:
   info_8f47054a: Πληροφορίες
   info_panel_displayed_51d481cc: "Έγινε προβολή του μενού πληροφοριών"
   info_panel_hidden_bf7c3b7b: "Έγινε απόκρυψη του μενού πληροφοριών"
+  information_7f11072: Πληροφορίες
   information_816d9fa5: πληροφορίες
   inner_box_background_6f9092f: "Εσωτερικό Φόντο Κουτιού"
   inner_box_border_d0524b03: "Εσωτερικό Πλαίσιο Κουτιού"
@@ -7850,6 +7872,7 @@ el:
   last_modified_by_ca4bb5e1: "Τελευταία Τροποποίηση Από"
   last_name_303122f3: Επώνυμο
   last_post_display_last_reply_at_b9896355: "Τελευταία δημοσίευση %{display_last_reply_at}"
+  last_run_c6eedd69: "Τελευταία Εκτέλεση"
   last_used_17553fed: "Χρησιμοποιήθηκε τελεταία φορά"
   last_user_access_title: "Τελευταία Πρόσβαση Χρήστη"
   late_2be42b88: Πρόσφατο/α
@@ -9925,6 +9948,7 @@ el:
         subject: "<mrk mid=\"3635\" mtype=\"seg\">Ηχογράφηση Συνεδρίας μέσω Διαδικτύου Έτοιμη:</mrk> <mrk mid=\"3636\" mtype=\"seg\">%{name}</mrk>"
       twitter: 
         tweet: "<mrk mid=\"3637\" mtype=\"seg\">Ειδοποίηση Canvas - Η ηχογράφηση είναι έτοιμη:</mrk> <mrk mid=\"3638\" mtype=\"seg\">%{title}, %{name}</mrk>"
+  messages_64e7435f: Μηνύματα
   migrate_67c9f753: Μεταφορά
   migration: 
     announcement_type: Ανακοίνωση
@@ -9940,6 +9964,7 @@ el:
     grading_standard_type: "Πρότυπο Βαθμολόγησης"
     group_type: Ομάδα
     learning_outcome_type: "Αποτέλεσμα Εκμάθησης"
+    module_item_type: "Χαρακτηριστικό ενότητας"
     module_type: Ενότητα
     quiz_question_type: "Ερώτηση Κουίζ"
     quiz_type: Κουίζ
@@ -10135,6 +10160,7 @@ el:
   new_password_1232cbf2: "Καινούργιο Συνθηματικό"
   new_question_9107c469: "Νέα Ερώτηση"
   new_quiz_34aacba6: "Νέο Κουίζ"
+  new_user_bd194843: "Νέος χρήστης"
   next_40e12421: Επόμενη
   next_message_780bcf24: "Επόμενο μήνυμα"
   next_module_66f58e91: "Επόμενη Ενότητα"
@@ -10214,20 +10240,28 @@ el:
   notification: 
     account_notification_display: "Καθολικές Ανακοινώσεις"
     added_to_conversation_description: "Έχετε προστεθεί σε μια συνομιλία"
+    added_to_conversation_description_legend: "Έχετε προστεθεί σε μια συνομιλία"
     added_to_conversation_display: "Προστέθηκε στην Συνομιλία"
     all_submissions_display: "Όλες οι Υποβολές"
     announcement_created_by_you_description: |-
         * Ανακοινώσεις που δημιουργήθηκαν από εσάς
         * Απαντήσεις στις ανακοινώσεις που δημιουργήθηκαν από εσάς
+    announcement_created_by_you_description_legend: |-
+        * Ανακοινώσεις που δημιουργήθηκαν από εσάς
+        * Απαντήσεις στις ανακοινώσεις που δημιουργήθηκαν από εσάς
     announcement_created_by_you_display: "Ανακοίνωση που δημιουργήθηκε απο εσάς"
     announcement_description: "Νέα Ανακοίνωση στο μάθημά σας"
+    announcement_description_legend: "Νέα Ανακοίνωση στο μάθημά σας"
     announcement_display: Ανακοίνωση
     appointment_availability_display: "Διαθεσιμότητα Ραντεβού"
     appointment_cancelations_description: "Ακύρωση ραντεβού"
+    appointment_cancelations_description_legend: "Ακύρωση ραντεβού"
     appointment_cancelations_display: "Ακυρώσεις Ραντεβού"
     appointment_signups_description: "Νέο ραντεβού στο ημερολόγιό σας"
+    appointment_signups_description_legend: "Νέο ραντεβού στο ημερολόγιό σας"
     appointment_signups_display: "Εγγραφές σε Ραντεβού"
     calendar_description: "Νέα στοιχεία και στοιχεία που έχουν αλλάξει στο ημερολόγιο του μαθήματός σας"
+    calendar_description_legend: "Νέα στοιχεία και στοιχεία που έχουν αλλάξει στο ημερολόγιο του μαθήματός σας"
     calendar_display: Ημερολόγιο
     categories: 
       all_submissions: "Όλες οι Υποβολές"
@@ -10255,8 +10289,10 @@ el:
       student_appointment_signups: "Εγγραφές Σπουδαστή σε Ραντεβού"
       submission_comment: "Σχόλιο Υποβολής"
     conversation_created_description: "Δημιουργήσατε μια συνομιλία"
+    conversation_created_description_legend: "Δημιουργήσατε μια συνομιλία"
     conversation_created_display: "Συνομιλίες που Δημιουργήθηκαν Από Εμένα"
     conversation_message_description: "Νέα Εισερχόμενα Μηνύματα"
+    conversation_message_description_legend: "Νέα Εισερχόμενα Μηνύματα"
     conversation_message_display: "Μήνυμα Συνομιλίας"
     course_content_description: |-
         <mrk mid="2234" mtype="seg">Αλλαγή στο περιεχόμενο του μαθήματος:</mrk>
@@ -10270,11 +10306,14 @@ el:
     discussion_post_description: "Νέα δημοσίευση σε θέμα συζήτησης στο οποίο έχετε εγγραφεί"
     discussion_post_display: "Δημοσίευση σε Συζήτηση"
     due_date_description: "Αλλαγή της καταληκτικής ημερομηνίας της εργασίας"
+    due_date_description_legend: "Αλλαγή της καταληκτικής ημερομηνίας της εργασίας"
     due_date_display: "Καταληκτική Ημερομηνία"
     files_description: "Ένα νέο αρχείο προστέθηκε στο μάθημά σας"
+    files_description_legend: "Ένα νέο αρχείο προστέθηκε στο μάθημά σας"
     files_display: Αρχεία
     grading_display: Βαθμολογία
     grading_policies_description: "Αλλαγή της πολιτικής βαθμολόγησης του μαθήματος"
+    grading_policies_description_legend: "Αλλαγή της πολιτικής βαθμολόγησης του μαθήματος"
     grading_policies_display: "Πολιτικές Βαθμολόγησης"
     invitation_display: Πρόσκληση
     late_grading_description: |-
@@ -10289,6 +10328,7 @@ el:
         * έγινε δεκτή/απορρίφθηκε
     membership_update_display: "Ενημέρωση Συνδρομής"
     missing_description_description: "For %{category} ειδοποιήσεις"
+    missing_description_description_legend: "For %{category} ειδοποιήσεις"
     missing_display_display: "For %{category} ειδοποιήσεις"
     names: 
       account_user_notification: "Ειδοποίηση του Χρήστη του Λογαριασμού"
@@ -10380,8 +10420,10 @@ el:
         <mrk mid="2300" mtype="seg">Εγγραφή σπουδαστή στη συνάντηση</mrk>
     student_appointment_display: "Εγγραφές Σπουδαστή σε Ραντεβού"
     submission_comment_description: "Σχόλιο υποβολής εργασίας"
+    submission_comment_description_legend: "Σχόλιο υποβολής εργασίας"
     submission_comment_display: "Σχόλιο Υποβολής"
     web_conference_recording_ready: "Μια ηχογράφηση συνεδρίας είναι έτοιμη"
+    web_conference_recording_ready_legend: "Μια ηχογράφηση συνεδρίας είναι έτοιμη"
   notification_preferences: 
     communication: 
       email: 
@@ -10740,6 +10782,7 @@ el:
       create_failed: "Αποτυχία δημιουργίας σχολίου"
   page_name_21defa75: "Όνομα Σελίδας"
   page_not_found_2b0d05f5: "Η Σελίδα δεν βρέθηκε"
+  page_title_106304bb: "Τίτλος Σελίδας"
   page_title_d1a22bbf: "Τίτλος Σελίδας"
   page_views: 
     browsers: 
@@ -10883,6 +10926,7 @@ el:
   pink_68ad45cb: Ροζ
   pinned_discussions_a55c0cea: "Καρφιτσωμένες Συζητήσεις"
   placements_5b5e056b: Τοποθετήσεις
+  plain_text_43999c94: "Απλό Κείμενο"
   plain_text_e3ab33aa: "Απλό κείμενο"
   play_media_comment_8614d30f: "Αναπαραγωγή Πολυμεσικού Σχολίου"
   playback: 
@@ -11280,6 +11324,7 @@ el:
   points_possible_must_be_0_or_more_for_selected_gra_f96a04e3: "Τα πιθανά μόρια πρέπει να είναι 0 ή μεγαλύτερα από το 0 για τον επιλεγμένο τύπο βαθμολόγησης"
   points_possible_pts_aedb481e: "%{points_possible} μόρια"
   points_pts_e5596bf7: "%{points} μόρια"
+  pointspossible_points_possible_964c8592: "%{pointsPossible} Δυνατά Μόρια"
   pointspossible_pts_624a6733: "%{pointsPossible} μόρια"
   polling: 
     poll_sessions: 
@@ -11321,6 +11366,7 @@ el:
   press_the_esc_key_to_close_this_modal_14d10601: "Πατήστε το escape για να κλείσετε αυτή τη δυνατότητα"
   prev_f82cbc48: Προηγούμενο
   preview_53003fd2: Προεπισκόπηση
+  preview_9cbd064e: προεπισκόπηση
   preview_your_changes_373557d8: "Προεπισκόπηση των Αλλαγών σας"
   preview_your_submission_and_view_teacher_feedback__81a45279: "Κάντε προεπισκόπηση της υποβολής σας και δείτε την ανατροφοδότηση του καθηγητή αν υπάρχει"
   previous_bd2ac015: Προηγούμενο
@@ -12605,6 +12651,7 @@ el:
           score_for_quiz: "Βαθμολογία για αυτό το κουίζ"
           score_for_survey: "Βαθμολογία για αυτή τη δημοσκόπηση"
           survey_score: "Βαθμολογία Δημοσκόπησης"
+          warning_icon: Προειδοποίηση
         links: 
           click_to_view_results: "Κάντε κλικ εδώ για να δείτε τα αποτελέσματα."
         questions_not_graded: "Κάποιες ερωτήσεις δεν έχουν βαθμολογηθεί ακόμα"
@@ -13122,6 +13169,7 @@ el:
   reports_1b9ab7a7: Αναφορές
   request_id_1499afb0: "Request ID"
   require_an_access_code_600e06e8: "Να απαιτείται κωδικός πρόσβασης"
+  require_peer_reviews_9b5199d4: "Ζητήστε Αξιολογήσεις Ομότιμων"
   require_usage_rights_for_uploaded_files_4507865b: "Απαιτούνται Δικαιώματα Χρήσης για τα Μεταφορτωμένα Αρχεία"
   required_5f7ef8c0: Απαιτούμενο
   requirement_f5b75da1: Απαιτούμενο
@@ -13688,6 +13736,7 @@ el:
       not_available_yet: "Θα λάβετε σύντομα ένα email πριν ξεκινήσει το μάθημα."
   self_registration_156392d6: Αυτο-εγγραφή
   self_sign_up_c8d23585: Αυτο-εγγραφή
+  send_a_reply_message_81d0600e: "Αποστολή απαντητικού μηνύματος"
   send_e3bd0ed0: Αποστολή
   sent_at_23cccc07: "Στάλθηκε στις"
   sent_f4ee89ec: Εστάλη!
@@ -13767,6 +13816,7 @@ el:
     current_enrollment: 
       favorited_tooltip: "Κάντε κλικ για αφαίρεση από το μενού μαθημάτων."
       nonfavorited_tooltip: "Κάντε κλικ για προσθήκη στο μενού μαθημάτων."
+      unknown: Άγνωστο
       unpublished_course: "μη δημοσιευμένο"
       unpublished_course_tooltip: "<mrk mid=\"1820\" mtype=\"seg\">Αυτό το μάθημα δεν έχει δημοσιευθεί.</mrk> <mrk mid=\"1821\" mtype=\"seg\">Οι σπουδαστές θα πρέπει να επικοινωνήσουν με τον εκπαιδευτή του μαθήματος για πρόσβαση.</mrk>"
     dashboard_invitation: 
@@ -14288,6 +14338,7 @@ el:
   show_more_fae1328: "Εμφάνιση περισσότερων πληροφοριών"
   show_notes_in_student_info_7a22e02b: "Εμφάνιση Σημειώσεων στις Πληροφορίες Σπουδαστή"
   show_totals_as_points_on_student_grade_page_d9cb4207: "Εμφάνιση Συνόλων ως Μορίων στη Σελίδα Βαθμών Σπουδαστή"
+  showing_cceab2d9: Προβολή
   showing_count_results_below_61ddca33: 
     zero: "Δεν βρέθηκαν αποτελέσματα"
   sign_in_c6858e26: Σύνδεση
@@ -14757,6 +14808,7 @@ el:
   successfully_moved_model_to_newgroup_f7b7aa5a: "Το %{model} μετακινήθηκε στην ομάδα %{newGroup} επιτυχώς"
   suggestions_b8b03b9d: Προτάσεις
   summary_statistics_f74852a5: "Ανακεφαλαιωτικά Στατιστικά"
+  supply_a_valid_ldap_username_password_to_test_logi_5685760b: "Καταχωρίστε ένα έγκυρο LDAP όνομα χρήστη/κωδικό για έλεγχο της σύνδεσης"
   support: 
     array: 
       last_word_connector: ", και"
@@ -14926,6 +14978,9 @@ el:
         unspecified: οποτεδήποτε
       timespan: "%{start_at} *έως* %{end_at}"
   terms_of_service_f183ff7f: "Όροι χρήσης της υπηρεσίας"
+  test_ldap_authentication_446cce4f: "Δοκιμή LDAP Αυθεντικοποίησης"
+  test_ldap_settings_c387f136: "Έλεγχος Ρυθμίσεων LDAP"
+  test_login_3dc3c119: "Δοκιμή εισόδου στο σύστημα"
   testing_state_effd4a82: "Έλεγχος κατάστασης"
   text_document_eacbcdb7: "Έγγραφο κειμένου"
   text_entry_e1808b2f: "Καταχώριση Κειμένου"
@@ -14940,6 +14995,7 @@ el:
   the_app_was_added_successfully_3f785a23: "Η εφαρμογή προστέθηκε επιτυχώς"
   the_app_was_deactivated_573520ab: "Η εφαρμογή απενεργοποιήθηκε"
   the_app_was_updated_successfully_3d71cd1b: "Η εφαρμογή ενημερώθηκε επιτυχώς"
+  the_connection_either_timed_out_or_was_refused_thi_570177f7: "Η σύνδεση είτε υπέρβει το χρονικό της όριο είτε απορρίφτηκε. Θέματα που μπορείτε να εξετάσετε:"
   the_end_date_for_submissions_66168efa: "Η καταληκτική ημερομηνία για υποβολές"
   the_error_stack_trace_if_there_is_one_b7e008a1: "Τα ίχνη στοίβας για το σφάλμα, αν υπάρχουν"
   the_files_tab_is_the_place_to_share_lecture_slides_95a93bce: "<mrk mid=\"1159\" mtype=\"seg\">Η ετικέτα Αρχεία είναι ο χώρος όπου μπορείτε να μοιραστείτε διαφάνειες από παραδόσεις, πρότυπα έγγραφα, βοηθήματα μελέτης, οτιδήποτε θα θέλουν να κατεβάσουν οι σπουδαστές.</mrk>  <mrk mid=\"1160\" mtype=\"seg\">Η μεταφόρτωση και η οργάνωση των αρχείων σας είναι εύκολη με το Canvas.</mrk>  <mrk mid=\"1161\" mtype=\"seg\">Θα σας δείξουμε πώς γίνεται.</mrk>"
@@ -14963,6 +15019,7 @@ el:
   the_roles_held_by_the_reporting_user_student_teach_8fa5a269: "οι ρόλοι που έχει αναλάβει ο χρήστης που αναφέρει το σφάλμα (σπουδαστής, καθηγητής, διαχειριστής, κ.λπ.)"
   the_salesforce_account_id_if_it_exists_e7949706: "ID του Λογαριασμού Salesforce (αν υπάρχει)"
   the_scheduler_tool_lets_you_set_up_time_slots_that_233345b1: "<mrk mid=\"4689\" mtype=\"seg\">O μηχανισμός προγραμματισμού συναντήσεων σας επιτρέπει να δημιουργήσετε χρονοθυρίδες στις οποίες θα μπορούν να εγγραφούν οι σπουδαστές (ή οι ομάδες σπουδαστών).</mrk> <mrk mid=\"4690\" mtype=\"seg\">Για να ξεκινήσετε, κάντε κλικ στο κουμπί παρακάτω.</mrk>"
+  the_search_either_failed_or_returned_0_results_thi_b3a0e261: "Η αναζήτηση είτε απέτυχε είτε επέστρεψε 0 αποτελέσματα. Ενέργειες που θα μπορούσατε να κάνετε:"
   the_severity_of_the_issue_as_selected_by_the_user__88db91d9: "Σοβαρότητα του ζητήματος, όπως έχει επιλεγεί από τον χρήστη από το dropdown μενού."
   the_shortcut_icon_for_ios_android_devices_180x180__cc17b661: "<mrk mid=\"4890\" mtype=\"seg\">Το εικονίδιο συντόμευσης για συσκευές iOS/Android.</mrk> <mrk mid=\"4891\" mtype=\"seg\">180x180 png</mrk>"
   the_specified_user_is_not_a_student_in_this_course_5a81d8a5: "Ο συγκεκριμένος χρήστης δεν είναι σπουδαστής/ια σε αυτό το μάθημα"
@@ -14988,6 +15045,7 @@ el:
   there_was_a_problem_saving_the_grading_period_243bed6c: "Υπήρξε ένα πρόβλημα με την αποθήκευση της περιόδου βαθμολόγησης"
   there_was_a_problem_saving_the_grading_scheme_5e6076e9: "Υπήρξε ένα πρόβλημα με την αποθήκευση του κανονισμού βαθμολόγησης"
   there_was_an_error_in_processing_your_request_6513a49a: "Παρουσιάστηκε σφάλμα κατά την επεξεργασία του αιτήματός σας"
+  there_was_an_error_sending_your_email_please_reloa_44a5b0db: "<mrk mid=\"4790\" mtype=\"seg\">Παρουσιάστηκε σφάλμα κατά την αποστολή του email σας.</mrk> <mrk mid=\"4791\" mtype=\"seg\">Παρακαλώ επαναφορτώστε τη σελίδα και δοκιμάστε ξανά.</mrk>"
   there_was_an_error_setting_usage_rights_53739e1d: "Παρουσιάστηκε σφάλμα κατά τη ρύθμιση των δικαιωμάτων χρήσης."
   there_was_an_error_with_your_query_please_try_a_di_761dff12: "Υπήρξε σφάλμα κατά την αναζήτησή σας, παρακαλώ δοκιμάστε ξανά με νέα αναζήτηση"
   there_were_errors_with_the_form_errors_ab5b559a: "<mrk mid=\"1165\" mtype=\"seg\">Παρουσιάστηκαν σφάλματα όπως φαίνεται παρακάτω:</mrk> <mrk mid=\"1166\" mtype=\"seg\">%{errors}</mrk>"
@@ -15046,6 +15104,7 @@ el:
   this_user_has_multiple_roles_in_the_course_changin_8cbd82d4: "<mrk mid=\"1506\" mtype=\"seg\">Αυτός ο χρήστης έχει πολλαπλούς ρόλους σε αυτό το μάθημα.</mrk> <mrk mid=\"1507\" mtype=\"seg\">Αν αλλάξετε τον ρόλο του εδώ θα αντικατασταθούν όλες οι τρέχουσες εγγραφές του.</mrk>"
   this_user_has_not_yet_accepted_the_invitation_to_t_7aef5391: "Ο χρήστης δεν έχει ακόμη αποδεχθεί την πρόσκληση για το μάθημα"
   this_user_is_currently_not_able_to_access_the_cour_39cabed1: "Αυτός ο χρήστης δεν έχει, προς το παρόν, πρόσβαση στο μάθημα "
+  this_was_only_a_connection_test_ssl_certificates_w_79ec9c54: "Αυτός ήταν μόνο ένας έλεγχος σύνδεσης. Τα πιστοποιητικά SSL δεν είναι επικυρωμένα."
   this_will_allow_you_to_authenticate_canvas_for_pos_fdfca40: "Αυτό θα σας επιτρέψει να επαληθεύσετε το Canvas για τη δημοσίευση βαθμών στο SIS"
   ticketing_system_52205bff: "Σύστημα Υποβολής Ticket"
   ticketing_system_configurations_c4fecd96: "Ρυθμίσεις συστήματος υποβολής ticket"
@@ -15274,6 +15333,7 @@ el:
   to_pin_a_discussion_to_the_top_of_the_page_drag_a__bfe476c3: "Για να καρφιτσώσετε μια συζήτηση στο επάνω μέρος της σελίδας, σύρετε τη συζήτηση εδώ ή επιλέξτε Καρφίτσωμα από το μενού ρυθμίσεων της συζήτησης."
   to_restrict_to_users_from_specific_google_apps_dom_3a57f0fd: "Για να περιορίσετε χρήστες από το συγκεκριμένο domain Google Apps, εισαγάγετε το domain εδώ."
   to_view_all_notifications_sent_to_a_canvas_user_se_6172daa: "Για να δείτε όλες τις ειδοποιήσεις που έχουν σταλεί σε ένα χρήστη του Canvas, επιλέξτε τον χρήστη και το εύρος ημερομηνιών για την αναζήτησή σας."
+  today_b7202098: σήμερα
   toggle_editing_answer_text_as_html_9a93fe6: "Εναλλαγή της επεξεργασίας του κειμένου απάντησης σε HTML"
   token_9a020862: Token
   tolerance_value_9e96573c: "Τιμή ανοχής"
@@ -15335,6 +15395,7 @@ el:
   unarchive_f245e2d6: Απο-αρχειοθέτηση
   unarchive_selected_e0c4bd3d: "Απο-αρχειοθέτηση των Επιλεγμένων"
   unauthorized: "χωρίς εξουσιοδότηση"
+  unauthorized_5094f75c: "Χωρίς εξουσιοδότηση"
   unauthorized_message: "μη έγκυρη υπογραφή JWT"
   unauthorized_to_delete_this_file_a1271224: "Δεν έχετε εξουσιοδότηση να σβήσετε αυτό το αρχείο"
   unchanged_aca18e02: "[Χωρίς αλλαγή]"
@@ -15350,6 +15411,7 @@ el:
   unknown_47a3b725: Άγνωστο
   unknown_881e8eb9: άγνωστο
   unknown_account_74d30b82: "Άγνωστος Λογαριασμός"
+  unknown_author_40d64455: "Άγνωστος Συγγραφέας"
   unknown_content_type_ae6d08e8: "Άγνωστος Τύπος Περιεχομένου"
   unknown_question_bank: "Άγνωστη τράπεζα ερωτήσεων"
   unknown_quiz: "Άγνωστο κουίζ"
@@ -15834,6 +15896,9 @@ el:
   vanity_url_76f93382: "Vanity URL"
   verification_code_5acd64ef: "Κωδικός Επιβεβαίωσης"
   verify_3dd8f159: Επιβεβαίωση
+  verify_that_the_user_object_in_ldap_has_search_pri_159f5647: "Επιβεβαιώστε ότι το αντικείμενο χρήστη LDAP έχει προνόμια αναζήτησης για την παρεχόμενη βάση αναζήτησης."
+  verify_the_provided_filter_string_i_e_samaccountna_e496a81c: "Επιβεβαιώστε το αλφαριθμητικό φίλτρου που παρείχατε  (π.χ. '(sAMAccountName={{login}})')."
+  verify_the_provided_search_base_i_e_ou_people_dc_e_23c08588: "Επιβεβαιώστε τη βάση αναζήτησης που παρείχατε (π.χ. 'ou=people,dc=example,dc=com')."
   version_5599c321: Έκδοση
   video_b9f27375: "Αρχείο Βίντεο"
   video_content_is_not_supported_by_your_device_or_a_25214f57: "Το περιεχόμενο του βίντεο δεν υποστηρίζεται από τη συσκευή ή την εφαρμογή σας."
@@ -16180,11 +16245,13 @@ el:
   your_custom_theme_has_been_successfully_applied_eaa0fc82: "To προσαρμοσμένο θέμα σας έχει εφαρμοστεί επιτυχώς."
   your_email_address_f881e583: "Η ηλεκτρονική σας διεύθυνση"
   your_email_b5364bee: "Η ηλεκτρονική σας διεύθυνση"
+  your_email_is_being_delivered_8a1d77b8: "Το μήνυμά σας παραδίδεται."
   your_instructor_has_released_grade_changes_and_new_ffe458c8: |-
       <mrk mid="5566" mtype="seg">Ο εκπαιδευτής κοινοποίησε αλλαγές στη βαθμολογία και σχόλια για το %{title}.</mrk> <mrk mid="5567" mtype="seg">Οι αλλαγές αυτές είναι τώρα ορατές.</mrk>
       
       <mrk mid="5568" mtype="seg">Μπορείτε να το δείτε εδώ:</mrk>
       <mrk mid="5569" mtype="seg">%{url}</mrk>
+  your_ldap_server_rejected_the_bind_attempt_things__9d986660: "O LDAP διακομιστής σας απέρριψε την προσπάθεια σύνδεσης. Θέματα που μπορείτε να εξετάσετε:"
   your_message_has_been_sent_thank_you_e0284316: "Το μήνυμά σας έχει αποσταλεί. Ευχαριστούμε!"
   your_message_was_sent_977f6583: "Το μήνυμά σας έχει αποσταλεί!"
   your_name_7665e1d8: "Το όνομά σας"

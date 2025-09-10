@@ -30,6 +30,7 @@ module Types
     field :discussion_topic_id, ID, null: false
     field :edited_at, Types::DateTimeType, null: true
     field :parent_id, ID, null: true
+    field :pinned_by, Types::UserType, null: true
     field :rating_count, Integer, null: true
     field :rating_sum, Integer, null: true
     field :root_entry_id, ID, null: true
@@ -38,41 +39,49 @@ module Types
     def message
       return nil if object.deleted?
 
+      # You'll see the reassignment "work_to_do = work_to_do.then" below. Its important to remember then returns a new
+      # promise and doesn't mutate an existing one, since we want to build a chain we need to keep reassigning to
+      # work_to_do.
+      work_to_do = Promise.new.tap(&:fulfill)
+
       if object.message&.include?("<span class=\"mceNonEditable mention\"")
-        doc = Nokogiri::HTML::DocumentFragment.parse(object.message)
-        mentioned_spans = doc.css("span[data-mention]")
-        mentioned_user_ids = mentioned_spans.pluck("data-mention").map(&:to_i)
+        work_to_do = work_to_do.then do
+          doc = Nokogiri::HTML::DocumentFragment.parse(object.message)
+          mentioned_spans = doc.css("span[data-mention]")
+          mentioned_user_ids = mentioned_spans.pluck("data-mention").map(&:to_i)
 
-        users = GraphQL::Batch.batch do
-          Loaders::DiscussionEntryUserLoader.load_many(mentioned_user_ids).sync
+          Loaders::DiscussionEntryUserLoader.load_many(mentioned_user_ids).then do |users|
+            mentioned_spans.each do |span|
+              user = users.find { |u| u.id == span["data-mention"].to_i }
+              if user
+                mention_node = span.children.find { |node| node.text? && node.content.start_with?("@") }
+                mention_node.content = "@" + user.name if mention_node
+              end
+            end
+          end.then { object.message = doc.to_html }
         end
-
-        mentioned_spans.each do |span|
-          user = users.find { |u| u.id == span["data-mention"].to_i }
-          if user
-            mention_node = span.children.find { |node| node.text? && node.content.start_with?("@") }
-            mention_node.content = "@" + user.name if mention_node
-          end
-        end
-        object.message = doc.to_html
       end
 
-      return object.message unless rich_content_attachment?
-
-      load_association(:discussion_topic).then do |topic|
-        Loaders::ApiContentAttachmentLoader.for(topic.context).load(object.message).then do |preloaded_attachments|
-          object.message = GraphQLHelpers::UserContent.process(
-            object.message,
-            context: topic.context,
-            in_app: true,
-            request:,
-            preloaded_attachments:,
-            user: current_user,
-            options: { rewrite_api_urls: true, domain_root_account: context[:domain_root_account] },
-            location: object.asset_string
-          )
+      if rich_content_attachment?
+        work_to_do = work_to_do.then do
+          load_association(:discussion_topic).then do |topic|
+            Loaders::ApiContentAttachmentLoader.for(topic.context).load(object.message).then do |preloaded_attachments|
+              object.message = GraphQLHelpers::UserContent.process(
+                object.message,
+                context: topic.context,
+                in_app: true,
+                request:,
+                preloaded_attachments:,
+                user: current_user,
+                options: { rewrite_api_urls: true, domain_root_account: context[:domain_root_account] },
+                location: object.asset_string
+              )
+            end
+          end
         end
-      end.then { object.message }
+      end
+
+      work_to_do.then { object.message }
     end
 
     field :root_entry_page_number, Integer, null: true do
@@ -81,10 +90,7 @@ module Types
     def root_entry_page_number(per_page: 20)
       load_association(:discussion_topic).then do |topic|
         # we display deleted entries in discussions
-        sort_order = topic.discussion_topic_participants.where(user_id: current_user).first&.sort_order || DiscussionTopic::SortOrder::DEFAULT
-        if sort_order == DiscussionTopic::SortOrder::INHERIT
-          sort_order = topic.sort_order || DiscussionTopic::SortOrder::DEFAULT
-        end
+        sort_order = topic.sort_order_for_user(current_user)
         topic_root_entries_ids = topic.discussion_entries.where(parent_id: nil).reorder("created_at #{sort_order}").map(&:id)
         entry_root_id = object.root_entry_id || object.id
         # we can have erroneous entries, if so at least we don't break
@@ -224,7 +230,7 @@ module Types
 
     field :all_root_entries, [Types::DiscussionEntryType], null: true
     def all_root_entries
-      return nil unless object.root_entry_id.nil?
+      return [] unless object.root_entry_id.nil?
 
       load_association(:flattened_discussion_subentries)
     end
@@ -238,6 +244,7 @@ module Types
 
     field :attachment, Types::FileType, null: true
     def attachment
+      context.scoped_set!(:asset_location, object.asset_string)
       load_association(:attachment)
     end
 
@@ -303,6 +310,11 @@ module Types
 
     def rich_content_attachment?
       !Api::Html::Content.collect_attachment_ids(object.message).empty?
+    end
+
+    field :pin_type, Types::DiscussionEntryPinningType, null: true
+    def pin_type
+      object.pin_type.to_s
     end
   end
 end

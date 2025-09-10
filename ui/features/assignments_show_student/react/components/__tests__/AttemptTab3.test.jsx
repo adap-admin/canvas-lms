@@ -27,10 +27,41 @@ import {MockedProvider} from '@apollo/client/testing'
 import React, {createRef} from 'react'
 import StudentViewContext from '../Context'
 import {SubmissionMocks} from '@canvas/assignments/graphql/student/Submission'
+import fakeENV from '@canvas/test-utils/fakeENV'
+import {http, HttpResponse} from 'msw'
+import {setupServer} from 'msw/node'
 
 jest.mock('@canvas/upload-file')
+jest.mock('@canvas/util/globalUtils', () => ({
+  assignLocation: jest.fn(),
+  replaceLocation: jest.fn(),
+  reloadWindow: jest.fn(),
+  openWindow: jest.fn(),
+  forceReload: jest.fn(),
+  windowAlert: jest.fn(),
+  windowConfirm: jest.fn(() => true),
+  windowPathname: jest.fn(() => '/'),
+}))
 
-const defaultMocks = (result = {data: {}}) => [
+const server = setupServer(
+  http.get('*', () => {
+    return HttpResponse.json({})
+  }),
+  http.post('*', () => {
+    return HttpResponse.json({})
+  }),
+  http.put('*', () => {
+    return HttpResponse.json({})
+  }),
+  http.patch('*', () => {
+    return HttpResponse.json({})
+  }),
+  http.delete('*', () => {
+    return HttpResponse.json({})
+  }),
+)
+
+const defaultMocks = (result = {data: {course: {externalToolsConnection: {nodes: []}}}}) => [
   {
     request: {
       query: EXTERNAL_TOOLS_QUERY,
@@ -42,6 +73,8 @@ const defaultMocks = (result = {data: {}}) => [
 const CUSTOM_TIMEOUT_LIMIT = 1000
 describe('ContentTabs', () => {
   beforeAll(() => {
+    server.listen()
+
     window.INST = window.INST || {}
     window.INST.editorButtons = []
 
@@ -56,6 +89,24 @@ describe('ContentTabs', () => {
         return this
       })
     }
+  })
+
+  beforeEach(() => {
+    fakeENV.setup({
+      context_asset_string: 'course_1',
+      current_user: {id: '1', display_name: 'Test User'},
+      enrollment_state: 'active',
+      RICH_CONTENT_CAN_UPLOAD_FILES: false,
+    })
+  })
+
+  afterEach(() => {
+    fakeENV.teardown()
+    server.resetHandlers()
+  })
+
+  afterAll(() => {
+    server.close()
   })
 
   const renderAttemptTab = async props => {

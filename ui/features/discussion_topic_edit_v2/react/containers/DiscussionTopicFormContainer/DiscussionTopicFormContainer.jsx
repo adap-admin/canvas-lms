@@ -25,6 +25,7 @@ import LoadingIndicator from '@canvas/loading-indicator'
 import TopNavPortalWithDefaults from '@canvas/top-navigation/react/TopNavPortalWithDefaults'
 import {assignLocation} from '@canvas/util/globalUtils'
 import WithBreakpoints from '@canvas/with-breakpoints'
+import {usePathTransform, whenPendoReady} from '@canvas/pendo'
 import {ScreenReaderContent} from '@instructure/ui-a11y-content'
 import {Flex} from '@instructure/ui-flex'
 import {Heading} from '@instructure/ui-heading'
@@ -42,7 +43,7 @@ const I18n = createI18nScope('discussion_create')
 const instUINavEnabled = () => window.ENV?.FEATURES?.instui_nav
 
 function DiscussionTopicFormContainer({apolloClient, breakpoints}) {
-  const {setOnFailure} = useContext(AlertManagerContext)
+  const {setOnFailure, setOnSuccess} = useContext(AlertManagerContext)
   const [usageRightData, setUsageRightData] = useState()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const contextType = ENV.context_is_not_group ? 'Course' : 'Group'
@@ -67,6 +68,8 @@ function DiscussionTopicFormContainer({apolloClient, breakpoints}) {
 
   const isAnnouncement = ENV?.DISCUSSION_TOPIC?.ATTRIBUTES?.is_announcement ?? false
   const shouldSaveMasteryPaths = ENV.CONDITIONAL_RELEASE_SERVICE_ENABLED && !isAnnouncement
+
+  usePathTransform(whenPendoReady, 'discussion_topics', 'announcements', isAnnouncement)
 
   const {data: contextData, loading: courseIsLoading} = useQuery(contextQueryToUse, {
     variables: contextQueryVariables,
@@ -103,10 +106,16 @@ function DiscussionTopicFormContainer({apolloClient, breakpoints}) {
   }
 
   function navigateToDiscussionTopic(context_type, discussion_topic_id) {
+    const queryParams = window.location.search
+
     if (context_type === 'Course') {
-      assignLocation(`/courses/${ENV.context_id}/discussion_topics/${discussion_topic_id}`)
+      assignLocation(
+        `/courses/${ENV.context_id}/discussion_topics/${discussion_topic_id}${queryParams}`,
+      )
     } else if (context_type === 'Group') {
-      assignLocation(`/groups/${ENV.context_id}/discussion_topics/${discussion_topic_id}`)
+      assignLocation(
+        `/groups/${ENV.context_id}/discussion_topics/${discussion_topic_id}${queryParams}`,
+      )
     } else {
       setOnFailure(I18n.t('Invalid context type'))
     }
@@ -122,7 +131,7 @@ function DiscussionTopicFormContainer({apolloClient, breakpoints}) {
     }
   }
 
-  const handleDiscussionTopicMutationCompletion = async discussionTopic => {
+  const handleDiscussionTopicMutationCompletion = async (discussionTopic, delayRedirection = 0) => {
     const {_id: discussionTopicId, contextType: discussionContextType, attachment} = discussionTopic
 
     if (discussionTopicId && discussionContextType) {
@@ -162,7 +171,11 @@ function DiscussionTopicFormContainer({apolloClient, breakpoints}) {
         // Always navigate to the discussion topic on a successful mutation
         // In some scenarios, like when saving mastery paths, we don't want to navigate unless it happens via event
         if (shouldNavigateToDiscussionTopic) {
-          navigateToDiscussionTopic(discussionContextType, discussionTopicId)
+          // Use setTimeout to allow the user or the SR to read the success message before redirecting
+          setTimeout(
+            () => navigateToDiscussionTopic(discussionContextType, discussionTopicId),
+            delayRedirection,
+          )
         }
       }
     } else {
@@ -249,9 +262,12 @@ function DiscussionTopicFormContainer({apolloClient, breakpoints}) {
         return
       }
 
-      handleDiscussionTopicMutationCompletion(updatedDiscussionTopic).catch(() => {
-        setOnFailure(I18n.t('Error updating file usage rights'))
-      })
+      // 2 seconds delay for the success message to be read by screen readers
+      handleDiscussionTopicMutationCompletion(updatedDiscussionTopic, 1600)
+        .then(() => setOnSuccess(I18n.t('Changes saved successfully'), true))
+        .catch(() => {
+          setOnFailure(I18n.t('Error updating file usage rights'))
+        })
     },
     onError: () => {
       setIsSubmitting(false)

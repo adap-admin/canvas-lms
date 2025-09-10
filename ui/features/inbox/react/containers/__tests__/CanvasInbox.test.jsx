@@ -22,7 +22,7 @@ import {AlertManagerContext} from '@canvas/alerts/react/AlertManager'
 import {ApolloProvider} from '@apollo/client'
 
 import {mswClient} from '../../../../../shared/msw/mswClient'
-import {mswServer} from '../../../../../shared/msw/mswServer'
+import {setupServer} from 'msw/node'
 import {handlers, inboxSettingsHandlers} from '../../../graphql/mswHandlers'
 import {responsiveQuerySizes} from '../../../util/utils'
 import waitForApolloLoading from '../../../util/waitForApolloLoading'
@@ -35,7 +35,7 @@ jest.mock('../../../util/utils', () => ({
 }))
 
 describe('CanvasInbox App Container', () => {
-  const server = mswServer(handlers.concat(inboxSettingsHandlers()))
+  const server = setupServer(...handlers.concat(inboxSettingsHandlers()))
 
   beforeAll(() => {
     server.listen()
@@ -195,9 +195,10 @@ describe('CanvasInbox App Container', () => {
         await waitForApolloLoading()
 
         const listbox = await container.findByRole('listbox')
-        await waitFor(() => within(listbox).getByRole('option', {name: /Ipsum/}))
-        const option = within(listbox).getByRole('option', {name: /Ipsum/})
-        await userEvent.click(option)
+        await waitFor(() => within(listbox).getAllByRole('option', {name: /Ipsum/}))
+        const options = within(listbox).getAllByRole('option', {name: /Ipsum/})
+        expect(options).toHaveLength(4)
+        await userEvent.click(options[0])
         await waitForApolloLoading()
 
         expect(window.location.hash).toBe('#filter=type=inbox&course=course_195')

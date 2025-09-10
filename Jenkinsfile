@@ -634,6 +634,7 @@ pipeline {
                       callableWithDelegate(lintersStage.typescriptStage(nestedStages))()
                       callableWithDelegate(lintersStage.masterBouncerStage(nestedStages))()
                       callableWithDelegate(lintersStage.yarnStage(nestedStages, buildConfig))()
+                      callableWithDelegate(lintersStage.graphqlSchemaStage(nestedStages, buildConfig))()
 
                       parallel(nestedStages)
                     }
@@ -648,12 +649,6 @@ pipeline {
                       string(name: 'DYNAMODB_IMAGE_TAG', value: "${env.DYNAMODB_IMAGE_TAG}"),
                       string(name: 'POSTGRES_IMAGE_TAG', value: "${env.POSTGRES_IMAGE_TAG}"),
                     ])
-
-                  // Trigger Crystalball map build if spec files were added or removed, will not vote on builds.
-                  // Only trigger for main-postmerge job.
-                  if (env.JOB_NAME == 'Canvas/main-postmerge' && configuration.isChangeMerged() && filesChangedStage.hasNewDeletedSpecFiles(buildConfig)) {
-                    build(wait: false, job: 'Canvas/helpers/crystalball-map')
-                  }
 
                   extendedStage('Flakey Spec Catcher')
                     .hooks(buildSummaryReportHooks.call())

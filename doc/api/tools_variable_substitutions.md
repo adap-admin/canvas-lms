@@ -1006,6 +1006,15 @@ Returns the users preference for high contrast colors (an accessibility feature)
 ```
 false
 ```
+## Canvas.user.prefersDyslexicFont
+Returns the users preference for using a dyslexia friendly font (an accessibility feature).
+
+**Availability**: *when launched by a logged in user*  
+
+
+```
+false
+```
 ## com.instructure.Course.groupIds
 returns the Canvas ids of all active groups in the current course.
 
@@ -1288,9 +1297,22 @@ Returns the assignment_description of the assignment that was launched.
 ```
 "Example Description"
 ```
+## CourseGroup.id
+Returns the Canvas id of the group the current user is in if launching
+from a group assignment otherwise empty string.
+
+**Availability**: *when launched by a logged in user and when launched as an assignment*  
+
+
+```
+481
+```
 ## com.instructure.Group.id
 Returns the Canvas id of the group the current user is in if launching
 from a group assignment.
+
+This is similar to `CourseGroup.id` but unlike that this returns
+`$com.instructure.Group.id` for non group assignments and not an empty string.
 
 **Availability**: *when launched by a logged in user and when launched as an assignment*  
 **Launch Parameter**: *vnd_canvas_group_id*  
@@ -1307,6 +1329,26 @@ from a group assignment.
 
 ```
 "Group One"
+```
+## com.instructure.Tag.id
+Returns the Canvas id of the differentiation tag the current user is assigned to
+for the current assignment context.
+
+**Availability**: *when launched by a logged in user and when launched as an assignment*  
+**Launch Parameter**: *com_instructure_tag_id*  
+
+```
+123
+```
+## com.instructure.Tag.name
+Returns the name of the differentiation tag the current user is assigned to
+for the current assignment context.
+
+**Availability**: *when launched by a logged in user and when launched as an assignment*  
+**Launch Parameter**: *com_instructure_tag_name*  
+
+```
+"Advanced Students"
 ```
 ## Canvas.assignment.title
 Returns the title of the assignment that was launched.
@@ -1697,4 +1739,36 @@ This is an alias of `Canvas.assignment.pointsPossible`.
 
 ```
 100
+```
+## Canvas.account.decimal_separator
+Returns the decimal separator for the current context account.
+This is used to have custom formatting on numbers, independent from the account's locale.
+If the account does not have a decimal separator set, it will return "$Canvas.account.decimal_separator".
+
+**Availability**: *when launched in a course (or a Group within a course)*  
+
+
+```
+"comma"
+```
+## Canvas.account.thousand_separator
+Returns the thousand separator for the current context account.
+This is used to have custom formatting on numbers, independent from the account's locale.
+If the account does not have a thousand separator set, it will return "$Canvas.account.thousand_separator".
+
+**Availability**: *when launched in a course (or a Group within a course)*  
+
+
+```
+"period"
+```
+## Canvas.course.aiQuizGeneration
+Returns true if the AI quiz generation feature is enabled for the course.
+This is used to determine whether to display the "Generate With AI" button in the UI.
+
+**Availability**: *when launched in a course (or a Group within a course)*  
+
+
+```
+true
 ```

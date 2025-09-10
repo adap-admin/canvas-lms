@@ -22,6 +22,7 @@
 class Lti::AssetReport < ApplicationRecord
   extend RootAccountResolver
   include Canvas::SoftDeletable
+
   self.ignored_columns += %i[score_given score_maximum]
 
   resolves_root_account through: :asset_processor
@@ -68,6 +69,8 @@ class Lti::AssetReport < ApplicationRecord
     PRIORITY_TIME_CRITICAL = 5
   ].freeze
 
+  before_validation :filter_non_namespaced_extension_keys
+
   validates :timestamp, presence: true
   # report_type is "type" from the 1EdTech spec (Rails prevents us from naming column 'type')
   validates :report_type,
@@ -89,6 +92,7 @@ class Lti::AssetReport < ApplicationRecord
   validates :error_code, length: { minimum: 1, maximum: 1024 }, allow_nil: true
   validates :priority, inclusion: { in: PRIORITIES }
   validates :processing_progress, presence: true
+  validates :visible_to_owner, inclusion: { in: [true, false] }
 
   validate :validate_extensions
   validate :validate_asset_compatible_with_processor
@@ -109,6 +113,14 @@ class Lti::AssetReport < ApplicationRecord
     end
   end
 
+  def filter_non_namespaced_extension_keys
+    return if extensions.blank?
+
+    self.extensions = extensions.select do |key, _value|
+      key.is_a?(String) && key.start_with?("http://", "https://")
+    end
+  end
+
   MAX_EXTENSIONS_SIZE = 1.megabyte
 
   def validate_extensions
@@ -118,18 +130,13 @@ class Lti::AssetReport < ApplicationRecord
     if extensions.inspect.length > MAX_EXTENSIONS_SIZE
       errors.add(:extensions, "size limit exceeded")
     end
-
-    bad_extensions = extensions.keys.reject { |k| k.start_with?("http://", "https://") }
-    if bad_extensions.present?
-      errors.add(:extensions, "unrecognized fields #{bad_extensions.to_json} -- extensions property keys must be namespaced (URIs)")
-    end
   end
 
   # See also fields in graphql/types/lti_asset_report_type.rb (used
   # in New Speedgrader)
   def info_for_display
     {
-      id:,
+      _id: id,
       title:,
       comment:,
       result:,
@@ -137,11 +144,20 @@ class Lti::AssetReport < ApplicationRecord
       indicationColor: indication_color,
       indicationAlt: indication_alt,
       errorCode: error_code,
-      processingProgress: processing_progress,
+      processingProgress: effective_processing_progress,
       priority:,
       launchUrlPath: launch_url_path,
       resubmitAvailable: resubmit_available?,
     }.compact
+  end
+
+  def effective_processing_progress
+    if PROGRESSES.include?(processing_progress)
+      processing_progress
+    else
+      # Per spec
+      PROGRESS_NOT_READY
+    end
   end
 
   def launch_url_path
@@ -165,39 +181,8 @@ class Lti::AssetReport < ApplicationRecord
     "#{result.first(15)}…"
   end
 
-  # Returns all reports for the given asset processor and submission IDs.
-  # Returns reports by submission, hash of form:
-  #   submission_id => {
-  #     by_attachment: {
-  #       attachment_id => {
-  #         lti_asset_processor_id => [
-  #           { id: report1.id, title: report1.title, ... },
-  #           { id: report2.id, title: report2.title, ... },
-  #         ],
-  # ...
-  def self.info_for_display_by_submission(submission_ids:)
-    reports_by_submission = {}
-
-    if submission_ids.present?
-      scope =
-        active
-        .for_active_processors
-        .for_submissions(submission_ids)
-        .select("lti_asset_reports.*, lti_assets.submission_id as asset_sub_id, lti_assets.attachment_id as asset_att_id")
-
-      scope.find_each do |report|
-        sub_reports = (reports_by_submission[report.asset_sub_id] ||= {})
-
-        if report.asset_att_id
-          by_attachment = (sub_reports[:by_attachment] ||= {})
-          by_processor = (by_attachment[report.asset_att_id] ||= {})
-          report_list = (by_processor[report.lti_asset_processor_id] ||= [])
-          report_list << report.info_for_display
-        end
-        # else if submission version (RCE content) -- TODO
-      end
-    end
-
-    reports_by_submission
+  def visible_to_user?(user)
+    (visible_to_owner && asset.submission.user_id == user.id) ||
+      asset.submission.assignment.context.grants_any_right?(user, :manage_grades, :view_all_grades)
   end
 end

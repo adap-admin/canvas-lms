@@ -20,6 +20,13 @@
 class Lti::Registration < ActiveRecord::Base
   DEFAULT_PRIVACY_LEVEL = "anonymous"
   CANVAS_EXTENSION_LABEL = "canvas.instructure.com"
+  TRACKED_ATTRIBUTES = %w[
+    admin_nickname
+    name
+    vendor
+    workflow_state
+    description
+  ].freeze
 
   extend RootAccountResolver
   include Canvas::SoftDeletable
@@ -39,11 +46,13 @@ class Lti::Registration < ActiveRecord::Base
 
   has_many :lti_registration_account_bindings, class_name: "Lti::RegistrationAccountBinding", inverse_of: :registration
   has_many :lti_overlays, class_name: "Lti::Overlay", inverse_of: :registration
+  has_many :lti_registration_history_entries, class_name: "Lti::RegistrationHistoryEntry", inverse_of: :lti_registration
   has_many :context_controls, class_name: "Lti::ContextControl", inverse_of: :registration
 
   validates :name, :admin_nickname, :vendor, length: { maximum: 255 }
   validates :description, length: { maximum: 2048 }, allow_blank: true
   validates :name, presence: true
+  validate :account_is_root_account
 
   scope :active, -> { where(workflow_state: "active") }
   scope :site_admin, -> { where(account: Account.site_admin) }
@@ -109,17 +118,21 @@ class Lti::Registration < ActiveRecord::Base
     Lti::Overlay.find_in_site_admin(self)
   end
 
-  # Returns a new ContextExternalTool for this Registration and the given context.
-  # If an existing tool is provided, it will be updated with the new configuration.
+  # Deploys a new ContextExternalTool for this Registration into the given context.
+  # If an existing tool is provided, propagates configuration changes from this Registration to the tool.
   # If errors occur during the update, a ContextExternalToolErrors exception will be raised,
   # containing the errors from the update.
+  # Also creates a "root" ContextControl for this new tool, which can be used to control the
+  # availability of this tool without the need for deletion.
   #
   # @param context [Account | Course] The context for which to create the tool.
   # @param existing_tool [ContextExternalTool | nil] An existing tool to update.
   # @param verify_uniqueness [Boolean] Whether or not to check for uniqueness.
   # @param current_user [User] The user who is creating the tool.
+  # @param available [Boolean] Sets availability on the ContextControl created alongside this tool. Defaults to true,
+  #   which means the tool will be available for use directly after creation.
   # @return [ContextExternalTool] A new ContextExternalTool for this Registration and the given context.
-  def new_external_tool(context, existing_tool: nil, verify_uniqueness: false, current_user: nil)
+  def new_external_tool(context, existing_tool: nil, verify_uniqueness: false, current_user: nil, available: true)
     # disabled tools should stay disabled while getting updated
     # deleted tools are never updated during a dev key update so can be safely ignored
     tool_is_disabled = existing_tool&.workflow_state == ContextExternalTool::DISABLED_STATE
@@ -128,9 +141,8 @@ class Lti::Registration < ActiveRecord::Base
     Importers::ContextExternalToolImporter.import_from_migration(
       deployment_configuration(context:),
       context,
-      nil,
-      tool,
-      false
+      item: tool,
+      persist: false
     )
     tool.lti_registration = self
     tool.developer_key = developer_key
@@ -144,8 +156,13 @@ class Lti::Registration < ActiveRecord::Base
       raise Lti::ContextExternalToolErrors, tool.errors
     end
 
+    if existing_tool
+      # Do not update availability when propagating tool changes
+      available = nil
+    end
     Lti::ContextControlService.create_or_update(
       {
+        available:,
         course_id: context.is_a?(Course) ? context.id : nil,
         account_id: context.is_a?(Account) ? context.id : nil,
         registration_id: id,
@@ -250,6 +267,10 @@ class Lti::Registration < ActiveRecord::Base
     super
   end
 
+  def current_tracked_attributes
+    attributes.with_indifferent_access.slice(*TRACKED_ATTRIBUTES)
+  end
+
   private
 
   # Returns which placements are disabled at the Lti::IMS::Registration or Lti::ToolConfiguration level.
@@ -288,5 +309,11 @@ class Lti::Registration < ActiveRecord::Base
   # Overridden in MRA, where federated consortia are supported
   def overlay_for_federated_parent(_account)
     nil
+  end
+
+  def account_is_root_account
+    return unless account
+
+    errors.add :account, "account is not a root account" unless account.root_account?
   end
 end

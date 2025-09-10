@@ -31,41 +31,46 @@ import fakeENV from '@canvas/test-utils/fakeENV'
 import '@canvas/jquery/jquery.simulate'
 import {getI18nFormats} from '@canvas/datetime/configureDateTime'
 import tzInTest from '@instructure/moment-utils/specHelpers'
+import {setupServer} from 'msw/node'
+import {http, HttpResponse} from 'msw'
+
+const server = setupServer()
 
 const setupServerResponses = () => {
-  // Mock jQuery's ajax method
-  $.ajax = jest.fn().mockImplementation(({url, success}) => {
-    let response
-    const links = `<${url}>; rel="first"`
+  // Setup MSW handlers for different request types
+  server.use(
+    http.get('*', ({request}) => {
+      const url = new URL(request.url)
+      let response
+      const links = `<${url.href}>; rel="first"`
 
-    if (url.match(/.*\?.*\btype=assignment\b/)) {
-      response = SyllabusViewPrerendered.assignments
-    } else if (url.match(/.*\?.*\btype=sub_assignment\b/)) {
-      response = SyllabusViewPrerendered.sub_assignments
-    } else if (url.match(/.*\?.*\btype=event\b/)) {
-      response = SyllabusViewPrerendered.events
-    } else if (url.match(/\/api\/v1\/appointment_groups/)) {
-      response = SyllabusViewPrerendered.appointment_groups
-    } else if (url.match(/\/api\/v1\/planner\/items/)) {
-      response = SyllabusViewPrerendered.planner_items
-    }
+      if (url.search.includes('type=assignment')) {
+        response = SyllabusViewPrerendered.assignments
+      } else if (url.search.includes('type=sub_assignment')) {
+        response = SyllabusViewPrerendered.sub_assignments
+      } else if (url.search.includes('type=event')) {
+        response = SyllabusViewPrerendered.events
+      } else if (url.pathname.includes('/api/v1/appointment_groups')) {
+        response = SyllabusViewPrerendered.appointment_groups
+      } else if (url.pathname.includes('/api/v1/planner/items')) {
+        response = SyllabusViewPrerendered.planner_items
+      }
 
-    const xhr = {
-      getResponseHeader: header => {
-        if (header === 'Link') return links
-        return null
-      },
-    }
-
-    const deferred = $.Deferred()
-    success(response, 'success', xhr)
-    deferred.resolve(response, 'success', xhr)
-    return deferred
-  })
+      return HttpResponse.json(response, {
+        headers: {
+          Link: links,
+        },
+      })
+    }),
+  )
 }
 
 describe('SyllabusView', () => {
   let view
+
+  beforeAll(() => server.listen())
+  afterEach(() => server.resetHandlers())
+  afterAll(() => server.close())
   let fixtures
   let jumpToToday
   let miniMonth
@@ -170,6 +175,53 @@ describe('SyllabusView', () => {
       // Check if syllabus is rendered without links
       const $links = view.$el.find('a[href]')
       expect($links).toHaveLength(0)
+    })
+  })
+
+  describe('discussion checkpoints title rendering', () => {
+    beforeEach(() => {
+      view.can_read = true
+      view.is_valid_user = true
+      view.is_public_course = true
+      view.can_participate = true
+    })
+
+    const getCheckpointEvent = subAssignmentTag => {
+      const jsonData = view.toJSON()
+
+      return jsonData.dates
+        .flatMap(date => date.events)
+        .find(
+          event =>
+            event.type === 'sub_assignment' &&
+            event.json?.sub_assignment?.sub_assignment_tag === subAssignmentTag,
+        )
+    }
+
+    it('renders "Reply to Topic" checkpoint title correctly without duplication', () => {
+      const replyToTopicEvent = getCheckpointEvent('reply_to_topic')
+
+      expect(replyToTopicEvent).toBeDefined()
+      expect(replyToTopicEvent.title).toBe('Graded Discussion with Checkpoints 1 Reply to Topic')
+
+      // "Reply to Topic" text should not be duplicated
+      expect(replyToTopicEvent.title).toMatch(/Reply to Topic$/)
+      expect(replyToTopicEvent.title).not.toMatch(/Reply to Topic.*Reply to Topic/)
+    })
+
+    it('renders "Reply to Entry" checkpoint title correctly without duplication', () => {
+      const replyToEntryEvent = getCheckpointEvent('reply_to_entry')
+
+      expect(replyToEntryEvent).toBeDefined()
+      expect(replyToEntryEvent.title).toBe(
+        'Graded Discussion with Checkpoints 1 Required Replies (3)',
+      )
+
+      // "Required Replies (x)" text should not be duplicated
+      expect(replyToEntryEvent.title).toMatch(/Required Replies.*\(\d+\)/)
+      expect(replyToEntryEvent.title).not.toMatch(
+        /Required Replies.*\(\d+\).*Required Replies.*\(\d+\)/,
+      )
     })
   })
 

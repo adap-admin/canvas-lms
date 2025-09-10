@@ -24,6 +24,7 @@ NetLdapExtensions.apply
 
 class AuthenticationProvider < ActiveRecord::Base
   include Workflow
+
   validates :auth_filter, length: { maximum: maximum_text_length, allow_blank: true }
 
   DEBUG_EXPIRE = 30.minutes
@@ -103,6 +104,7 @@ class AuthenticationProvider < ActiveRecord::Base
   scope :active, -> { where.not(workflow_state: "deleted") }
   belongs_to :account
   include ::Canvas::RootAccountCacher
+
   has_many :pseudonyms, inverse_of: :authentication_provider
   acts_as_list scope: { account: self, workflow_state: [nil, "active"] }
 
@@ -315,6 +317,7 @@ class AuthenticationProvider < ActiveRecord::Base
       pseudonym.unique_ids = unique_ids
       pseudonym.save!
       apply_federated_attributes(pseudonym, provider_attributes, purpose: :provisioning)
+      try(:post_provision_user, pseudonym:, provider_attributes:)
       pseudonym
     end
   rescue ActiveRecord::RecordNotUnique
@@ -362,7 +365,7 @@ class AuthenticationProvider < ActiveRecord::Base
           account_users_to_activate.each(&:reactivate)
         when "sis_user_id", "integration_id"
           next if value.empty?
-          next if pseudonym.account.pseudonyms.where(sis_user_id: value).exists?
+          next if pseudonym.account.pseudonyms.where(attribute => value).exists?
 
           pseudonym[attribute] = value
         when "display_name"
@@ -410,6 +413,7 @@ class AuthenticationProvider < ActiveRecord::Base
       if user.changed? && !user.save
         Rails.logger.warn("Unable to save federated user: #{user.errors.to_hash}")
       end
+      try(:post_federated_attribute_application, pseudonym:, provider_attributes:)
     end
   end
 

@@ -39,7 +39,9 @@ describe('titleConflicts', () => {
       const {getByTestId, getByText} = render(<>{conflictMessage().text}</>)
       expect(getByTestId('warning-icon')).toBeInTheDocument()
       expect(
-        getByText('There is already a page in this course with this title. Hitting save will create a duplicate.'),
+        getByText(
+          'There is already a page in this course with this title. Hitting save will create a duplicate.',
+        ),
       ).toBeInTheDocument()
     })
 
@@ -48,7 +50,9 @@ describe('titleConflicts', () => {
       const {getByTestId, getByText} = render(<>{conflictMessage().text}</>)
       expect(getByTestId('warning-icon')).toBeInTheDocument()
       expect(
-        getByText('There is already a page in this group with this title. Hitting save will create a duplicate.'),
+        getByText(
+          'There is already a page in this group with this title. Hitting save will create a duplicate.',
+        ),
       ).toBeInTheDocument()
     })
   })
@@ -112,9 +116,9 @@ describe('titleConflicts', () => {
         expect.arrayContaining([
           expect.objectContaining({
             text: expect.anything(),
-            type: 'hint'
-          })
-        ])
+            type: 'hint',
+          }),
+        ]),
       )
     })
 
@@ -126,11 +130,13 @@ describe('titleConflicts', () => {
     })
 
     it('calls the callback with [] if the response is not ok', async () => {
+      const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => {})
       const title = 'uh oh'
       const body = JSON.stringify({errors: [{message: 'not found'}]})
       fetchMock.get(generateUrl(title), {status: 404, body})
       await checkForTitleConflict(title, mockCallback)
       expect(mockCallback).toHaveBeenCalledWith([])
+      consoleLogSpy.mockRestore()
     })
   })
 })

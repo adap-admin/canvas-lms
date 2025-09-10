@@ -28,14 +28,15 @@ class DiscussionTopicsApiController < ApplicationController
   include LocaleSelection
 
   before_action :require_context_and_read_access
-  before_action :require_topic, except: %i[mark_all_topic_read migrate_disallow]
+  before_action :require_topic, except: %i[mark_all_topic_read migrate_disallow update_discussion_types]
   before_action :require_initial_post, except: %i[add_entry
                                                   mark_topic_read
                                                   mark_topic_unread
                                                   mark_all_topic_read
                                                   migrate_disallow
                                                   show
-                                                  unsubscribe_topic]
+                                                  unsubscribe_topic
+                                                  update_discussion_types]
   before_action only: %i[replies
                          entries
                          add_entry
@@ -309,6 +310,10 @@ class DiscussionTopicsApiController < ApplicationController
 
     if DiscussionTopicInsight::TERMINAL_WORKFLOW_STATES.include?(insight.workflow_state)
       data[:needs_processing] = insight.needs_processing?
+      # The needs_processing in the root is obsolete. The reason it's still here is to maintain backward compatibility
+      # with speedgrader's current behaviour. Once the latest speedgrader is deployed, we can remove this.
+
+      data[:student_ids_needs_processing] = insight.student_ids_needs_processing
     end
 
     render(json: data)
@@ -384,6 +389,12 @@ class DiscussionTopicsApiController < ApplicationController
     notes = params[:relevance_human_feedback_notes]
     if notes.nil?
       return render(json: { error: "Missing notes." }, status: :bad_request)
+    end
+
+    if action == "like"
+      InstStatsd::Statsd.distributed_increment("discussion_topic.insight.entry_liked")
+    elsif action == "dislike"
+      InstStatsd::Statsd.distributed_increment("discussion_topic.insight.entry_disliked")
     end
 
     insight_entry.update!(
@@ -592,6 +603,7 @@ class DiscussionTopicsApiController < ApplicationController
     return unless authorized_action(@topic, @current_user, :duplicate)
 
     new_topic = @topic.duplicate({ user: @current_user })
+    new_topic.saving_user = @current_user
     if @topic.pinned
       new_topic.position = @topic.context.discussion_topics.maximum(:position) + 1
     end
@@ -737,6 +749,7 @@ class DiscussionTopicsApiController < ApplicationController
     @parent = all_entries(@topic).find(params[:entry_id])
     @entry = build_entry(@parent.discussion_subentries)
     if authorized_action(@entry, @current_user, :create)
+      @entry.saving_user = @current_user
       save_entry
     end
   end
@@ -808,7 +821,7 @@ class DiscussionTopicsApiController < ApplicationController
   #
   # @response_field user_id The unique identifier for the author of the reply.
   #
-  # @response_field user_name The name of the author of the reply.
+  # @response_field user_name The author's display name, or null for anonymous topics when the author is not an instructor.
   #
   # @response_field message The content of the reply.
   #
@@ -1052,12 +1065,42 @@ class DiscussionTopicsApiController < ApplicationController
                            .in_batches
                            .update_all(discussion_type: DiscussionTopic::DiscussionTypes::THREADED, updated_at: Time.now.utc)
 
-    tags = { institution: @domain_root_account&.name || "unknown" }
-
-    InstStatsd::Statsd.increment("discussion_topic.migrate_disallow.count", tags:)
-    InstStatsd::Statsd.gauge("discussion_topic.migrate_disallow.discussions_updated", update_count, tags:)
+    InstStatsd::Statsd.distributed_increment("discussion_topic.migrate_disallow.count")
+    InstStatsd::Statsd.gauge("discussion_topic.migrate_disallow.discussions_updated", update_count)
 
     render json: { update_count: }
+  end
+
+  # TODO: remove it after the alert is no longer needed
+  # same as migrate_disallow
+  def update_discussion_types
+    raise ActiveRecord::RecordNotFound unless Account.site_admin.feature_enabled?(:disallow_threaded_replies_manage)
+    return render_unauthorized_action unless @context.grants_right?(@current_user, session, :moderate_forum)
+
+    threaded = params[DiscussionTopic::DiscussionTypes::THREADED]
+    not_threaded = params[DiscussionTopic::DiscussionTypes::NOT_THREADED]
+    unless (threaded.is_a?(Array) && threaded.present?) ||
+           (not_threaded.is_a?(Array) && not_threaded.present?)
+      return render(json: { error: "Missing data" }, status: :bad_request)
+    end
+
+    side_comment_count = @context.active_discussion_topics.only_discussion_topics.where(discussion_type: DiscussionTopic::DiscussionTypes::SIDE_COMMENT).size
+
+    to_threaded = @context.active_discussion_topics.only_discussion_topics.where(id: threaded, discussion_type: DiscussionTopic::DiscussionTypes::SIDE_COMMENT)
+    to_not_threaded = @context.active_discussion_topics.only_discussion_topics.where(id: not_threaded, discussion_type: DiscussionTopic::DiscussionTypes::SIDE_COMMENT)
+
+    if to_threaded.size != threaded.size || to_not_threaded.size != not_threaded.size || to_threaded.size + to_not_threaded.size != side_comment_count
+      return render(json: { error: "Invalid data", count: side_comment_count }, status: :bad_request)
+    end
+
+    to_threaded_update_count = to_threaded.in_batches.update_all(discussion_type: DiscussionTopic::DiscussionTypes::THREADED, updated_at: Time.now.utc)
+    to_not_threaded_update_count = to_not_threaded.in_batches.update_all(discussion_type: DiscussionTopic::DiscussionTypes::NOT_THREADED, updated_at: Time.now.utc)
+
+    InstStatsd::Statsd.distributed_increment("discussion_topic.migrate_disallow_manage.count")
+    InstStatsd::Statsd.gauge("discussion_topic.migrate_disallow_manage.discussions_updated", to_threaded_update_count, tags: { type: DiscussionTopic::DiscussionTypes::THREADED })
+    InstStatsd::Statsd.gauge("discussion_topic.migrate_disallow_manage.discussions_updated", to_not_threaded_update_count, tags: { type: DiscussionTopic::DiscussionTypes::NOT_THREADED })
+
+    render json: { success: "true" }
   end
 
   protected
@@ -1094,6 +1137,7 @@ class DiscussionTopicsApiController < ApplicationController
 
   def build_entry(association)
     params[:message] = process_incoming_html_content(params[:message]) if params.key?(:message)
+    @topic.saving_user = @current_user
     @topic.save! if @topic.new_record?
     association.build(message: params[:message], user: @current_user, discussion_topic: @topic)
   end
@@ -1104,6 +1148,7 @@ class DiscussionTopicsApiController < ApplicationController
     return if has_attachment && !@topic.for_assignment? && params[:attachment].size > 1.kilobyte &&
               quota_exceeded(@current_user, named_context_url(@context, :context_discussion_topic_url, @topic.id))
 
+    @entry.saving_user = @current_user
     if @entry.save
       log_asset_access(@topic, "topics", "topics", "participate")
 
@@ -1115,6 +1160,7 @@ class DiscussionTopicsApiController < ApplicationController
         @attachment = create_attachment
         @attachment.handle_duplicates(:rename)
         @entry.attachment = @attachment
+        @entry.saving_user = @current_user
         @entry.save
       end
       render json: discussion_entry_api_json([@entry], @context, @current_user, session, [:user_name, :display_user]).first, status: :created
@@ -1229,7 +1275,7 @@ class DiscussionTopicsApiController < ApplicationController
   end
 
   def generate_refined_dynamic_content(focus, raw_summary)
-    locale = I18n.locale.to_s || I18n.default_locale.to_s || "en"
+    locale = I18n.locale.to_s
     pretty_locale = available_locales[locale] || "English"
     refined_dynamic_content = {
       CONTENT: DiscussionTopic::PromptPresenter.raw_summary_for_refinement(raw_summary: raw_summary.summary),

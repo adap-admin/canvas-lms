@@ -23,11 +23,17 @@ module Factories
     props = {
       title: "title",
       text: "text",
-      custom: { customkey: "customvar" },
+      custom: { customkey: "customvar", raid: "$Canvas.root_account.id" },
       icon: { url: "https://example.com/icon.png", width: 32, height: 32 },
       window: { targetName: "mytoolwin", width: 500, height: 400, windowFeatures: "left=100,top=100" },
       iframe: { width: 500, height: 400 },
-      report: { released: false, indicator: true, url: "https://example.com/my_special_target_uri", custom: {} },
+      report: { released: false,
+                indicator: true,
+                url: "https://example.com/my_special_target_uri",
+                custom: {
+                  customkey: "report_overrided",
+                  raid2: "$Canvas.root_account.id",
+                } },
     }.with_indifferent_access.merge(overrides)
     props[:context_external_tool] ||=
       props.delete(:tool) || external_tool_1_3_model(context: external_tool_context, placements: ["ActivityAssetProcessor"])
@@ -47,15 +53,16 @@ module Factories
     }.with_indifferent_access.merge(overrides).compact
 
     props[:asset_processor] ||=
-      props.delete(:lti_asset_processor_id)&.then { Lti::AssetProcessor.find(_1) } ||
+      props.delete(:lti_asset_processor_id)&.then { Lti::AssetProcessor.find(it) } ||
       lti_asset_processor_model
     props[:asset] ||=
-      props.delete(:lti_asset_id)&.then { Lti::Asset.find(_1) } ||
+      props.delete(:lti_asset_id)&.then { Lti::Asset.find(it) } ||
       lti_asset_model(
         submission: props.delete(:submission) || submission_model(
           user: props[:user],
           assignment: props[:asset_processor].assignment
-        )
+        ),
+        attachment: props.delete(:attachment)
       )
 
     Lti::AssetReport.create!(**props)
@@ -84,8 +91,23 @@ module Factories
 
   def lti_asset_model(overrides = {})
     props = overrides.dup
-    props[:attachment] ||= attachment_model
     props[:submission] ||= submission_model
+
+    locator_props = %i[
+      attachment
+      attachment_id
+      submission_attempt
+      discussion_entry_version
+      discussion_entry_version_id
+    ]
+    unless props.slice(*locator_props).values.any?
+      if props[:submission].submission_type == "online_text_entry"
+        props[:submission_attempt] = props[:submission].attempt
+      else
+        props[:attachment] = attachment_model
+      end
+    end
+
     Lti::Asset.create!(**props)
   end
 

@@ -94,6 +94,7 @@ function addOrRemoveButton(module: HTMLElement) {
   if (!button) {
     button = document.createElement('button')
     button.className = 'show-all-or-less-button ui-button'
+    button.setAttribute('aria-live', 'polite')
     button.dataset.moduleId = module.dataset.moduleId
     button.addEventListener('click', handleShowAllOrLessClick)
     button.addEventListener('keydown', buttonKeyDown)
@@ -102,18 +103,27 @@ function addOrRemoveButton(module: HTMLElement) {
   }
 
   button.dataset.isLoading = 'false'
+  button.removeAttribute('disabled')
+
   if (shouldShow === 'all') {
     button.classList.add('show-all')
     button.classList.remove('show-less')
-    if (totalItems) {
-      button.textContent = I18n.t('Show All (%{totalItems})', {totalItems: totalItems})
-    } else {
-      button.textContent = I18n.t('Show All')
-    }
+    const showAllText = totalItems
+      ? I18n.t('Show All (%{totalItems})', {totalItems: totalItems})
+      : I18n.t('Show All')
+    button.textContent = showAllText
+    button.setAttribute('aria-label', showAllText)
   } else {
     button.classList.add('show-less')
     button.classList.remove('show-all')
     button.textContent = I18n.t('Show Less')
+    button.setAttribute('aria-label', I18n.t('Show Less'))
+  }
+  if (button.dataset.refocus === 'true') {
+    requestAnimationFrame(() => {
+      button.focus()
+      delete button.dataset.refocus
+    })
   }
 }
 
@@ -124,18 +134,18 @@ function addShowAllOrLess(moduleId: ModuleId) {
 }
 
 function handleShowAllOrLessClick(event: Event) {
-  const moduleId: string | null = (event.target as HTMLElement).getAttribute('data-module-id')
+  const button = event.target as HTMLButtonElement
+  const moduleId = button.getAttribute('data-module-id')
   if (!moduleId) return
 
   const module = moduleFromId(moduleId)
   if (!module) return
 
-  const button = module.querySelector('.show-all-or-less-button') as HTMLButtonElement
-  if (!button) return
-
   if (button.dataset.isLoading === 'true') return
   button.dataset.isLoading = 'true'
+  button.setAttribute('disabled', 'true')
 
+  button.dataset.refocus = 'true'
   if (button.classList.contains('show-all')) {
     if (isModuleCollapsed(module)) {
       expandModuleAndLoadAll(moduleId)

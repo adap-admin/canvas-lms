@@ -16,7 +16,6 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-import React from 'react'
 import {render, screen} from '@testing-library/react'
 import {mockRegistration, mockToolConfiguration} from './helpers'
 import {createDynamicRegistrationOverlayStore} from '../DynamicRegistrationOverlayState'
@@ -24,6 +23,15 @@ import {PrivacyConfirmationWrapper} from '../components/PrivacyConfirmationWrapp
 import {LtiScopes} from '@canvas/lti/model/LtiScope'
 import {i18nLtiPrivacyLevel, i18nLtiPrivacyLevelDescription} from '../../model/i18nLtiPrivacyLevel'
 import userEvent from '@testing-library/user-event'
+
+// Mock showFlashAlert to prevent React rendering issues during static initialization
+jest.mock('@canvas/alerts/react/FlashAlert', () => ({
+  showFlashAlert: jest.fn(),
+  showFlashError: jest.fn(),
+  showFlashSuccess: jest.fn(),
+  showFlashWarning: jest.fn(),
+  destroyContainer: jest.fn(),
+}))
 
 describe('PrivacyConfirmationWrapper', () => {
   it('renders the privacy confirmation window', () => {

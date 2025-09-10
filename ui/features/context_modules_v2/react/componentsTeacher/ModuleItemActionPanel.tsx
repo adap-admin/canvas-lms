@@ -22,7 +22,6 @@ import {IconButton} from '@instructure/ui-buttons'
 import {IconPublishSolid, IconUnpublishedLine, IconMasteryPathsLine} from '@instructure/ui-icons'
 import {
   handlePublishToggle,
-  handleEdit,
   handleSpeedGrader,
   handleAssignTo,
   handleDuplicate,
@@ -31,7 +30,6 @@ import {
   handleIncreaseIndent,
   handleSendTo,
   handleCopyTo,
-  handleRemove,
   handleMasteryPaths,
 } from '../handlers/moduleItemActionHandlers'
 import DirectShareUserModal from '@canvas/direct-sharing/react/components/DirectShareUserModal'
@@ -41,13 +39,23 @@ import {Pill} from '@instructure/ui-pill'
 import {Link} from '@instructure/ui-link'
 import {useScope as createI18nScope} from '@canvas/i18n'
 import ModuleItemActionMenu from './ModuleItemActionMenu'
-import {MasteryPathsData, ModuleItemContent, ModuleAction} from '../utils/types'
+import {
+  MasteryPathsData,
+  ModuleItemContent,
+  ModuleAction,
+  ModuleItemMasterCourseRestrictionType,
+} from '../utils/types'
 import {useContextModule} from '../hooks/useModuleContext'
-import {mapContentSelection} from '../utils/utils'
+import {
+  focusModuleItemTitleLinkById,
+  mapContentSelection,
+  mapContentTypeForSharing,
+} from '../utils/utils'
 import BlueprintLockIcon from './BlueprintLockIcon'
-import EditItemModal from './EditItemModal'
 import PublishCloud from '@canvas/files/react/components/PublishCloud'
 import ModuleFile from '@canvas/files/backbone/models/ModuleFile'
+import {dispatchCommandEvent} from '../handlers/dispatchCommandEvent'
+import {MODULE_ITEMS} from '../utils/constants'
 
 const I18n = createI18nScope('context_modules_v2')
 
@@ -55,11 +63,14 @@ interface ModuleItemActionPanelProps {
   moduleId: string
   itemId: string
   id: string
+  title: string
   indent: number
   content: ModuleItemContent
+  masterCourseRestrictions: ModuleItemMasterCourseRestrictionType | null
   published: boolean
   canBeUnpublished: boolean
   masteryPathsData: MasteryPathsData | null
+  focusTargetItemId?: string
   setModuleAction?: React.Dispatch<React.SetStateAction<ModuleAction | null>>
   setSelectedModuleItem?: (item: {id: string; title: string} | null) => void
   setIsManageModuleContentTrayOpen?: (isOpen: boolean) => void
@@ -71,11 +82,14 @@ const ModuleItemActionPanel: React.FC<ModuleItemActionPanelProps> = ({
   moduleId,
   itemId,
   id: _id,
+  title,
   indent,
   content,
+  masterCourseRestrictions,
   published,
   canBeUnpublished,
   masteryPathsData,
+  focusTargetItemId,
   setModuleAction,
   setSelectedModuleItem,
   setIsManageModuleContentTrayOpen,
@@ -84,10 +98,11 @@ const ModuleItemActionPanel: React.FC<ModuleItemActionPanelProps> = ({
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isDirectShareOpen, setIsDirectShareOpen] = useState(false)
-  const [isEditItemOpen, setIsEditItemOpen] = useState(false)
   const [isDirectShareCourseOpen, setIsDirectShareCourseOpen] = useState(false)
+  const [isPublishButtonEnabled, setIsPublishButtonEnabled] = useState(true)
 
-  const {courseId, isMasterCourse, isChildCourse} = useContextModule()
+  const {courseId, isMasterCourse, isChildCourse, setMenuItemLoadingState, permissions} =
+    useContextModule()
 
   const renderMasteryPathsInfo = () => {
     if (!masteryPathsData || (!masteryPathsData.isTrigger && !masteryPathsData.releasedLabel)) {
@@ -118,20 +133,20 @@ const ModuleItemActionPanel: React.FC<ModuleItemActionPanelProps> = ({
   }
 
   const handleEditRef = useCallback(() => {
-    handleEdit(setIsEditItemOpen)
-  }, [setIsEditItemOpen])
+    dispatchCommandEvent({action: 'edit', courseId, moduleId, moduleItemId: itemId})
+  }, [courseId, moduleId, itemId])
 
   const handleSpeedGraderRef = useCallback(() => {
     handleSpeedGrader(content, courseId, setIsMenuOpen)
   }, [content, courseId, setIsMenuOpen])
 
   const handleAssignToRef = useCallback(() => {
-    handleAssignTo(content, courseId, setIsMenuOpen)
-  }, [content, courseId, setIsMenuOpen])
+    handleAssignTo(content, courseId, title, setIsMenuOpen, moduleId)
+  }, [content, courseId, title, moduleId])
 
   const handleDuplicateRef = useCallback(() => {
-    handleDuplicate(moduleId, itemId, queryClient, courseId, setIsMenuOpen)
-  }, [moduleId, itemId, courseId, setIsMenuOpen])
+    handleDuplicate(moduleId, itemId, queryClient, courseId, setMenuItemLoadingState, setIsMenuOpen)
+  }, [moduleId, itemId, courseId, setMenuItemLoadingState, setIsMenuOpen])
 
   const handleMoveToRef = useCallback(() => {
     if (!setModuleAction || !setSelectedModuleItem || !setIsManageModuleContentTrayOpen) return
@@ -140,6 +155,7 @@ const ModuleItemActionPanel: React.FC<ModuleItemActionPanelProps> = ({
       moduleId,
       moduleTitle,
       itemId,
+      title,
       content,
       setModuleAction,
       setSelectedModuleItem,
@@ -151,6 +167,7 @@ const ModuleItemActionPanel: React.FC<ModuleItemActionPanelProps> = ({
     moduleId,
     moduleTitle,
     itemId,
+    title,
     content,
     setModuleAction,
     setSelectedModuleItem,
@@ -160,12 +177,12 @@ const ModuleItemActionPanel: React.FC<ModuleItemActionPanelProps> = ({
   ])
 
   const handleDecreaseIndentRef = useCallback(() => {
-    handleDecreaseIndent(itemId, moduleId, indent, courseId, queryClient, setIsMenuOpen)
-  }, [itemId, moduleId, indent, courseId, setIsMenuOpen])
+    handleDecreaseIndent(itemId, moduleId, courseId, setIsMenuOpen)
+  }, [itemId, moduleId, courseId, setIsMenuOpen])
 
   const handleIncreaseIndentRef = useCallback(() => {
-    handleIncreaseIndent(itemId, moduleId, indent, courseId, queryClient, setIsMenuOpen)
-  }, [itemId, moduleId, indent, courseId, setIsMenuOpen])
+    handleIncreaseIndent(itemId, moduleId, courseId, setIsMenuOpen)
+  }, [itemId, moduleId, courseId, setIsMenuOpen])
 
   const handleSendToRef = useCallback(() => {
     handleSendTo(setIsDirectShareOpen, setIsMenuOpen)
@@ -176,16 +193,33 @@ const ModuleItemActionPanel: React.FC<ModuleItemActionPanelProps> = ({
   }, [setIsDirectShareCourseOpen, setIsMenuOpen])
 
   const handleRemoveRef = useCallback(() => {
-    handleRemove(moduleId, itemId, content, queryClient, courseId, setIsMenuOpen)
-  }, [moduleId, itemId, content, courseId, setIsMenuOpen])
+    dispatchCommandEvent({
+      action: 'remove',
+      courseId,
+      moduleId,
+      moduleItemId: itemId,
+      setIsMenuOpen,
+      onAfterSuccess: () => focusModuleItemTitleLinkById(focusTargetItemId),
+    })
+  }, [moduleId, itemId, courseId, focusTargetItemId, setIsMenuOpen])
 
   const handleMasteryPathsRef = useCallback(() => {
-    handleMasteryPaths(masteryPathsData, itemId, setIsMenuOpen)
-  }, [masteryPathsData, itemId, setIsMenuOpen])
+    handleMasteryPaths(itemId, setIsMenuOpen)
+  }, [itemId, setIsMenuOpen])
 
-  const publishIconOnClickRef = useCallback(() => {
-    handlePublishToggle(moduleId, itemId, content, canBeUnpublished, queryClient, courseId)
-  }, [moduleId, itemId, content, canBeUnpublished, courseId])
+  const publishIconOnClickRef = useCallback(async () => {
+    setIsPublishButtonEnabled(false)
+    await handlePublishToggle(
+      moduleId,
+      itemId,
+      title,
+      canBeUnpublished,
+      queryClient,
+      courseId,
+      published,
+    )
+    setIsPublishButtonEnabled(true)
+  }, [moduleId, itemId, title, canBeUnpublished, courseId, published])
 
   const renderFilePublishButton = () => {
     const file = new ModuleFile({
@@ -195,16 +229,20 @@ const ModuleItemActionPanel: React.FC<ModuleItemActionPanelProps> = ({
       hidden: content?.fileState === 'hidden',
       unlock_at: content?.unlockAt,
       lock_at: content?.lockAt,
-      display_name: content?.title,
+      display_name: title,
       thumbnail_url: content?.thumbnailUrl,
       module_item_id: parseInt(itemId),
-      published: content?.published,
+      published: published,
     })
 
     const props = {
-      userCanEditFilesForContext: ENV.MODULE_FILE_PERMISSIONS?.manage_files_edit,
+      userCanEditFilesForContext: ENV.MODULE_FILE_PERMISSIONS?.manage_files_edit ?? false,
       usageRightsRequiredForContext: ENV.MODULE_FILE_PERMISSIONS?.usage_rights_required,
       fileName: content?.displayName,
+      onPublishChange: () => {
+        queryClient.invalidateQueries({queryKey: [MODULE_ITEMS, moduleId || '']})
+        queryClient.invalidateQueries({queryKey: ['MODULE_ITEMS_ALL', moduleId || '']})
+      },
     }
 
     return <PublishCloud {...props} model={file} disabled={false} />
@@ -213,13 +251,14 @@ const ModuleItemActionPanel: React.FC<ModuleItemActionPanelProps> = ({
   const renderItemPublishButton = () => {
     return (
       <IconButton
+        data-testid={`module-item-publish-button-${itemId}`}
         screenReaderLabel={published ? 'Published' : 'Unpublished'}
         renderIcon={published ? IconPublishSolid : IconUnpublishedLine}
         withBackground={false}
         withBorder={false}
         color={published ? 'success' : 'secondary'}
         size="small"
-        interaction={canBeUnpublished ? 'enabled' : 'disabled'}
+        interaction={canBeUnpublished && isPublishButtonEnabled ? 'enabled' : 'disabled'}
         onClick={publishIconOnClickRef}
       />
     )
@@ -239,7 +278,7 @@ const ModuleItemActionPanel: React.FC<ModuleItemActionPanelProps> = ({
         {/* Mastery Path Info */}
         {renderMasteryPathsInfo()}
         {/* BlueprintLockIcon */}
-        {(isMasterCourse || isChildCourse) && (
+        {(isMasterCourse || isChildCourse) && !!masterCourseRestrictions && (
           <BlueprintLockIcon
             initialLockState={content?.isLockedByMasterCourse || false}
             contentId={content?._id}
@@ -247,70 +286,62 @@ const ModuleItemActionPanel: React.FC<ModuleItemActionPanelProps> = ({
           />
         )}
         {/* Publish Icon */}
-        <Flex.Item>{renderPublishButton(content?.type)}</Flex.Item>
+        {permissions.canEdit && <Flex.Item>{renderPublishButton(content?.type)}</Flex.Item>}
         {/* Kebab Menu */}
-        <Flex.Item data-testid={`module-item-action-menu_${itemId}`}>
-          <ModuleItemActionMenu
-            itemType={content?.type || ''}
-            canDuplicate={content?.canDuplicate || false}
-            isMenuOpen={isMenuOpen}
-            setIsMenuOpen={setIsMenuOpen}
-            indent={indent}
-            handleEdit={handleEditRef}
-            handleSpeedGrader={handleSpeedGraderRef}
-            handleAssignTo={handleAssignToRef}
-            handleDuplicate={handleDuplicateRef}
-            handleMoveTo={handleMoveToRef}
-            handleDecreaseIndent={handleDecreaseIndentRef}
-            handleIncreaseIndent={handleIncreaseIndentRef}
-            handleSendTo={handleSendToRef}
-            handleCopyTo={handleCopyToRef}
-            handleRemove={handleRemoveRef}
-            masteryPathsData={masteryPathsData}
-            handleMasteryPaths={handleMasteryPathsRef}
-          />
-        </Flex.Item>
+        {(permissions.canView || permissions.canDirectShare) && (
+          <Flex.Item data-testid={`module-item-action-menu_${itemId}`}>
+            <ModuleItemActionMenu
+              moduleId={moduleId}
+              itemType={content?.type || ''}
+              content={content}
+              published={published}
+              canDuplicate={content?.canDuplicate || false}
+              isMenuOpen={isMenuOpen}
+              setIsMenuOpen={setIsMenuOpen}
+              indent={indent}
+              handleEdit={handleEditRef}
+              handleSpeedGrader={handleSpeedGraderRef}
+              handleAssignTo={handleAssignToRef}
+              handleDuplicate={handleDuplicateRef}
+              handleMoveTo={handleMoveToRef}
+              handleDecreaseIndent={handleDecreaseIndentRef}
+              handleIncreaseIndent={handleIncreaseIndentRef}
+              handleSendTo={handleSendToRef}
+              handleCopyTo={handleCopyToRef}
+              handleRemove={handleRemoveRef}
+              masteryPathsData={masteryPathsData}
+              handleMasteryPaths={handleMasteryPathsRef}
+            />
+          </Flex.Item>
+        )}
       </Flex>
-      {[
-        'assignment',
-        'attachment',
-        'discussion_topic',
-        'page',
-        'quiz',
-        'module',
-        'module_item',
-      ].includes(content?.type?.toLowerCase() || '') && (
+      {['assignment', 'attachment', 'discussion', 'page', 'quiz', 'module', 'module_item'].includes(
+        content?.type?.toLowerCase() || '',
+      ) && (
         <>
           <DirectShareUserModal
+            id={moduleId}
             open={isDirectShareOpen}
             sourceCourseId={courseId}
             courseId={courseId}
             contentShare={{
-              content_type: content?.type?.toLowerCase() || '',
+              content_type: mapContentTypeForSharing(content?.type || ''),
               content_id: content?._id,
             }}
             onDismiss={() => {
               setIsDirectShareOpen(false)
             }}
           />
-          <DirectShareCourseTray
-            open={isDirectShareCourseOpen}
-            sourceCourseId={courseId}
-            courseId={courseId}
-            contentSelection={mapContentSelection(itemId, content?.type?.toLowerCase() || '') || {}}
-            onDismiss={() => {
-              setIsDirectShareCourseOpen(false)
-            }}
-          />
-          {content && (
-            <EditItemModal
-              isOpen={isEditItemOpen}
-              onRequestClose={() => setIsEditItemOpen(false)}
-              itemName={content?.title}
-              itemIndent={indent}
-              itemId={itemId}
-              courseId={courseId}
-              moduleId={moduleId}
+          {content?._id && (
+            <DirectShareCourseTray
+              open={isDirectShareCourseOpen}
+              sourceCourseId={courseId}
+              contentSelection={
+                mapContentSelection(content?._id, content?.type?.toLowerCase() || '') || {}
+              }
+              onDismiss={() => {
+                setIsDirectShareCourseOpen(false)
+              }}
             />
           )}
         </>

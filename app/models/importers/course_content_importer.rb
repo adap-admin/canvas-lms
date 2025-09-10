@@ -142,8 +142,10 @@ module Importers
           migration.update_import_progress(58)
           Importers::ContextExternalToolImporter.process_migration(data, migration)
           migration.update_import_progress(60)
-          Importers::ToolProfileImporter.process_migration(data, migration)
+          Importers::LtiContextControlImporter.process_migration(data, migration)
           migration.update_import_progress(61)
+          Importers::ToolProfileImporter.process_migration(data, migration)
+          migration.update_import_progress(62)
 
           Assignment.suspend_due_date_caching do
             Importers::QuizImporter.process_migration(data, migration, question_data)
@@ -162,6 +164,9 @@ module Importers
             migration.update_import_progress(80)
           end
 
+          Importers::RubricImporter.process_rubric_association_count(data)
+          migration.update_import_progress(83)
+
           module_id = migration.migration_settings[:insert_into_module_id].presence
           unless module_id && course.context_modules.where(id: module_id).exists? # we're importing into a module so don't create new ones
             Importers::ContextModuleImporter.process_migration(data, migration)
@@ -172,6 +177,10 @@ module Importers
           Importers::CalendarEventImporter.process_migration(data, migration)
           Importers::LtiResourceLinkImporter.process_migration(data, migration)
           Importers::CoursePaceImporter.process_migration(data, migration)
+
+          if migration.context.try(:horizon_course?)
+            Importers::ContentTagImporter.process_migration(data, migration)
+          end
 
           everything_selected = !migration.copy_options || migration.is_set?(migration.copy_options[:everything])
 
@@ -195,6 +204,7 @@ module Importers
             import_syllabus_from_migration(course, syllabus_body, migration) if syllabus_body
           end
 
+          course.saving_user = migration.user
           course.save! if course.changed?
 
           migration.resolve_content_links!
@@ -421,7 +431,7 @@ module Importers
       assignments = migration.imported_migration_items_by_class(Assignment).select(&:needs_update_cached_due_dates)
       if assignments.any?
         Assignment.clear_cache_keys(assignments, :availability)
-        SubmissionLifecycleManager.recompute_course(migration.context, assignments:, update_grades: true, executing_user: migration.user, skip_late_policy_applicator: !!migration.date_shift_options)
+        SubmissionLifecycleManager.recompute_course(migration.context, assignments:, update_grades: true, executing_user: migration.user, skip_late_policy_applicator: !!migration.date_shift_options, run_late_policy_applicator_for_course: true)
       end
       quizzes = migration.imported_migration_items_by_class(Quizzes::Quiz).select(&:should_clear_availability_cache)
       Quizzes::Quiz.clear_cache_keys(quizzes, :availability) if quizzes.any?
@@ -575,7 +585,7 @@ module Importers
     end
 
     def self.shift_date_options(course, options = {})
-      return({ remove_dates: true }) if Canvas::Plugin.value_to_boolean(options[:remove_dates])
+      return { remove_dates: true } if Canvas::Plugin.value_to_boolean(options[:remove_dates])
 
       result = {}
       remove_bad_end_dates!(options)

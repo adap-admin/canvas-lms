@@ -232,8 +232,8 @@ describe "Common Cartridge exporting" do
 
     it "creates a quizzes-only export" do
       att = attachment_model(uploaded_data: fixture_file_upload("test_image.jpg"))
-      @q1 = @course.quizzes.create!(title: "quiz1", description: %(<p><img src="/courses/#{@course.id}/files/#{att.id}/preview" width="150" height="150" /></p>"))
-      @q2 = @course.quizzes.create!(title: "quiz2")
+      @q1 = @course.quizzes.create!(title: "quiz1", description: %(<p><img src="/courses/#{@course.id}/files/#{att.id}/preview" width="150" height="150" /></p>"), saving_user: @user)
+      @q2 = @course.quizzes.create!(title: "quiz2", saving_user: @user)
 
       @ce.export_type = ContentExport::QTI
       @ce.selected_content = {
@@ -318,7 +318,7 @@ describe "Common Cartridge exporting" do
       question.question_data = question_data.merge("question_text" => %(<p><img src="/courses/#{@course.id}/files/#{@attachment.id}/download"></p>))
       question.save!
       att = question.attachments.take
-      quiz_model(course: @course)
+      quiz_model(course: @course, saving_user: @user)
       @quiz.add_assessment_questions([question])
 
       @ce.export_type = ContentExport::QTI
@@ -343,7 +343,7 @@ describe "Common Cartridge exporting" do
     it "includes any files referenced in html for QTI export" do
       @att = Attachment.create!(filename: "first.png", uploaded_data: StringIO.new("ohai"), folder: Folder.unfiled_folder(@course), context: @course)
       @att2 = Attachment.create!(filename: "second.jpg", uploaded_data: StringIO.new("ohais"), folder: Folder.unfiled_folder(@course), context: @course)
-      @q1 = @course.quizzes.create(title: "quiz1")
+      @q1 = @course.quizzes.create(title: "quiz1", saving_user: @user)
 
       qq = @q1.quiz_questions.create!
       data = {
@@ -365,6 +365,7 @@ describe "Common Cartridge exporting" do
                   }]
       }.with_indifferent_access
       qq["question_data"] = data
+      qq.saving_user = @user
       qq.save!
 
       @ce.export_type = ContentExport::QTI
@@ -389,7 +390,7 @@ describe "Common Cartridge exporting" do
 
     it "includes any files referenced in html for course export" do
       att1 = Attachment.create!(filename: "first.png", uploaded_data: StringIO.new("ohai"), folder: Folder.unfiled_folder(@course), context: @course)
-      quiz = @course.quizzes.create(title: "quiz1")
+      quiz = @course.quizzes.create(title: "quiz1", saving_user: @user)
 
       qq = quiz.quiz_questions.create!
       data = { correct_comments: "",
@@ -405,6 +406,7 @@ describe "Common Cartridge exporting" do
                answers: [{ migration_id: "QUE_1016_A1", text: "True", weight: 100, id: 8080 },
                          { migration_id: "QUE_1017_A2", text: "False", weight: 0, id: 2279 }] }.with_indifferent_access
       qq["question_data"] = data
+      qq.saving_user = @user
       qq.save!
 
       attachment_model(uploaded_data: stub_png_data)
@@ -453,7 +455,7 @@ describe "Common Cartridge exporting" do
         folder = Folder.create!(name: "hidden", context: @course, hidden: true, parent_folder: Folder.root_folders(@course).first)
         @linked_att = Attachment.create!(filename: "linked.png", uploaded_data: StringIO.new("1"), folder:, context: @course)
         Attachment.create!(filename: "not-linked.jpg", uploaded_data: StringIO.new("2"), folder:, context: @course)
-        @course.wiki_pages.create!(title: "paeg", body: "Image yo: <img src=\"/courses/#{@course.id}/files/#{@linked_att.id}/preview\">")
+        @course.wiki_pages.create!(title: "paeg", body: "Image yo: <img src=\"/courses/#{@course.id}/files/#{@linked_att.id}/preview\">", saving_user: @user)
         @ce.export_type = ContentExport::COMMON_CARTRIDGE
         @ce.save!
       end
@@ -487,7 +489,7 @@ describe "Common Cartridge exporting" do
     end
 
     it "includes media objects" do
-      @q1 = @course.quizzes.create(title: "quiz1")
+      @q1 = @course.quizzes.create(title: "quiz1", saving_user: @user)
       folder = Folder.create!(name: "hidden", context: @course, hidden: true, parent_folder: Folder.root_folders(@course).first)
       att = Attachment.create!(context: @course, folder:, media_entry_id: "some-kaltura-id", display_name: "test.mp4", filename: "test.mp4", uploaded_data: StringIO.new("media"))
       @media_object = @course.media_objects.create!(
@@ -522,6 +524,7 @@ describe "Common Cartridge exporting" do
                   }]
       }.with_indifferent_access
       qq["question_data"] = data
+      qq.saving_user = @user
       qq.save!
 
       @ce.export_type = ContentExport::QTI
@@ -708,7 +711,7 @@ describe "Common Cartridge exporting" do
       @att.display_name = "not_actually_first.png"
       @att.save!
 
-      @q1 = @course.quizzes.create(title: "quiz1")
+      @q1 = @course.quizzes.create(title: "quiz1", saving_user: @user)
 
       qq = @q1.quiz_questions.create!
       data = { correct_comments: "",
@@ -724,6 +727,7 @@ describe "Common Cartridge exporting" do
                answers: [{ migration_id: "QUE_1016_A1", text: "True", weight: 100, id: 8080 },
                          { migration_id: "QUE_1017_A2", text: "False", weight: 0, id: 2279 }] }.with_indifferent_access
       qq["question_data"] = data
+      qq.saving_user = @user
       qq.save!
 
       @ce.export_type = ContentExport::COMMON_CARTRIDGE
@@ -747,7 +751,7 @@ describe "Common Cartridge exporting" do
 
     it "does not get confused by attachments with absolute paths" do
       @att = Attachment.create!(filename: "first.png", uploaded_data: StringIO.new("ohai"), folder: Folder.unfiled_folder(@course), context: @course)
-      @q1 = @course.quizzes.create(title: "quiz1", description: %(<img src="https://example.com/files/#{@att.id}/download?download_frd=1">))
+      @q1 = @course.quizzes.create(title: "quiz1", description: %(<img src="https://example.com/files/#{@att.id}/download?download_frd=1">), saving_user: @user)
       @ce.export_type = ContentExport::COMMON_CARTRIDGE
       run_export
       doc = Nokogiri::XML.parse(@zip_file.read("#{mig_id(@q1)}/assessment_meta.xml"))
@@ -790,11 +794,13 @@ describe "Common Cartridge exporting" do
       @att = Attachment.create!(filename: "first.txt", uploaded_data: StringIO.new("ohai"), folder: Folder.unfiled_folder(@course), context: @course)
       link_thing = %(<a href="/courses/#{@course.id}/files/#{@att.id}/download?wrap=1">/courses/#{@course.id}/files/#{@att.id}/download?wrap=1</a>)
       @course.syllabus_body = link_thing
+      @course.saving_user = @user
       @course.save!
       @ag = @course.assignment_groups.create!(name: "group1")
       @asmnt = @course.assignments.create!(title: "Assignment 1",
                                            points_possible: 10,
                                            assignment_group: @ag,
+                                           saving_user: @user,
                                            description: link_thing)
       @ag2 = @course.assignment_groups.create!(name: "group2")
       @asmnt2 = @course.assignments.create!(title: "Assignment 2", points_possible: 10, assignment_group: @ag2)
@@ -953,6 +959,7 @@ describe "Common Cartridge exporting" do
       @course.assignments.create! name: "test assignment",
                                   description: %(<a href="/courses/#{@course.id}/files/#{@file.id}/preview">what?</a>),
                                   points_possible: 11,
+                                  saving_user: @user,
                                   submission_types: "online_text_entry,online_upload,online_url"
       @ce.export_type = ContentExport::COMMON_CARTRIDGE
       @ce.save!
@@ -1070,6 +1077,89 @@ describe "Common Cartridge exporting" do
         let(:version) { "1.3" }
 
         it_behaves_like "an export that includes lti resource links"
+      end
+    end
+
+    context "with an LTI Context Control in the course" do
+      subject do
+        run_export
+        @manifest_doc
+      end
+
+      let_once(:account) { @course.root_account }
+      let_once(:course) { @course }
+      let_once(:registration) do
+        lti_developer_key_model(account:).tap do |k|
+          lti_tool_configuration_model(developer_key: k, lti_registration: k.lti_registration)
+        end.lti_registration
+      end
+      let_once(:tool) { registration.new_external_tool(course) }
+      let_once(:tool2) { registration.new_external_tool(course) }
+
+      it "includes the context control file in the manifest file" do
+        subject
+        expect(subject.at_css("file[href='course_settings/lti_context_controls.xml']")).to be_present
+      end
+
+      it "includes the context controls in the zip file" do
+        subject
+        doc = Nokogiri::XML(@zip_file.read("course_settings/lti_context_controls.xml"))
+        expect(doc).to be_present
+
+        expect(doc.at_css("lti_context_control[identifier=#{mig_id(tool.primary_context_control)}]")).to be_present
+        expect(doc.at_css("lti_context_control[identifier=#{mig_id(tool2.primary_context_control)}]")).to be_present
+      end
+
+      context "selectively exporting the tool" do
+        before do
+          @ce.selected_content = {
+            "context_external_tools" => { mig_id(tool) => "1" },
+          }
+          @ce.save!
+        end
+
+        it "only exports the selected tool's context control" do
+          subject
+          doc = Nokogiri::XML(@zip_file.read("course_settings/lti_context_controls.xml"))
+          expect(doc).to be_present
+
+          first_tool = doc.at_css("lti_context_control[identifier=#{mig_id(tool.primary_context_control)}]")
+          expect(first_tool).to be_present
+          expect(first_tool.at_css("deployment_migration_id").text).to eq mig_id(tool)
+          expect(doc.at_css("lti_context_control[identifier=#{mig_id(tool2.primary_context_control)}]")).to be_nil
+        end
+      end
+
+      context "only exporting course settings" do
+        before do
+          @ce.selected_content = {
+            all_course_settings: "1"
+          }
+          @ce.save!
+        end
+
+        let_once(:account_level_tool) do
+          registration.new_external_tool(account)
+        end
+        let_once(:course_control) do
+          account_level_tool.context_controls.create!(
+            course:,
+            registration: account_level_tool.lti_registration,
+            available: true
+          )
+        end
+
+        it "only exports the control for the account-level tool" do
+          subject
+          doc = Nokogiri::XML(@zip_file.read("course_settings/lti_context_controls.xml"))
+          expect(doc).to be_present
+
+          expect(doc.at_css("lti_context_control[identifier=#{mig_id(tool.primary_context_control)}]")).to be_nil
+          expect(doc.at_css("lti_context_control[identifier=#{mig_id(tool2.primary_context_control)}]")).to be_nil
+          tool_node = doc.at_css("lti_context_control[identifier=#{mig_id(account_level_tool.context_controls.find_by(course:))}]")
+          expect(tool_node).to be_present
+          expect(tool_node.at_css("deployment_migration_id")).to be_nil
+        end
       end
     end
 

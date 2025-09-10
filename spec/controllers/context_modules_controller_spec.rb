@@ -87,6 +87,52 @@ describe ContextModulesController do
       expect(combined_active_quizzes_includes_both_types).to be false
     end
 
+    describe "index quizzes engine js_env" do
+      before do
+        user_session(@teacher)
+        @course.root_account.settings[:provision] = { "lti" => "lti url" }
+        @course.root_account.save!
+        @course.root_account.enable_feature! :quizzes_next
+        @course.enable_feature! :quizzes_next
+        @course.enable_feature!(:new_quizzes_by_default)
+      end
+
+      it "new quizzes enabled if flag on and context_external_tools present" do
+        @course.context_external_tools.create!(
+          name: "Quizzes.Next",
+          consumer_key: "test_key",
+          shared_secret: "test_secret",
+          tool_id: "Quizzes 2",
+          url: "http://example.com/launch"
+        )
+
+        get "index", params: { course_id: @course.id }
+        js_env = controller.js_env
+        expect(js_env[:NEW_QUIZZES_ENABLED]).to be true
+      end
+
+      it "new quizzes by default enabled if flag on and new quizzes enabled" do
+        @course.context_external_tools.create!(
+          name: "Quizzes.Next",
+          consumer_key: "test_key",
+          shared_secret: "test_secret",
+          tool_id: "Quizzes 2",
+          url: "http://example.com/launch"
+        )
+
+        get "index", params: { course_id: @course.id }
+        js_env = controller.js_env
+        expect(js_env[:NEW_QUIZZES_BY_DEFAULT]).to be true
+      end
+
+      it "new quizzes and new quizzes by default disabled if context_external_tools NOT present" do
+        get "index", params: { course_id: @course.id }
+        js_env = controller.js_env
+        expect(js_env[:NEW_QUIZZES_ENABLED]).to be false
+        expect(js_env[:NEW_QUIZZES_BY_DEFAULT]).to be false
+      end
+    end
+
     it "touches modules if necessary" do
       time = 2.days.ago
       Timecop.freeze(time) do
@@ -119,6 +165,382 @@ describe ContextModulesController do
         user_session(@student)
         get "index", params: { course_id: @course.id }
         expect(assigns[:modules]).to eq [@m2]
+      end
+    end
+
+    context "module selection features" do
+      before :once do
+        @mod1 = @course.context_modules.create!(name: "Module 1")
+        @mod2 = @course.context_modules.create!(name: "Module 2")
+        @mod3 = @course.context_modules.create!(name: "Module 3")
+      end
+
+      context "with modules_student_module_selection enabled" do
+        before :once do
+          @course.account.enable_feature!(:modules_student_module_selection)
+          @course.update!(show_student_only_module_id: @mod2.id)
+        end
+
+        it "shows all modules to teachers regardless of student module selection" do
+          user_session(@teacher)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to be_nil
+          expect(assigns[:modules].map(&:name)).to contain_exactly("Module 1", "Module 2", "Module 3")
+        end
+
+        it "shows only selected module to students" do
+          user_session(@student)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to eq(@mod2.id)
+        end
+
+        it "shows all modules to teachers even when course is concluded" do
+          user_session(@teacher)
+          @course.complete!
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to be_nil
+          expect(assigns[:modules].map(&:name)).to contain_exactly("Module 1", "Module 2", "Module 3")
+        end
+      end
+
+      context "with modules_teacher_module_selection enabled" do
+        before :once do
+          @course.account.enable_feature!(:modules_teacher_module_selection)
+          @course.update!(show_teacher_only_module_id: @mod1.id)
+        end
+
+        it "shows selected module to teachers when teacher selection is enabled" do
+          user_session(@teacher)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to eq(@mod1.id)
+        end
+
+        it "shows all modules to students when only teacher selection is enabled" do
+          user_session(@student)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to be_nil
+        end
+
+        it "shows all modules to TAs when teacher selection is enabled (TAs don't get teacher filtering)" do
+          ta_in_course(active_all: true)
+          user_session(@ta)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to be_nil
+          expect(assigns[:modules].map(&:name)).to contain_exactly("Module 1", "Module 2", "Module 3")
+        end
+      end
+
+      context "with both module selection features enabled" do
+        before :once do
+          @course.account.enable_feature!(:modules_student_module_selection)
+          @course.account.enable_feature!(:modules_teacher_module_selection)
+          @course.update!(show_student_only_module_id: @mod2.id, show_teacher_only_module_id: @mod1.id)
+        end
+
+        it "shows teacher-selected module to teachers" do
+          user_session(@teacher)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to eq(@mod1.id)
+        end
+
+        it "shows student-selected module to students" do
+          user_session(@student)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to eq(@mod2.id)
+        end
+      end
+
+      context "with no module selection features enabled" do
+        it "shows all modules to teachers" do
+          user_session(@teacher)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to be_nil
+        end
+
+        it "shows all modules to students" do
+          user_session(@student)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to be_nil
+        end
+      end
+
+      context "edge cases" do
+        before :once do
+          @course.account.enable_feature!(:modules_student_module_selection)
+          @course.update!(show_student_only_module_id: @mod2.id)
+        end
+
+        it "handles TA enrollments correctly (should see all modules)" do
+          ta_in_course(active_all: true)
+          user_session(@ta)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to be_nil
+          expect(assigns[:modules].map(&:name)).to contain_exactly("Module 1", "Module 2", "Module 3")
+        end
+
+        it "handles designer enrollments correctly (should see all modules)" do
+          course_with_designer(course: @course, active_all: true)
+          user_session(@designer)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to be_nil
+          expect(assigns[:modules].map(&:name)).to contain_exactly("Module 1", "Module 2", "Module 3")
+        end
+
+        it "handles observers correctly (should see selected module)" do
+          course_with_observer(course: @course, active_all: true)
+          user_session(@observer)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to eq(@mod2.id)
+        end
+
+        it "handles site admins correctly (should see all modules)" do
+          site_admin = site_admin_user
+          user_session(site_admin)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to be_nil
+          expect(assigns[:modules].map(&:name)).to contain_exactly("Module 1", "Module 2", "Module 3")
+        end
+      end
+    end
+
+    context "complex feature flag combinations" do
+      before :once do
+        @mod1 = @course.context_modules.create!(name: "Module 1")
+        @mod2 = @course.context_modules.create!(name: "Module 2")
+        @mod3 = @course.context_modules.create!(name: "Module 3")
+      end
+
+      context "modules_page_rewrite + module selection combinations" do
+        before :once do
+          @course.account.enable_feature!(:modules_page_rewrite)
+        end
+
+        context "with modules_student_module_selection" do
+          before :once do
+            @course.account.enable_feature!(:modules_student_module_selection)
+            @course.update!(show_student_only_module_id: @mod2.id)
+          end
+
+          it "teachers see all modules with page rewrite enabled" do
+            user_session(@teacher)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to be_nil
+            expect(assigns[:modules].map(&:name)).to contain_exactly("Module 1", "Module 2", "Module 3")
+          end
+
+          it "students see filtered modules with page rewrite enabled" do
+            user_session(@student)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to eq(@mod2.id)
+          end
+        end
+
+        context "with modules_teacher_module_selection" do
+          before :once do
+            @course.account.enable_feature!(:modules_teacher_module_selection)
+            @course.update!(show_teacher_only_module_id: @mod1.id)
+          end
+
+          it "teachers see filtered modules when teacher selection is enabled with page rewrite" do
+            user_session(@teacher)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to eq(@mod1.id)
+          end
+
+          it "students see all modules when only teacher selection is enabled with page rewrite" do
+            user_session(@student)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to be_nil
+          end
+        end
+      end
+
+      context "modules_page_rewrite_student_view + module selection combinations" do
+        before :once do
+          @course.account.enable_feature!(:modules_page_rewrite_student_view)
+        end
+
+        context "with modules_student_module_selection" do
+          before :once do
+            @course.account.enable_feature!(:modules_student_module_selection)
+            @course.update!(show_student_only_module_id: @mod2.id)
+          end
+
+          it "teachers see all modules with student view rewrite enabled" do
+            user_session(@teacher)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to be_nil
+            expect(assigns[:modules].map(&:name)).to contain_exactly("Module 1", "Module 2", "Module 3")
+          end
+
+          it "students see filtered modules with student view rewrite enabled" do
+            user_session(@student)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to eq(@mod2.id)
+          end
+        end
+
+        context "with modules_teacher_module_selection" do
+          before :once do
+            @course.account.enable_feature!(:modules_teacher_module_selection)
+            @course.update!(show_teacher_only_module_id: @mod1.id)
+          end
+
+          it "teachers see filtered modules when teacher selection enabled with student view rewrite" do
+            user_session(@teacher)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to eq(@mod1.id)
+          end
+
+          it "students see all modules when only teacher selection enabled with student view rewrite" do
+            user_session(@student)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to be_nil
+          end
+        end
+      end
+
+      context "modules_perf + module selection combinations" do
+        before :once do
+          @course.account.enable_feature!(:modules_perf)
+        end
+
+        context "with modules_student_module_selection" do
+          before :once do
+            @course.account.enable_feature!(:modules_student_module_selection)
+            @course.update!(show_student_only_module_id: @mod2.id)
+          end
+
+          it "teachers see all modules with performance features enabled" do
+            user_session(@teacher)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to be_nil
+            expect(assigns[:modules].map(&:name)).to contain_exactly("Module 1", "Module 2", "Module 3")
+          end
+
+          it "students see filtered modules with performance features enabled" do
+            user_session(@student)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to eq(@mod2.id)
+          end
+        end
+
+        context "with modules_teacher_module_selection" do
+          before :once do
+            @course.account.enable_feature!(:modules_teacher_module_selection)
+            @course.update!(show_teacher_only_module_id: @mod1.id)
+          end
+
+          it "teachers see filtered modules when teacher selection enabled with perf features" do
+            user_session(@teacher)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to eq(@mod1.id)
+          end
+
+          it "students see all modules when only teacher selection enabled with perf features" do
+            user_session(@student)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to be_nil
+          end
+        end
+      end
+
+      context "all module-related flags enabled together" do
+        before :once do
+          @course.account.enable_feature!(:modules_page_rewrite)
+          @course.account.enable_feature!(:modules_page_rewrite_student_view)
+          @course.account.enable_feature!(:modules_perf)
+          @course.account.enable_feature!(:modules_student_module_selection)
+          @course.account.enable_feature!(:modules_teacher_module_selection)
+          @course.update!(show_student_only_module_id: @mod2.id, show_teacher_only_module_id: @mod1.id)
+        end
+
+        it "teachers see teacher-selected module with all flags enabled" do
+          user_session(@teacher)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to eq(@mod1.id)
+        end
+
+        it "students see student-selected module with all flags enabled" do
+          user_session(@student)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to eq(@mod2.id)
+        end
+
+        it "TAs see all modules with all flags enabled" do
+          ta_in_course(active_all: true)
+          user_session(@ta)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to be_nil
+          expect(assigns[:modules].map(&:name)).to contain_exactly("Module 1", "Module 2", "Module 3")
+        end
+
+        it "observers see student-selected module with all flags enabled" do
+          course_with_observer(course: @course, active_all: true)
+          user_session(@observer)
+          get "index", params: { course_id: @course.id }
+          expect(assigns[:module_show_setting]).to eq(@mod2.id)
+        end
+      end
+
+      context "problematic flag combinations from the original bug report" do
+        context "modules_page_rewrite_student_view OFF, modules_teacher_module_selection ON, modules_page_rewrite OFF, modules_student_module_selection ON" do
+          before :once do
+            # Ensure these are explicitly disabled
+            @course.account.disable_feature!(:modules_page_rewrite_student_view)
+            @course.account.disable_feature!(:modules_page_rewrite)
+            # Enable the problematic combination
+            @course.account.enable_feature!(:modules_teacher_module_selection)
+            @course.account.enable_feature!(:modules_student_module_selection)
+            @course.update!(show_student_only_module_id: @mod2.id)
+          end
+
+          it "teachers see all modules (not filtered by student selection)" do
+            user_session(@teacher)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to be_nil
+            expect(assigns[:modules].map(&:name)).to contain_exactly("Module 1", "Module 2", "Module 3")
+          end
+
+          it "students see filtered modules" do
+            user_session(@student)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to eq(@mod2.id)
+          end
+        end
+
+        context "only modules_student_module_selection ON (original failing case)" do
+          before :once do
+            # Ensure all other flags are disabled
+            @course.account.disable_feature!(:modules_page_rewrite_student_view)
+            @course.account.disable_feature!(:modules_page_rewrite)
+            @course.account.disable_feature!(:modules_teacher_module_selection)
+            # Enable only student selection
+            @course.account.enable_feature!(:modules_student_module_selection)
+            @course.update!(show_student_only_module_id: @mod2.id)
+          end
+
+          it "teachers see all modules (this was the original bug - teachers saw only student module)" do
+            user_session(@teacher)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to be_nil
+            expect(assigns[:modules].map(&:name)).to contain_exactly("Module 1", "Module 2", "Module 3")
+          end
+
+          it "students see filtered modules" do
+            user_session(@student)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to eq(@mod2.id)
+          end
+
+          it "works correctly with modules_perf enabled as well" do
+            @course.account.enable_feature!(:modules_perf)
+            user_session(@teacher)
+            get "index", params: { course_id: @course.id }
+            expect(assigns[:module_show_setting]).to be_nil
+            expect(assigns[:modules].map(&:name)).to contain_exactly("Module 1", "Module 2", "Module 3")
+          end
+        end
       end
     end
 
@@ -1774,6 +2196,47 @@ describe ContextModulesController do
       expect(response).to be_successful
       progression1 = module1.evaluate_for(@student)
       expect(progression1.collapsed).to be_falsey
+    end
+  end
+
+  describe "POST 'toggle_collapse'" do
+    it "should not create N+1 queries for assignment content tags" do
+      course_with_teacher_logged_in(active_all: true)
+
+      @module = @course.context_modules.create!(name: "Test Module")
+
+      # Create multiple assignments and add them to the module
+      assignments = []
+      5.times do |i|
+        assignment = @course.assignments.create!(title: "Assignment #{i + 1}")
+        assignments << assignment
+        @module.add_item(type: "assignment", id: assignment.id)
+      end
+
+      # Ensure module is not collapsed initially
+      progression = @module.evaluate_for(@teacher)
+      progression.update!(collapsed: false)
+
+      # Count queries to ensure no N+1 when rendering JSON
+      query_count = 0
+      query_counter = lambda do |_name, _started, _finished, _unique_id, payload|
+        query_count += 1 if payload[:sql]&.include?("SELECT assignments.* FROM")
+      end
+
+      ActiveSupport::Notifications.subscribed(query_counter, "sql.active_record") do
+        post "toggle_collapse", params: {
+          course_id: @course.id,
+          context_module_id: @module.id,
+          collapse: "1",
+          format: "json"
+        }
+      end
+
+      expect(response).to be_successful
+      expect(query_count).to be <= 1, "Expected at most 1 assignment query, got #{query_count}"
+
+      response_data = response.parsed_body
+      expect(response_data).to eq(JSON.parse(progression.reload.to_json))
     end
   end
 end

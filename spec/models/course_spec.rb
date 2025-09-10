@@ -38,7 +38,7 @@ describe Course do
     end
 
     context "outcome imports" do
-      include_examples "outcome import context examples"
+      it_behaves_like "outcome import context examples"
 
       describe "lti2 proxies" do
         include_context "lti2_course_spec_helper"
@@ -1378,7 +1378,7 @@ describe Course do
 
           @course.reload
           expect(@course.uuid).to eq orig_uuid
-          expect(new_course.uuid).to match(/[0-9a-zA-z]{40}/)
+          expect(new_course.uuid).to match(/[0-9a-zA-Z]{40}/)
         end
 
         it "moves the uuid to the new course during reset if feature flag is disabled" do
@@ -2800,6 +2800,142 @@ describe Course do
         @course.disable_feature!(:canvas_k6_theme)
       end
 
+      it "returns Accessibility tab if feature flag is enabled for teachers" do
+        @course.root_account.settings[:enable_content_a11y_checker] = true
+        tabs = @course.tabs_available(@user)
+
+        # Checks that Accessibility tab is at the end of the tabs (except for Settings tab)
+        settings_tab_index = tabs.pluck(:id).index(Course::TAB_SETTINGS)
+        accessibility_tab_index = tabs.pluck(:id).index(Course::TAB_ACCESSIBILITY)
+        expect(accessibility_tab_index).to eq(settings_tab_index - 1)
+      ensure
+        @course.root_account.settings[:enable_content_a11y_checker] = false
+      end
+
+      describe "TAB_YOUTUBE_MIGRATION" do
+        before do
+          @course.enable_feature!(:youtube_migration)
+          # Create Studio integration external tool
+          @course.root_account.context_external_tools.create!(
+            name: "Studio",
+            domain: "arc.instructure.com",
+            consumer_key: "key",
+            shared_secret: "secret"
+          )
+        end
+
+        after do
+          @course.disable_feature!(:youtube_migration)
+        end
+
+        it "includes YouTube migration tab when feature flag is enabled and user has permissions" do
+          tabs = @course.tabs_available(@user)
+          youtube_tab = tabs.find { |t| t[:id] == Course::TAB_YOUTUBE_MIGRATION }
+
+          expect(youtube_tab).not_to be_nil
+          expect(youtube_tab[:label]).to eq("YouTube Migration")
+          expect(youtube_tab[:css_class]).to eq("youtube_migration")
+          expect(youtube_tab[:href]).to eq(:course_youtube_migration_path)
+        end
+
+        it "positions YouTube migration tab before Settings tab" do
+          tabs = @course.tabs_available(@user)
+          settings_tab_index = tabs.pluck(:id).index(Course::TAB_SETTINGS)
+          youtube_tab_index = tabs.pluck(:id).index(Course::TAB_YOUTUBE_MIGRATION)
+
+          expect(youtube_tab_index).not_to be_nil
+          expect(settings_tab_index).not_to be_nil
+          expect(youtube_tab_index).to eq(settings_tab_index - 1)
+        end
+
+        it "does not include YouTube migration tab when feature flag is disabled" do
+          @course.disable_feature!(:youtube_migration)
+          tabs = @course.tabs_available(@user)
+          youtube_tab = tabs.find { |t| t[:id] == Course::TAB_YOUTUBE_MIGRATION }
+
+          expect(youtube_tab).to be_nil
+        end
+
+        it "does not include YouTube migration tab when user lacks permissions" do
+          # Remove manage course content permissions from teacher role
+          @course.account.role_overrides.create!(
+            role: teacher_role,
+            permission: "manage_course_content_add",
+            enabled: false
+          )
+          @course.account.role_overrides.create!(
+            role: teacher_role,
+            permission: "manage_course_content_edit",
+            enabled: false
+          )
+          @course.account.role_overrides.create!(
+            role: teacher_role,
+            permission: "manage_course_content_delete",
+            enabled: false
+          )
+
+          tabs = @course.tabs_available(@user)
+          youtube_tab = tabs.find { |t| t[:id] == Course::TAB_YOUTUBE_MIGRATION }
+
+          expect(youtube_tab).to be_nil
+        end
+
+        it "does not include YouTube migration tab when Studio integration is not available" do
+          # Remove the Studio external tool
+          @course.root_account.context_external_tools.where(domain: "arc.instructure.com").destroy_all
+
+          tabs = @course.tabs_available(@user)
+          youtube_tab = tabs.find { |t| t[:id] == Course::TAB_YOUTUBE_MIGRATION }
+
+          expect(youtube_tab).to be_nil
+        end
+      end
+
+      describe "TAB_SEARCH" do
+        before do
+          allow(SmartSearch).to receive(:bedrock_client).and_return(double)
+          @course.root_account.set_feature_flag!(:smart_search, "on")
+          @course.set_feature_flag!(:smart_search, "off")
+        end
+
+        after do
+          @course.tab_configuration = []
+        end
+
+        it "does not include Search tab when course feature flag is off" do
+          tabs = @course.tabs_available(@user)
+          search_tab = tabs.find { |t| t[:id] == Course::TAB_SEARCH }
+
+          expect(search_tab).to be_nil
+        end
+
+        it "includes Search tab when course feature flag is on" do
+          @course.set_feature_flag!(:smart_search, "on")
+          @course.tab_configuration = []
+          tabs = @course.tabs_available(@user)
+          search_tab = tabs.find { |t| t[:id] == Course::TAB_SEARCH }
+
+          expect(search_tab).not_to be_nil
+          expect(tabs.index(search_tab)).to eq(1)
+        end
+
+        it "search tab renders below home tab when tab configuration is not empty" do
+          @course.set_feature_flag!(:smart_search, "on")
+          @course.tab_configuration = [
+            { id: Course::TAB_HOME },
+            { id: Course::TAB_ANNOUNCEMENTS },
+            { id: Course::TAB_MODULES },
+            { id: Course::TAB_GRADES },
+            { id: Course::TAB_SETTINGS },
+            { id: Course::TAB_GROUPS },
+          ]
+
+          tabs = @course.tabs_available(@user)
+          search_tab = tabs.find { |t| t[:id] == Course::TAB_SEARCH }
+          expect(tabs.index(search_tab)).to eq(1)
+        end
+      end
+
       it "defaults tab configuration to an empty array" do
         course = Course.new
         expect(course.tab_configuration).to eq []
@@ -3199,6 +3335,21 @@ describe Course do
         end
       end
 
+      describe "TAB_YOUTUBE_MIGRATION" do
+        it "is not included for students even when feature flag is enabled and Studio integration exists" do
+          @course.enable_feature!(:youtube_migration)
+          @course.root_account.context_external_tools.create!(
+            name: "Studio",
+            domain: "arc.instructure.com",
+            consumer_key: "key",
+            shared_secret: "secret"
+          )
+
+          tabs = @course.tabs_available(@user).pluck(:id)
+          expect(tabs).not_to include(Course::TAB_YOUTUBE_MIGRATION)
+        end
+      end
+
       it "returns K-6 tabs if feature flag is enabled for students" do
         @course.enable_feature!(:canvas_k6_theme)
         tab_ids = @course.tabs_available(@user).pluck(:id)
@@ -3299,6 +3450,18 @@ describe Course do
 
           available_tabs = @course.tabs_available(@user, include_external: true).pluck(:label)
           expect(available_tabs).not_to include("Item Banks")
+        end
+
+        context "and the ams_service is enabled" do
+          before do
+            @course.root_account.enable_feature!(:ams_service)
+          end
+
+          it "replaces the content external tool tab with the ams_service Item Banks tab" do
+            available_tabs = @course.tabs_available(@user, include_external: true).pluck(:id)
+            expect(available_tabs).to include(Course::TAB_ITEM_BANKS)
+            expect(available_tabs).not_to include("context_external_tool_#{quiz_lti_tool.id}")
+          end
         end
       end
 
@@ -4968,7 +5131,7 @@ describe Course do
     end
 
     it "hides tabs for feature flagged external tools" do
-      tool = analytics_2_tool_factory
+      tool = admin_analytics_tool_factory(context: @course)
 
       tabs = @course.external_tool_tabs({}, User.new)
       expect(tabs.pluck(:id)).not_to include(tool.asset_string)
@@ -6173,6 +6336,26 @@ describe Course do
           expect(@account.courses.without_enrollments.where(name: "A")).to eq [@course2a]
         end
       end
+
+      describe "#with_enrollment_workflow_states_and_types" do
+        before :once do
+          @course1c = course_with_student(account: @account, course_name: "C", active_enrollment: true).course
+          @course1d = course_with_teacher(account: @account, course_name: "D").course
+          @course1d.update!(workflow_state: "completed")
+        end
+
+        it "includes courses with enrollments in the specified workflow states" do
+          expect(@account.courses.with_enrollment_workflow_states_and_types(states: ["active"]).sort_by(&:id)).to eq [@course1c]
+        end
+
+        it "includes courses with enrollments in the specified types" do
+          expect(@account.courses.with_enrollment_workflow_states_and_types(types: ["teacher"]).sort_by(&:id)).to eq [@course1d]
+        end
+
+        it "includes courses with enrollments in the specified workflow states and types" do
+          expect(@account.courses.with_enrollment_workflow_states_and_types(types: ["teacher"], states: ["completed"]).sort_by(&:id)).to eq [@course1d]
+        end
+      end
     end
 
     context "completion" do
@@ -6410,6 +6593,52 @@ describe Course do
         expect(@user.enrollments.count).to eq 2
         # this should not cause a unique constraint violation
         @course.enroll_user(@user, "StudentEnrollment", section: @section2)
+      end
+    end
+
+    context "cross-course section enrollment constraint handling" do
+      before :once do
+        @course1 = course_factory(active_all: true)
+        @course2 = course_factory(active_all: true)
+        @section = @course1.course_sections.create!(name: "Cross-list Section")
+        user_factory
+      end
+
+      it "reuses enrollment from original course when section is cross-listed to new course" do
+        enrollment1 = @course1.enroll_user(@user, "TeacherEnrollment", section: @section)
+        expect(enrollment1.course_id).to eq @course1.id
+        expect(enrollment1.course_section_id).to eq @section.id
+
+        enrollment1.destroy
+
+        @section.crosslist_to_course(@course2)
+        @section.reload
+        expect(@section.course_id).to eq @course2.id
+
+        enrollment2 = @course2.enroll_user(@user, "TeacherEnrollment", section: @section)
+
+        # Should reuse the same enrollment record but transfer it to course2
+        expect(enrollment2.id).to eq enrollment1.id
+        expect(enrollment2.course_id).to eq @course2.id
+        expect(enrollment2.course_section_id).to eq @section.id
+        expect(enrollment2.already_enrolled).to be_truthy
+      end
+
+      it "prefers enrollments in current course over cross-course enrollments" do
+        different_section = @course1.course_sections.create!(name: "Different Section")
+        current_course_enrollment = @course1.enroll_user(@user, "TeacherEnrollment", section: different_section)
+
+        target_enrollment = @course1.enroll_user(@user, "TeacherEnrollment", section: @section)
+        target_enrollment.destroy
+        @section.crosslist_to_course(@course2)
+        @section.reload
+
+        result_enrollment = @course1.enroll_user(@user, "TeacherEnrollment", section: @section)
+
+        # Should reuse the current course enrollment, not the cross-course one
+        expect(result_enrollment.id).to eq current_course_enrollment.id
+        expect(result_enrollment.course_id).to eq @course1.id
+        expect(result_enrollment.course_section_id).to eq @section.id
       end
     end
 
@@ -6753,25 +6982,25 @@ describe Course do
       describe "restrict_student_future_view" do
         let(:setting) { :restrict_student_future_view }
 
-        include_examples "inherited setting should inherit"
+        it_behaves_like "inherited setting should inherit"
       end
 
       describe "restrict_student_past_view" do
         let(:setting) { :restrict_student_past_view }
 
-        include_examples "inherited setting should inherit"
+        it_behaves_like "inherited setting should inherit"
       end
 
       describe "lock_all_announcements" do
         let(:setting) { :lock_all_announcements }
 
-        include_examples "inherited setting should inherit"
+        it_behaves_like "inherited setting should inherit"
       end
 
       describe "usage_rights_required" do
         let(:setting) { :usage_rights_required }
 
-        include_examples "inherited setting should inherit"
+        it_behaves_like "inherited setting should inherit"
       end
     end
   end
@@ -6843,6 +7072,47 @@ describe Course do
 
       it "shows all modules to teachers regardless of visibility status" do
         expect(@course.modules_visible_to(@teacher).pluck(:name)).to contain_exactly("published 1", "published 2", "unpublished")
+      end
+    end
+
+    context "student module selection feature" do
+      before :once do
+        @course.account.enable_feature!(:modules_student_module_selection)
+      end
+
+      it "shows only the specified module to students when show_student_only_module_id is set" do
+        @course.update!(show_student_only_module_id: @m2.id)
+        expect(@course.modules_visible_to(@student).pluck(:name)).to contain_exactly("published 2")
+      end
+
+      it "shows all modules to students when show_student_only_module_id is not set" do
+        expect(@course.modules_visible_to(@student).pluck(:name)).to contain_exactly("published 1", "published 2")
+      end
+
+      it "shows all modules to teachers regardless of show_student_only_module_id setting" do
+        @course.update!(show_student_only_module_id: @m2.id)
+        expect(@course.modules_visible_to(@teacher).pluck(:name)).to contain_exactly("published 1", "published 2", "unpublished")
+      end
+
+      it "shows all modules to students when feature is disabled" do
+        @course.account.disable_feature!(:modules_student_module_selection)
+        @course.update!(show_student_only_module_id: @m2.id)
+        expect(@course.modules_visible_to(@student).pluck(:name)).to contain_exactly("published 1", "published 2")
+      end
+
+      it "shows all modules to teachers even when course is concluded and manage_course_content_edit is false" do
+        @course.update!(show_student_only_module_id: @m2.id)
+        @course.complete!
+        expect(@course.grants_right?(@teacher, :manage_course_content_edit)).to be(false)
+        expect(@course.user_has_been_admin?(@teacher)).to be(true)
+        expect(@course.user_has_been_teacher?(@teacher)).to be(true)
+        expect(@course.modules_visible_to(@teacher).pluck(:name)).to contain_exactly("published 1", "published 2", "unpublished")
+      end
+
+      it "shows all modules to site admins regardless of show_student_only_module_id setting" do
+        site_admin_user = site_admin_user()
+        @course.update!(show_student_only_module_id: @m2.id)
+        expect(@course.modules_visible_to(site_admin_user).pluck(:name)).to contain_exactly("published 1", "published 2", "unpublished")
       end
     end
   end
@@ -7337,7 +7607,6 @@ describe Course do
     describe "#copy_from_course_template" do
       it "copies unpublished content" do
         course = Course.create!(template: true)
-        course.root_account.enable_feature!(:course_templates)
         course.account.update!(course_template: course)
         a = course.assignments.create!(title: "bob", workflow_state: "unpublished")
         expect(a).to be_unpublished
@@ -8484,6 +8753,194 @@ describe Course do
       migration_id = CC::CCHelper.create_key(source_page, global: true)
       copied_course.wiki_pages.create!(title: "My Page", migration_id:)
       expect(Course.copied_asset("page_#{source_page.id}")).to include(copied_course)
+    end
+  end
+
+  describe "accessibility scanning" do
+    let(:course) { course_model }
+
+    describe "#exceeds_accessibility_scan_limit?" do
+      before do
+        allow(course.wiki_pages).to receive(:not_deleted).and_return(double(count: wiki_count))
+        allow(course.assignments).to receive(:active).and_return(double(count: assignment_count))
+      end
+
+      context "when total resources exceed limit" do
+        let(:wiki_count) { 500 }
+        let(:assignment_count) { 600 }
+
+        it "returns true" do
+          expect(course.exceeds_accessibility_scan_limit?).to be true
+        end
+      end
+
+      context "when total resources are within limit" do
+        let(:wiki_count) { 500 }
+        let(:assignment_count) { 400 }
+
+        it "returns false" do
+          expect(course.exceeds_accessibility_scan_limit?).to be false
+        end
+      end
+
+      context "when total resources equal limit" do
+        let(:wiki_count) { 500 }
+        let(:assignment_count) { 500 }
+
+        it "returns false" do
+          expect(course.exceeds_accessibility_scan_limit?).to be false
+        end
+      end
+    end
+  end
+
+  describe "#has_studio_integration?" do
+    let(:course) { course_factory }
+    let(:root_account_tool) do
+      course.root_account.context_external_tools.create!(
+        name: "Instructure Studio",
+        domain: "arc.instructure.com",
+        consumer_key: "key",
+        shared_secret: "secret"
+      )
+    end
+    let(:account_tool) do
+      course.account.context_external_tools.create!(
+        name: "Instructure Studio",
+        domain: "arc.instructure.com",
+        consumer_key: "key",
+        shared_secret: "secret"
+      )
+    end
+
+    context "when root account has studio.instructure.com external tool" do
+      before do
+        root_account_tool
+      end
+
+      it "returns true" do
+        expect(course.has_studio_integration?).to be true
+      end
+
+      context "and also has account tool" do
+        before do
+          account_tool
+        end
+
+        it "returns true" do
+          expect(course.has_studio_integration?).to be true
+        end
+      end
+    end
+
+    context "when account has arc.instructure.com external tool" do
+      before do
+        account_tool
+      end
+
+      it "returns true" do
+        expect(course.has_studio_integration?).to be true
+      end
+    end
+
+    context "when both root account and account have studio tools" do
+      before do
+        root_account_tool
+        account_tool
+      end
+
+      it "returns true" do
+        expect(course.has_studio_integration?).to be true
+      end
+    end
+
+    context "when external tools exist but are inactive" do
+      before do
+        root_account_tool.update!(workflow_state: "deleted")
+        account_tool.update!(workflow_state: "deleted")
+      end
+
+      it "returns false" do
+        expect(course.has_studio_integration?).to be false
+      end
+    end
+
+    context "when external tools have different domains" do
+      before do
+        root_account_tool.update!(domain: "other.instructure.com")
+        account_tool.update!(domain: "example.com")
+      end
+
+      it "returns false" do
+        expect(course.has_studio_integration?).to be false
+      end
+    end
+
+    context "when no external tools exist" do
+      it "returns false" do
+        expect(course.has_studio_integration?).to be false
+      end
+    end
+
+    context "with mixed case domains" do
+      before do
+        root_account_tool.update!(domain: "Arc.Instructure.com")
+        account_tool.update!(domain: "ARC.INSTRUCTURE.COM")
+      end
+
+      it "returns false for case mismatch" do
+        expect(course.has_studio_integration?).to be false
+      end
+    end
+
+    context "when only subdomain matches" do
+      before do
+        root_account_tool.update!(domain: "test.arc.instructure.com")
+      end
+
+      it "returns false for subdomain" do
+        expect(course.has_studio_integration?).to be false
+      end
+    end
+  end
+
+  describe "#active_now?" do
+    let(:now) { Time.zone.now }
+
+    def expect_active_now(expected, start_at: nil, end_at: nil, restrict: true)
+      course = Course.new
+      if restrict
+        course.start_at = start_at
+        course.conclude_at = end_at
+        course.restrict_enrollments_to_course_dates = true
+      else
+        course.restrict_enrollments_to_course_dates = false
+        enrollment_term = double("EnrollmentTerm", start_at:, end_at:)
+        allow(course).to receive(:enrollment_term).and_return(enrollment_term)
+      end
+      expect(course.active_now?).to eq(expected)
+    end
+
+    context "when restrict_enrollments_to_course_dates is true" do
+      it { expect_active_now(true, start_at: nil, end_at: nil, restrict: true) }
+      it { expect_active_now(true, start_at: now - 1.day, end_at: nil, restrict: true) }
+      it { expect_active_now(true, start_at: nil, end_at: now + 1.day, restrict: true) }
+      it { expect_active_now(true, start_at: now - 1.day, end_at: now + 1.day, restrict: true) }
+      it { expect_active_now(false, start_at: now + 1.day, end_at: nil, restrict: true) }
+      it { expect_active_now(false, start_at: nil, end_at: now - 1.day, restrict: true) }
+      it { expect_active_now(false, start_at: now + 1.day, end_at: now + 2.days, restrict: true) }
+      it { expect_active_now(false, start_at: now - 2.days, end_at: now - 1.day, restrict: true) }
+    end
+
+    context "when restrict_enrollments_to_course_dates is false" do
+      it { expect_active_now(true, start_at: nil, end_at: nil, restrict: false) }
+      it { expect_active_now(true, start_at: now - 1.day, end_at: nil, restrict: false) }
+      it { expect_active_now(true, start_at: nil, end_at: now + 1.day, restrict: false) }
+      it { expect_active_now(true, start_at: now - 1.day, end_at: now + 1.day, restrict: false) }
+      it { expect_active_now(false, start_at: now + 1.day, end_at: nil, restrict: false) }
+      it { expect_active_now(false, start_at: nil, end_at: now - 1.day, restrict: false) }
+      it { expect_active_now(false, start_at: now + 1.day, end_at: now + 2.days, restrict: false) }
+      it { expect_active_now(false, start_at: now - 2.days, end_at: now - 1.day, restrict: false) }
     end
   end
 end

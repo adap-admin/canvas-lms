@@ -19,8 +19,7 @@
 import React from 'react'
 import {useScope as createI18nScope} from '@canvas/i18n'
 import {Button} from '@instructure/ui-buttons'
-import {IconAnalyticsLine} from '@instructure/ui-icons'
-import {Tooltip} from '@instructure/ui-tooltip'
+import {IconAiColoredSolid} from '@instructure/ui-icons'
 
 interface DiscussionInsightsButtonProps {
   isMobile: boolean
@@ -30,18 +29,18 @@ interface DiscussionInsightsButtonProps {
 const I18n = createI18nScope('discussions_posts')
 
 export const DiscussionInsightsButton: React.FC<DiscussionInsightsButtonProps> = props => {
-  const buttonText = I18n.t('Discussion Insights')
+  const buttonText = I18n.t('Go to Insights')
   return (
-    <Tooltip renderTip={buttonText} width="48px" data-testid="discussionInsightsButtonTooltip">
-      <Button
-        onClick={props.onClick}
-        renderIcon={<IconAnalyticsLine />}
-        id="discussion-insights-button"
-        data-testid="discussion-insights-button"
-        display={props.isMobile ? 'block' : 'inline-block'}
-      >
-        {buttonText}
-      </Button>
-    </Tooltip>
+    <Button
+      onClick={props.onClick}
+      color="ai-secondary"
+      renderIcon={<IconAiColoredSolid />}
+      id="discussion-insights-button"
+      data-testid="discussion-insights-button"
+      display={props.isMobile ? 'block' : 'inline-block'}
+      aria-label={I18n.t('Ignite AI Go to Insights')}
+    >
+      {buttonText}
+    </Button>
   )
 }

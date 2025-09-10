@@ -25,6 +25,7 @@ class WikiPagesController < ApplicationController
   before_action :require_context
 
   include HorizonMode
+
   before_action :load_canvas_career, only: [:index, :show]
 
   before_action :get_wiki_page, except: [:front_page]
@@ -32,7 +33,7 @@ class WikiPagesController < ApplicationController
   before_action :set_pandapub_read_token
   before_action :set_js_rights
   before_action :set_js_wiki_data
-  before_action :rce_js_env, only: [:edit, :index]
+  before_action :rce_js_env, only: %i[edit index new]
 
   include K5Mode
 
@@ -83,9 +84,6 @@ class WikiPagesController < ApplicationController
       if authorized_action(@context.wiki, @current_user, :read) && tab_enabled?(@context.class::TAB_PAGES)
         log_asset_access(["pages", @context], "pages", "other")
         js_env(ConditionalRelease::Service.env_for(@context))
-        js_env({
-                 NEW_PAGE_URL: course_new_page_url(@context)
-               })
         wiki_pages_js_env(@context)
         set_tutorial_js_env
         @padless = true
@@ -128,13 +126,14 @@ class WikiPagesController < ApplicationController
         @padless = true
       end
 
+      js_bundle :wiki_page_show
       css_bundle :wiki_page
     end
   end
 
   def new
     GuardRail.activate(:secondary) do
-      unless @context.account.feature_enabled?(:canvas_content_builder)
+      unless @context.account.feature_enabled?(:block_content_editor)
         return render_unauthorized_action
       end
       unless authorized_action(@context.wiki, @current_user, :update)
@@ -189,9 +188,9 @@ class WikiPagesController < ApplicationController
 
   def determine_editor_feature(context)
     is_block_editor_enabled = context.account.feature_enabled?(:block_editor)
-    is_canvas_content_builder_enabled = context.account.feature_enabled?(:canvas_content_builder)
+    is_block_content_editor = context.account.feature_enabled?(:block_content_editor)
 
-    return :canvas_content_builder if is_canvas_content_builder_enabled
+    return :block_content_editor if is_block_content_editor
     return :block_editor if is_block_editor_enabled
 
     nil

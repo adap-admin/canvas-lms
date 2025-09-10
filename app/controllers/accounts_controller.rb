@@ -311,16 +311,20 @@ class AccountsController < ApplicationController
   before_action :rce_js_env, only: [:settings]
 
   include HorizonMode
+
   before_action :load_canvas_career, only: %i[show users sis_import admin_tools settings]
+  around_action :add_career_params, only: [:update]
 
   include Api::V1::Account
   include CustomSidebarLinksHelper
   include DefaultDueTimeHelper
   include Api::V1::QuizIpFilter
+  include Api::V1::Progress
 
   INTEGER_REGEX = /\A[+-]?\d+\z/
   SIS_ASSINGMENT_NAME_LENGTH_DEFAULT = 255
   EPORTFOLIO_MODERATION_PER_PAGE = 100
+  HORIZON_MAX_ACCOUNTS = 100
 
   # @API List accounts
   # A paginated list of accounts that the current user can view or manage.
@@ -540,7 +544,7 @@ class AccountsController < ApplicationController
   #
   # @argument permissions[] [String]
   #   List of permissions to check against the authenticated user.
-  #   Permission names are documented in the {api:RoleOverridesController#add_role Create a role} endpoint.
+  #   Permission names are documented in the {api:RoleOverridesController#manageable_permissions List assignable permissions} endpoint.
   #
   # @example_request
   #     curl https://<canvas>/api/v1/accounts/self/permissions \
@@ -606,10 +610,27 @@ class AccountsController < ApplicationController
                              api_v1_sub_accounts_url,
                              total_entries: recursive ? nil : @accounts.count)
 
-    supported_includes = %w[course_count sub_account_count]
-    includes = (supported_includes.any? { |i| params[:include]&.include?(i) }) ? supported_includes : []
-
     ActiveRecord::Associations.preload(@accounts, [:root_account, :parent_account])
+
+    supported_includes = %w[course_count sub_account_count]
+    includes = Array(params[:include])
+    includes &= supported_includes
+
+    # Preload course and sub_account counts
+    if includes.include?("course_count")
+      course_counts = GuardRail.activate(:secondary) do
+        Course.active.where(account_id: @accounts).group(:account_id).size
+      end
+      @accounts.each { |a| a.instance_variable_set(:@course_count, course_counts.fetch(a.id, 0)) }
+    end
+
+    if includes.include?("sub_account_count")
+      sub_account_counts = GuardRail.activate(:secondary) do
+        Account.active.where(parent_account_id: @accounts).group(:parent_account_id).size
+      end
+      @accounts.each { |a| a.instance_variable_set(:@sub_account_count, sub_account_counts.fetch(a.id, 0)) }
+    end
+
     render json: @accounts.map { |a| account_json(a, @current_user, session, includes) }
   end
 
@@ -645,7 +666,7 @@ class AccountsController < ApplicationController
   end
 
   # @API Get the manually-created courses sub-account for the domain root account
-  #
+  # Returns the sub-account that contains manually created courses for the domain root account.
   # @returns Account
   def manually_created_courses_account
     account = @domain_root_account.manually_created_courses_account
@@ -666,6 +687,10 @@ class AccountsController < ApplicationController
   # @argument enrollment_type[] [String, "teacher"|"student"|"ta"|"observer"|"designer"]
   #   If set, only return courses that have at least one user enrolled in
   #   in the course with one of the specified enrollment types.
+  #
+  # @argument enrollment_workflow_state[] [String, "active"|"completed"|"deleted"|"invited"|"pending"|"creation_pending"|"rejected"|"inactive"]
+  #   If set, only return courses that have at least one user enrolled in
+  #   in the course with one of the specified enrollment workflow states.
   #
   # @argument published [Boolean]
   #   If true, include only published courses.  If false, exclude published
@@ -799,8 +824,13 @@ class AccountsController < ApplicationController
       @courses = @courses.without_enrollments
     end
 
-    if params[:enrollment_type].is_a?(Array)
-      @courses = @courses.with_enrollment_types(params[:enrollment_type])
+    enrollment_types = params[:enrollment_type] if params[:enrollment_type].is_a?(Array)
+    workflow_states = params[:enrollment_workflow_state] if params[:enrollment_workflow_state].is_a?(Array)
+    if workflow_states || enrollment_types
+      return render json: { message: "Invalid value provided to 'enrollment_workflow_state'" }, status: :bad_request if !workflow_states.nil? && (workflow_states - Enrollment::WORKFLOW_STATES).any?
+      return render json: { message: "Invalid value provided to 'enrollment_type'" }, status: :bad_request if !enrollment_types.nil? && (enrollment_types - Enrollment::SIS_TYPES.values).any?
+
+      @courses = @courses.with_enrollment_workflow_states_and_types(states: workflow_states, types: enrollment_types)
     end
 
     if value_to_boolean(params[:completed])
@@ -873,8 +903,8 @@ class AccountsController < ApplicationController
           @courses.where(
             TeacherEnrollment.active.joins(:user).where(
               ActiveRecord::Base.wildcard("users.name", params[:search_term])
-            ).where(
-              "enrollments.workflow_state NOT IN ('rejected', 'inactive', 'completed', 'deleted') AND enrollments.course_id=courses.id"
+            ).active_or_pending.where(
+              "enrollments.course_id=courses.id"
             ).arel.exists
           )
       else
@@ -883,7 +913,7 @@ class AccountsController < ApplicationController
         or_clause = Course.where(code).or(Course.where(name))
 
         if search_term =~ Api::ID_REGEX && Api::MAX_ID_RANGE.cover?(search_term.to_i)
-          or_clause = Course.where(id: search_term).or(or_clause)
+          or_clause = Course.shard(@account.shard).where(id: search_term).or(or_clause)
         end
 
         if @account.grants_any_right?(@current_user, :read_sis, :manage_sis)
@@ -906,24 +936,21 @@ class AccountsController < ApplicationController
     all_precalculated_permissions = nil
 
     page_opts = { total_entries: nil }
-    if includes.include?("ui_invoked")
-      page_opts = {} # let Folio calculate total entries
-      includes.delete("ui_invoked")
-    end
+    page_opts = {} if includes.include?("ui_invoked") # let Folio calculate total entries
 
     GuardRail.activate(:secondary) do
       @courses = Api.paginate(@courses, self, api_v1_account_courses_url, page_opts)
 
       course_preloads = [:account, :root_account, { course_account_associations: :account }]
       course_preloads << :default_post_policy if includes.include?("post_manually")
+      course_preloads << :active_teachers if includes.include?("active_teachers")
+      course_preloads << :enrollment_term if includes.include?("term") || includes.include?("concluded")
       ActiveRecord::Associations.preload(@courses, course_preloads)
 
       preload_teachers(@courses) if includes.include?("teachers")
-      preload_teachers(@courses) if includes.include?("active_teachers")
-      ActiveRecord::Associations.preload(@courses, [:enrollment_term]) if includes.include?("term") || includes.include?("concluded")
 
       if includes.include?("total_students")
-        student_counts = StudentEnrollment.shard(@account.shard).not_fake.where("enrollments.workflow_state NOT IN ('rejected', 'completed', 'deleted', 'inactive')")
+        student_counts = StudentEnrollment.shard(@account.shard).not_fake.active_or_pending
                                           .where(course_id: @courses).group(:course_id).distinct.count(:user_id)
         @courses.each { |c| c.student_count = student_counts[c.id] || 0 }
       end
@@ -1024,7 +1051,14 @@ class AccountsController < ApplicationController
             K5::EnablementService.new(@account).set_k5_settings(value_to_boolean(enable_k5), value_to_boolean(use_classic_font))
 
             enable_horizon = params.dig(:account, :settings, :horizon_account, :value)
-            @account.horizon_account = value_to_boolean(enable_horizon) unless enable_horizon.nil?
+            unless enable_horizon.nil?
+              existing_account_ids = @account.root_account.settings[:horizon_account_ids] || []
+              if value_to_boolean(enable_horizon) && existing_account_ids.length + 1 > HORIZON_MAX_ACCOUNTS
+                @account.errors.add(:horizon_account, t("You cannot enable horizon_account on more than %{max_accounts} accounts", max_accounts: HORIZON_MAX_ACCOUNTS))
+              else
+                @account.horizon_account = value_to_boolean(enable_horizon)
+              end
+            end
 
             account_settings[:settings].slice!(*permitted_api_account_settings)
             account_settings[:settings][:password_policy] = policy_settings if policy_settings
@@ -1175,6 +1209,12 @@ class AccountsController < ApplicationController
   # @argument account[settings][conditional_release][locked] [Boolean]
   #   Lock this setting for sub-accounts and courses
   #
+  # @argument account[settings][enable_course_paces][value] [Boolean]
+  #   Enable or disable course pacing
+  #
+  # @argument account[settings][enable_course_paces][locked] [Boolean]
+  #   Lock this setting for sub-accounts and courses
+  #
   # @argument account[settings][password_policy] [Hash]
   #   Hash of optional password policy configuration parameters for a root account
   #
@@ -1235,7 +1275,7 @@ class AccountsController < ApplicationController
       respond_to do |format|
         if @account.root_account?
           terms_attrs = params[:account][:terms_of_service]
-          @account.update_terms_of_service(terms_attrs) if terms_attrs.present?
+          @account.update_terms_of_service(terms_attrs, @current_user) if terms_attrs.present?
           if @account.feature_enabled?(:slack_notifications)
             slack_api_key = params[:account].dig(:slack, :slack_api_key)
             if slack_api_key.present?
@@ -1322,6 +1362,8 @@ class AccountsController < ApplicationController
              enable_eportfolios
              enable_profiles
              enable_turnitin
+             enable_content_a11y_checker
+             suppress_assignments
              include_integration_ids_in_gradebook_exports
              show_scheduler
              global_includes
@@ -1337,6 +1379,8 @@ class AccountsController < ApplicationController
           # when changing k5 settings on an account, the value gets saved to the root account and special
           # locking rules apply, so don't remove it from the update params here
           next if K5::EnablementService::K5_SETTINGS.include? setting
+          # also has special locking rules
+          next if setting == :horizon_account
           next unless params.dig(:account, :settings)
           next if !Account.account_settings_options[setting].key?(:boolean) && params.dig(:account, :settings, setting) != @account.parent_account&.send(setting)
           next if value_to_boolean(params.dig(:account, :settings, setting, :locked))
@@ -1378,9 +1422,6 @@ class AccountsController < ApplicationController
         use_classic_font = params.dig(:account, :settings, :use_classic_font_in_k5, :value)
         K5::EnablementService.new(@account).set_k5_settings(value_to_boolean(enable_k5), value_to_boolean(use_classic_font)) unless enable_k5.nil?
 
-        enable_horizon = params.dig(:account, :settings, :horizon_account, :value)
-        @account.horizon_account = value_to_boolean(enable_horizon) unless enable_horizon.nil?
-
         # validate/normalize default due time parameter
         if (default_due_time = params.dig(:account, :settings, :default_due_time, :value))
           params[:account][:settings][:default_due_time][:value] = normalize_due_time(default_due_time)
@@ -1410,6 +1451,21 @@ class AccountsController < ApplicationController
       @last_complete_reports = AccountReport.last_complete_reports(account: @account)
       @last_reports = AccountReport.last_reports(account: @account)
       render layout: false
+    end
+  end
+
+  def reports
+    raise ActiveRecord::RecordNotFound unless @account.root_account.feature_enabled?(:new_account_reports_ui)
+
+    if authorized_action(@account, @current_user, :read_reports)
+      add_crumb t("Reports")
+      @page_title = join_title(t("Reports"), @account.name)
+      set_active_tab "account_reports"
+      @current_user.add_to_visited_tabs("account_reports")
+      css_bundle :reports
+      page_has_instui_topnav
+
+      render html: '<div id="reports_mount_point"></div>'.html_safe, layout: true
     end
   end
 
@@ -1587,6 +1643,79 @@ class AccountsController < ApplicationController
     end
   end
 
+  # @API Delete multiple users from the root account
+  #
+  # Delete multiple users from a Canvas root account. If a user is associated
+  # with multiple root accounts (in a multi-tenant instance of Canvas), this
+  # action will NOT remove them from the other accounts.
+  #
+  # WARNING: This API will allow a user to remove themselves from the account.
+  # If they do this, they won't be able to make API calls or log into Canvas at
+  # that account.
+  #
+  # @example_request
+  #     curl https://<canvas>/api/v1/accounts/3/users \
+  #       -H 'Authorization: Bearer <ACCESS_TOKEN>' \
+  #       -X DELETE
+  #       -d 'user_ids[]=1' \
+  #       -d 'user_ids[]=2'
+  #
+  # @returns Progress
+  def remove_users
+    return render_unauthorized_action unless @account.grants_right?(@current_user, :manage_users_in_bulk)
+
+    user_ids = params[:user_ids]
+    if !user_ids.empty? && user_ids.size > 100
+      return render json: { errors: "Too many users to update at once." }, status: :bad_request
+    end
+
+    progress = Progress.create!(context: @context, user: @current_user, tag: :remove_users_from_account)
+    process_params = {
+      user_ids:
+    }
+
+    progress.process_job(Account::BulkUpdate.new(@account, @current_user), :remove_users, { run_at: Time.zone.now, priority: Delayed::NORMAL_PRIORITY }, **process_params)
+
+    render json: progress_json(progress, @current_user, session)
+  end
+
+  # @API Update multiple users
+  # Updates multiple users in bulk.
+  #
+  # @argument user_ids [Array<Integer>]
+  #   The IDs of the users to update.
+  # @argument user [Hash]
+  #   The attributes to update for each user.
+  #
+  # @example_request
+  #   curl https://<canvas>/api/v1/accounts/3/users/bulk_update \
+  #     -X PUT \
+  #     -H 'Authorization: Bearer <token>' \
+  #     -d 'user_ids[]=1' \
+  #     -d 'user_ids[]=2' \
+  #     -d 'user[event]=suspend'
+  #
+  # @returns Progress
+  def update_users
+    return render_unauthorized_action unless @account.grants_right?(@current_user, :manage_users_in_bulk)
+
+    allowed_attributes = [:event] # currently only used for suspend/unsuspend
+    user_ids = params[:user_ids]
+
+    if !user_ids.empty? && user_ids.size > 100
+      return render json: { errors: "Too many users to update at once." }, status: :bad_request
+    end
+
+    user_params = (params[:user] || {}).permit(*allowed_attributes).to_h
+    progress = Progress.create!(context: @context, user: @current_user, tag: :update_multiple_users)
+    process_params = {
+      user_ids:,
+      user_params:,
+    }
+    progress.process_job(Account::BulkUpdate.new(@account, @current_user), :update_users, { run_at: Time.zone.now, priority: Delayed::NORMAL_PRIORITY }, **process_params)
+    render json: progress_json(progress, @current_user, session)
+  end
+
   # @API Restore a deleted user from a root account
   #
   # Restore a user record along with the most recently deleted pseudonym
@@ -1730,7 +1859,7 @@ class AccountsController < ApplicationController
       return redirect_to account_settings_url(@account) if !@account.allow_sis_import || !@account.root_account?
 
       @current_batch = @account.current_sis_batch
-      @last_batch = @account.sis_batches.order("created_at DESC").first
+      @last_batch = @account.sis_batches.order(created_at: :desc).first
       respond_to do |format|
         format.html
         format.json { render json: @current_batch }
@@ -2045,12 +2174,14 @@ class AccountsController < ApplicationController
                                    :enable_course_catalog,
                                    :limit_parent_app_web_access,
                                    :limit_personal_access_tokens,
+                                   :restrict_personal_access_tokens_from_students,
                                    { allow_gradebook_show_first_last_names: [:value] }.freeze,
                                    { enable_offline_web_export: [:value] }.freeze,
                                    { disable_rce_media_uploads: [:value] }.freeze,
                                    :enable_profiles,
                                    :enable_gravatar,
                                    :enable_turnitin,
+                                   :enable_content_a11y_checker,
                                    :equella_endpoint,
                                    :equella_teaser,
                                    :external_notification_warning,
@@ -2084,6 +2215,7 @@ class AccountsController < ApplicationController
                                                          common_passwords_folder_id] }.freeze,
                                    :prevent_course_availability_editing_by_teachers,
                                    :prevent_course_renaming_by_teachers,
+                                   :restrict_grading_scheme_editing_to_admins,
                                    :restrict_quiz_questions,
                                    { restrict_student_future_listing: [:value, :locked] }.freeze,
                                    { restrict_student_future_view: [:value, :locked] }.freeze,
@@ -2103,6 +2235,7 @@ class AccountsController < ApplicationController
                                    :students_can_create_courses,
                                    :allow_name_pronunciation_edit_for_students,
                                    :sub_account_includes,
+                                   :suppress_assignments,
                                    :teachers_can_create_courses,
                                    :allow_name_pronunciation_edit_for_teachers,
                                    :trusted_referers,
@@ -2122,6 +2255,7 @@ class AccountsController < ApplicationController
                                    :students_can_create_courses_anywhere,
                                    { default_due_time: [:value] }.freeze,
                                    { conditional_release: [:value, :locked] }.freeze,
+                                   { enable_course_paces: [:value, :locked] }.freeze,
                                    { allow_observers_in_appointment_groups: [:value] }.freeze,
                                    :enable_inbox_signature_block,
                                    :disable_inbox_signature_block_for_students,
@@ -2132,7 +2266,8 @@ class AccountsController < ApplicationController
                                    :enable_as_k5_account,
                                    :use_classic_font_in_k5,
                                    :show_sections_in_course_tray,
-                                   :horizon_account].freeze
+                                   { decimal_separator: [:value] }.freeze,
+                                   { thousand_separator: [:value] }.freeze].freeze
   private_constant :PERMITTED_SETTINGS_FOR_UPDATE
 
   def permitted_account_attributes
@@ -2164,7 +2299,8 @@ class AccountsController < ApplicationController
        restrict_quantitative_data
        lock_all_announcements
        sis_assignment_name_length_input
-       conditional_release]
+       conditional_release
+       enable_course_paces]
   end
 
   def permitted_password_policy_settings

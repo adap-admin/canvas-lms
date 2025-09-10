@@ -65,7 +65,8 @@ class AccountReport < ActiveRecord::Base
   end
 
   scope :complete, -> { where(progress: 100) }
-  scope :running, -> { where(workflow_state: "running") }
+  scope :running, -> { where(workflow_state: %w[running compiling]) }
+  scope :created_or_running, -> { where(workflow_state: %w[created running compiling]) }
   scope :most_recent, -> { order(created_at: :desc).limit(1) }
   scope :active, -> { where.not(workflow_state: "deleted") }
 
@@ -149,12 +150,10 @@ class AccountReport < ActiveRecord::Base
 
   def self.available_reports
     # check if there is a reports plugin for this account
-    RequestCache.cache("available_reports", PluginSetting.current_account) do
-      AccountReports.available_reports
-    end
+    AccountReports.available_reports
   end
 
-  def self.last_complete_reports(account: PluginSetting.current_account)
+  def self.last_complete_reports(account:)
     account.shard.activate do
       scope = account.account_reports.active.complete.where("report_type=name").most_recent
       AccountReport.from("unnest('{#{available_reports.keys.join(",")}}'::text[]) report_types (name),
@@ -165,7 +164,7 @@ class AccountReport < ActiveRecord::Base
     end
   end
 
-  def self.last_reports(account: PluginSetting.current_account)
+  def self.last_reports(account:)
     account.shard.activate do
       scope = account.account_reports.active.where("report_type=name").most_recent
       AccountReport.from("unnest('{#{available_reports.keys.join(",")}}'::text[]) report_types (name),

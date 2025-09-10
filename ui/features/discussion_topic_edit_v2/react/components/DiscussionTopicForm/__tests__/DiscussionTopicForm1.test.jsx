@@ -33,10 +33,14 @@ describe('DiscussionTopicForm', () => {
     currentDiscussionTopic = {},
     assignmentGroups = [],
     isStudent = false,
-    sections = [],
+    sections = [
+      {id: '1', name: 'Section 1'},
+      {id: '2', name: 'Section 2'},
+    ],
     groupCategories = [],
     onSubmit = () => {},
     isGroupContext = false,
+    requireInitialPost = false,
   } = {}) => {
     return render(
       <DiscussionTopicForm
@@ -69,6 +73,7 @@ describe('DiscussionTopicForm', () => {
       },
       FEATURES: {},
       PERMISSIONS: {},
+      SETTINGS: {},
       allow_student_anonymous_discussion_topics: false,
       USAGE_RIGHTS_REQUIRED: false,
       K5_HOMEROOM_COURSE: false,
@@ -88,6 +93,194 @@ describe('DiscussionTopicForm', () => {
 
     expect(document.queryByTestId('graded-checkbox')).toBeTruthy()
     expect(document.queryByTestId('group-discussion-checkbox')).toBeTruthy()
+  })
+
+  describe('renders trackable states to checkboxes', () => {
+    it('renders require initiator checkbox truth as default', () => {
+      const {queryByTestId} = setup()
+
+      let checkbox = queryByTestId('require-initial-post-checkbox')
+      expect(checkbox).toHaveAttribute('data-action-state', 'enableInitiatorRequirement')
+
+      checkbox = queryByTestId('enable-podcast-checkbox')
+      expect(checkbox).toHaveAttribute('data-action-state', 'enablePodcast')
+
+      checkbox = queryByTestId('graded-checkbox')
+      expect(checkbox).toHaveAttribute('data-action-state', 'enableGrades')
+
+      checkbox = queryByTestId('like-checkbox')
+      expect(checkbox).toHaveAttribute('data-action-state', 'allowLiking')
+    })
+
+    describe('group discussion checkbox', () => {
+      it('renders require initiator checkbox truth as default', () => {
+        ENV = {
+          FEATURES: {},
+          SETTINGS: {},
+          STUDENT_PLANNER_ENABLED: true,
+          DISCUSSION_TOPIC: {
+            ATTRIBUTES: {
+              is_announcement: false,
+            },
+            PERMISSIONS: {
+              CAN_SET_GROUP: true,
+            },
+          },
+        }
+        Object.assign(window.ENV, ENV)
+
+        const {queryByTestId} = setup()
+        const checkbox = queryByTestId('group-discussion-checkbox')
+        expect(checkbox).toHaveAttribute('data-action-state', 'addGroupDiscussion')
+      })
+
+      describe('when checkbox is checked', () => {
+        it('renders require initiator checkbox truth as default', () => {
+          ENV = {
+            FEATURES: {},
+            SETTINGS: {},
+            STUDENT_PLANNER_ENABLED: true,
+            DISCUSSION_TOPIC: {
+              ATTRIBUTES: {
+                is_announcement: false,
+              },
+              PERMISSIONS: {
+                CAN_SET_GROUP: true,
+              },
+            },
+          }
+          Object.assign(window.ENV, ENV)
+
+          const {queryByTestId} = setup({currentDiscussionTopic: {groupSet: 'whateva'}})
+          const checkbox = queryByTestId('group-discussion-checkbox')
+          expect(checkbox).toHaveAttribute('data-action-state', 'removeGroupDiscussion')
+        })
+      })
+    })
+
+    describe('todo', () => {
+      it('renders require initiator checkbox truth as default', () => {
+        ENV = {
+          FEATURES: {},
+          SETTINGS: {},
+          STUDENT_PLANNER_ENABLED: true,
+          DISCUSSION_TOPIC: {
+            ATTRIBUTES: {
+              is_announcement: false,
+            },
+            PERMISSIONS: {
+              CAN_MANAGE_CONTENT: true,
+              CAN_CREATE_ASSIGNMENT: true,
+            },
+          },
+        }
+        Object.assign(window.ENV, ENV)
+
+        const {queryByTestId} = setup()
+        const checkbox = queryByTestId('add-todo-checkbox')
+        expect(checkbox).toHaveAttribute('data-action-state', 'addToTodo')
+      })
+
+      describe('when checkbox is checked', () => {
+        it('renders require initiator checkbox truth as default', () => {
+          ENV = {
+            FEATURES: {},
+            STUDENT_PLANNER_ENABLED: true,
+            DISCUSSION_TOPIC: {
+              ATTRIBUTES: {
+                is_announcement: false,
+              },
+              PERMISSIONS: {
+                CAN_MANAGE_CONTENT: true,
+                CAN_CREATE_ASSIGNMENT: true,
+              },
+            },
+          }
+          Object.assign(window.ENV, ENV)
+
+          const {queryByTestId} = setup({
+            currentDiscussionTopic: {todoDate: '2025-05-14T06:48:23.902Z'},
+          })
+          const checkbox = queryByTestId('add-todo-checkbox')
+          expect(checkbox).toHaveAttribute('data-action-state', 'dontAddToTodo')
+        })
+      })
+    })
+
+    describe('when requireInitialPost is truthy', () => {
+      it('sets trackable state to disable', () => {
+        const {queryByTestId} = setup({currentDiscussionTopic: {requireInitialPost: true}})
+        const checkbox = queryByTestId('require-initial-post-checkbox')
+        expect(checkbox).toHaveAttribute('data-action-state', 'disableInitiatorRequirement')
+      })
+    })
+
+    describe('when allowRating is truthy', () => {
+      it('sets trackable state to disable', () => {
+        const {queryByTestId} = setup({currentDiscussionTopic: {allowRating: true}})
+        var checkbox = queryByTestId('like-checkbox')
+        expect(checkbox).toHaveAttribute('data-action-state', 'disallowLiking')
+
+        checkbox = queryByTestId('exclude-non-graders-checkbox')
+        expect(checkbox).toHaveAttribute('data-action-state', 'excludeNonGradersLiking')
+      })
+
+      describe('when non graders are excluded', () => {
+        it('sets trackable state to allow', () => {
+          const {queryByTestId} = setup({
+            currentDiscussionTopic: {allowRating: true, onlyGradersCanRate: true},
+          })
+          const checkbox = queryByTestId('exclude-non-graders-checkbox')
+          expect(checkbox).toHaveAttribute('data-action-state', 'allowNonGradersLiking')
+        })
+      })
+    })
+
+    describe('when grading is enabled', () => {
+      it('sets trackable state to disable and shows checkpoints checkbox', () => {
+        const {queryByTestId} = setup({currentDiscussionTopic: {assignment: true}})
+        const checkbox = queryByTestId('graded-checkbox')
+        expect(checkbox).toHaveAttribute('data-action-state', 'disableGrades')
+
+        expect(queryByTestId('checkpoints-checkbox')).toHaveAttribute(
+          'data-action-state',
+          'enableCheckpoints',
+        )
+      })
+
+      describe('when checkpoints are enabled', () => {
+        it('should set the trackable attributes accordingly', () => {
+          window.ENV.DISCUSSION_CHECKPOINTS_ENABLED = true
+          const {queryByTestId} = setup({currentDiscussionTopic: {assignment: true}})
+          const checkbox = queryByTestId('checkpoints-checkbox')
+          expect(checkbox).toHaveAttribute('data-action-state', 'enableCheckpoints')
+        })
+      })
+    })
+
+    describe('when enablePodcastFeed is truthy', () => {
+      it('sets trackable state to disable', () => {
+        const {queryByTestId} = setup({currentDiscussionTopic: {podcastEnabled: true}})
+        const checkbox = queryByTestId('enable-podcast-checkbox')
+        expect(checkbox).toHaveAttribute('data-action-state', 'disablePodcast')
+      })
+
+      it('sets trackable state to reply inclusion as well', () => {
+        const {queryByTestId} = setup({currentDiscussionTopic: {podcastEnabled: true}})
+        const checkbox = queryByTestId('include-replies-in-podcast-checkbox')
+        expect(checkbox).toHaveAttribute('data-action-state', 'includeRepliesInFeed')
+      })
+
+      describe('when podcastHasStudentPosts is also truthy', () => {
+        it('sets trackable state to reply inclusion to disableRepliesInFeed', () => {
+          const {queryByTestId} = setup({
+            currentDiscussionTopic: {podcastEnabled: true, podcastHasStudentPosts: true},
+          })
+          const checkbox = queryByTestId('include-replies-in-podcast-checkbox')
+          expect(checkbox).toHaveAttribute('data-action-state', 'disableRepliesInFeed')
+        })
+      })
+    })
   })
 
   it('renders expected default teacher discussion options', () => {
@@ -126,6 +319,7 @@ describe('DiscussionTopicForm', () => {
     expect(document.getByText('Topic Title')).toBeInTheDocument()
     expect(document.queryByText('Attach')).toBeTruthy()
     expect(document.queryByTestId('section-select')).toBeTruthy()
+    expect(document.queryByText('All Sections')).toBeTruthy()
     expect(document.queryByLabelText('Allow Participants to Comment')).toBeInTheDocument()
     expect(document.queryByLabelText('Enable podcast feed')).toBeInTheDocument()
     expect(document.queryByLabelText('Allow liking')).toBeInTheDocument()
@@ -141,6 +335,71 @@ describe('DiscussionTopicForm', () => {
 
     // hides mastery paths
     expect(document.queryByText('Mastery Paths')).toBeFalsy()
+
+    // hides conditional alert
+    expect(document.queryByTestId('schedule-info-alert')).toBeFalsy()
+  })
+
+  it('shows info alert when creating a scheduled announcement in an unpublished course', async () => {
+    window.ENV.DISCUSSION_TOPIC.ATTRIBUTES.is_announcement = true
+    window.ENV.DISCUSSION_TOPIC.ATTRIBUTES.course_published = false
+
+    const document = setup()
+
+    const dateInput = document.getByTestId('announcement-available-from-date')
+    const timeInput = document.getByTestId('announcement-available-from-time')
+
+    await userEvent.type(dateInput, '2024-12-31')
+    await userEvent.type(timeInput, '10:00')
+
+    expect(await document.findByTestId('schedule-info-alert')).toHaveTextContent(
+      'Notifications will only be sent to students who have been enrolled. Please allow time for this process to finish after publishing your course before scheduling this announcement.',
+    )
+  })
+
+  it('does not show info alert when creating a scheduled announcement in a published course', async () => {
+    window.ENV.DISCUSSION_TOPIC.ATTRIBUTES.is_announcement = true
+    window.ENV.DISCUSSION_TOPIC.ATTRIBUTES.course_published = true
+
+    const document = setup()
+
+    const dateInput = document.getByTestId('announcement-available-from-date')
+    const timeInput = document.getByTestId('announcement-available-from-time')
+
+    await userEvent.type(dateInput, '2024-12-31')
+    await userEvent.type(timeInput, '10:00')
+
+    expect(await document.queryByTestId('schedule-info-alert')).toBeFalsy()
+  })
+
+  describe('when user is restricted', () => {
+    it('sets all the sections as default sections', () => {
+      window.ENV.USER_HAS_RESTRICTED_VISIBILITY = true
+      window.ENV.DISCUSSION_TOPIC.PERMISSIONS.CAN_MODERATE = true
+      window.ENV.DISCUSSION_TOPIC.PERMISSIONS.CAN_MANAGE_CONTENT = true
+      window.ENV.DISCUSSION_TOPIC.ATTRIBUTES.is_announcement = true
+      window.ENV.CONDITIONAL_RELEASE_SERVICE_ENABLED = true
+
+      const document = setup()
+      expect(document.queryByText('Section 1')).toBeTruthy()
+      expect(document.queryByText('Section 2')).toBeTruthy()
+    })
+
+    it('when there are section visibilities already it sets the visibilities as default', () => {
+      window.ENV.USER_HAS_RESTRICTED_VISIBILITY = true
+      window.ENV.DISCUSSION_TOPIC.PERMISSIONS.CAN_MODERATE = true
+      window.ENV.DISCUSSION_TOPIC.PERMISSIONS.CAN_MANAGE_CONTENT = true
+      window.ENV.DISCUSSION_TOPIC.ATTRIBUTES.is_announcement = true
+      window.ENV.CONDITIONAL_RELEASE_SERVICE_ENABLED = true
+
+      const {getByText} = setup({
+        currentDiscussionTopic: DiscussionTopic.mock({
+          groupSet: false,
+          courseSections: [{_id: '1', name: 'Section 1'}],
+        }),
+      })
+      expect(getByText('Section 1')).toBeTruthy()
+    })
   })
 
   it('renders comment related fields when participants commenting is enabled in an announcement', () => {
@@ -247,11 +506,6 @@ describe('DiscussionTopicForm', () => {
   })
 
   describe('view settings', () => {
-    beforeEach(() => {
-      window.ENV.DISCUSSION_DEFAULT_EXPAND_ENABLED = true
-      window.ENV.DISCUSSION_DEFAULT_SORT_ENABLED = true
-    })
-
     it('renders view settings, if the discussion is not announcement', () => {
       window.ENV.DISCUSSION_TOPIC.ATTRIBUTES.is_announcement = false
       const {queryByTestId} = setup({
@@ -269,21 +523,201 @@ describe('DiscussionTopicForm', () => {
       })
       expect(queryByTestId('discussion-view-settings')).not.toBeInTheDocument()
     })
-
-    it('does not render view settings, if no features are enabled', () => {
-      window.ENV.DISCUSSION_DEFAULT_EXPAND_ENABLED = false
-      window.ENV.DISCUSSION_DEFAULT_SORT_ENABLED = false
-      const {queryByTestId} = setup({
-        isEditing: true,
-        currentDiscussionTopic: DiscussionTopic.mock({published: false}),
-      })
-      expect(queryByTestId('discussion-view-settings')).not.toBeInTheDocument()
-    })
   })
 
   it('does not render rce when mastercourse is locked', () => {
     window.ENV.DISCUSSION_CONTENT_LOCKED = true
     const document = setup()
     expect(document.queryByTestId('discussion-topic-message-locked')).toBeTruthy()
+  })
+
+  describe('Checkpoints Due Date Validation', () => {
+    const mockOnSubmit = jest.fn()
+
+    const createMockData = postToSis => ({
+      assignmentData: Assignment.mock({
+        pointsPossible: 10,
+        postToSis,
+      }),
+      topicData: null,
+    })
+
+    const setupWithCheckpointsValidation = (dueDateRequired, postToSis, restOptions = {}) => {
+      window.ENV.DISCUSSION_CHECKPOINTS_ENABLED = true
+      window.ENV.DUE_DATE_REQUIRED_FOR_ACCOUNT = dueDateRequired
+
+      const {assignmentData} = createMockData(postToSis)
+      const topicData = DiscussionTopic.mock({
+        assignment: assignmentData,
+        ...restOptions.currentDiscussionTopic,
+      })
+
+      return setup({
+        currentDiscussionTopic: topicData,
+        onSubmit: mockOnSubmit,
+        ...restOptions,
+      })
+    }
+
+    beforeEach(() => {
+      mockOnSubmit.mockClear()
+    })
+
+    describe('When checkpoints and post to SIS are both enabled', () => {
+      it('blocks submission when checkpoint due dates are missing', () => {
+        const {queryByTestId, queryByRole, queryByLabelText} = setupWithCheckpointsValidation(
+          true,
+          true,
+        )
+
+        const titleInput = queryByLabelText('Topic Title')
+        titleInput.value = 'Test Checkpoint Discussion'
+        titleInput.dispatchEvent(new Event('change', {bubbles: true}))
+
+        const checkpointsCheckbox =
+          queryByTestId('checkpoints-checkbox').querySelector('input[type="checkbox"]')
+        checkpointsCheckbox.click()
+
+        const submitButton = queryByRole('button', {name: /save/i})
+        submitButton.click()
+
+        expect(mockOnSubmit).not.toHaveBeenCalled()
+      })
+
+      it('allows submission when both checkpoint due dates are provided', () => {
+        const setupWithoutRequiredDates = () => {
+          window.ENV.DISCUSSION_CHECKPOINTS_ENABLED = true
+          window.ENV.DUE_DATE_REQUIRED_FOR_ACCOUNT = false
+
+          const {assignmentData} = createMockData(true)
+          const topicData = DiscussionTopic.mock({
+            assignment: assignmentData,
+          })
+
+          return setup({
+            currentDiscussionTopic: topicData,
+            onSubmit: mockOnSubmit,
+          })
+        }
+
+        const {queryByTestId, queryByRole, queryByLabelText} = setupWithoutRequiredDates()
+
+        const titleInput = queryByLabelText('Topic Title')
+        titleInput.value = 'Test Checkpoint Discussion'
+        titleInput.dispatchEvent(new Event('change', {bubbles: true}))
+
+        const checkpointsCheckbox =
+          queryByTestId('checkpoints-checkbox').querySelector('input[type="checkbox"]')
+        checkpointsCheckbox.click()
+
+        const submitButton = queryByRole('button', {name: /save/i})
+        submitButton.click()
+
+        expect(mockOnSubmit).toHaveBeenCalled()
+      })
+
+      it('allows submission when checkpoint due dates are properly configured', () => {
+        const {queryByTestId, queryByRole, queryByLabelText} = setupWithCheckpointsValidation(
+          true,
+          false,
+        )
+
+        const titleInput = queryByLabelText('Topic Title')
+        titleInput.value = 'Test Checkpoint Discussion'
+        titleInput.dispatchEvent(new Event('change', {bubbles: true}))
+
+        const checkpointsCheckbox =
+          queryByTestId('checkpoints-checkbox').querySelector('input[type="checkbox"]')
+        checkpointsCheckbox.click()
+
+        const submitButton = queryByRole('button', {name: /save/i})
+        submitButton.click()
+
+        expect(mockOnSubmit).toHaveBeenCalled()
+      })
+    })
+
+    describe('When post to SIS is disabled', () => {
+      it('does not require checkpoint due dates when post to SIS is disabled', async () => {
+        const {queryByTestId, queryByRole, queryByLabelText} = setupWithCheckpointsValidation(
+          true,
+          false,
+        )
+
+        const titleInput = queryByLabelText('Topic Title')
+        titleInput.value = 'Test Checkpoint Discussion'
+        titleInput.dispatchEvent(new Event('change', {bubbles: true}))
+
+        const checkpointsCheckbox =
+          queryByTestId('checkpoints-checkbox').querySelector('input[type="checkbox"]')
+        checkpointsCheckbox.click()
+
+        const submitButton = queryByRole('button', {name: /save/i})
+        submitButton.click()
+
+        expect(mockOnSubmit).toHaveBeenCalled()
+      })
+    })
+
+    describe('When due date requirement is disabled at account level', () => {
+      it('does not require checkpoint due dates when DUE_DATE_REQUIRED_FOR_ACCOUNT is false', () => {
+        const {queryByTestId, queryByRole, queryByLabelText} = setupWithCheckpointsValidation(
+          false,
+          true,
+        )
+
+        const titleInput = queryByLabelText('Topic Title')
+        titleInput.value = 'Test Checkpoint Discussion'
+        titleInput.dispatchEvent(new Event('change', {bubbles: true}))
+
+        const checkpointsCheckbox =
+          queryByTestId('checkpoints-checkbox').querySelector('input[type="checkbox"]')
+        checkpointsCheckbox.click()
+
+        const submitButton = queryByRole('button', {name: /save/i})
+        submitButton.click()
+
+        expect(mockOnSubmit).toHaveBeenCalled()
+      })
+    })
+
+    describe('When checkpoints are disabled', () => {
+      it('uses regular due date validation when checkpoints are disabled', () => {
+        const originalCheckpointsEnabled = window.ENV.DISCUSSION_CHECKPOINTS_ENABLED
+
+        const setupWithDisabledCheckpoints = (dueDateRequired, postToSis) => {
+          window.ENV.DISCUSSION_CHECKPOINTS_ENABLED = false
+          window.ENV.DUE_DATE_REQUIRED_FOR_ACCOUNT = dueDateRequired
+
+          const {assignmentData} = createMockData(postToSis)
+          const topicData = DiscussionTopic.mock({
+            assignment: assignmentData,
+          })
+
+          return setup({
+            currentDiscussionTopic: topicData,
+            onSubmit: mockOnSubmit,
+          })
+        }
+
+        const {queryByTestId, queryByRole, queryByLabelText} = setupWithDisabledCheckpoints(
+          true,
+          true,
+        )
+
+        const titleInput = queryByLabelText('Topic Title')
+        titleInput.value = 'Test Checkpoint Discussion'
+        titleInput.dispatchEvent(new Event('change', {bubbles: true}))
+
+        expect(queryByTestId('checkpoints-checkbox')).not.toBeInTheDocument()
+
+        const submitButton = queryByRole('button', {name: /save/i})
+        submitButton.click()
+
+        expect(mockOnSubmit).not.toHaveBeenCalled()
+
+        window.ENV.DISCUSSION_CHECKPOINTS_ENABLED = originalCheckpointsEnabled
+      })
+    })
   })
 })

@@ -23,7 +23,6 @@ describe "Discussion Insight" do
 
   context "when Discussion Insight is enabled" do
     before :once do
-      Account.site_admin.enable_feature!(:react_discussions_post)
       Account.default.enable_feature!(:discussion_insights)
     end
 
@@ -64,6 +63,7 @@ describe "Discussion Insight" do
       user_session(@teacher)
       get "/courses/#{@course.id}/discussion_topics/#{@topic.id}/insights"
       expect(f("body")).to contain_jqcss("[data-testid='discussion-insights-generate-button']")
+      expect(f("body")).to contain_jqcss("[data-testid='discussion-insights-search-bar']")
       expect(f("body")).to contain_jqcss("[data-testid='placeholder-action-button']")
     end
 
@@ -107,7 +107,6 @@ describe "Discussion Insight" do
 
   context "when Discussion Insight is disabled" do
     before :once do
-      Account.site_admin.enable_feature!(:react_discussions_post)
       Account.default.disable_feature!(:discussion_insights)
     end
 

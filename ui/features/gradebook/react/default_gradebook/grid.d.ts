@@ -31,7 +31,7 @@ export type GridColumnObject = Partial<{
   due_at: string | null
   name: string
   position: number
-  points_possible: number
+  points_possible: number | null
   module_ids: string[]
   module_positions: number[]
   assignment_group: {
@@ -57,6 +57,7 @@ export type GridColumn = {
   maxWidth: number
   minWidth: number
   postAssignmentGradesTrayOpenForAssignmentId: boolean
+  suppressAssignment: boolean
   resizable: boolean
   teacher_notes: string
   toolTip: string
@@ -158,8 +159,7 @@ export type GridDisplaySettings = {
   showUnpublishedAssignments: boolean
   showSeparateFirstLastNames: boolean
   hideAssignmentGroupTotals: boolean
-  hideAssignmentGroupTotals: boolean
-  hideTotal: boolean
+  viewHiddenGradesIndicator: boolean
 }
 
 export type GridLocation = {

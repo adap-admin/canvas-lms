@@ -19,9 +19,15 @@
 const {defaults} = require('jest-config')
 const {swc} = require('./ui-build/webpack/webpack.rules')
 
-const esModules = ['mime', 'react-dnd', 'dnd-core', '@react-dnd', 'graphql-request'].join('|')
+const esModules = ['chai', 'mime', 'react-dnd', 'dnd-core', '@react-dnd', 'graphql-request'].join(
+  '|',
+)
 
-const baseSetupFilesAfterEnv = ['<rootDir>/jest/stubInstUi.js', '@testing-library/jest-dom']
+const baseSetupFilesAfterEnv = [
+  '<rootDir>/jest/stubInstUi.js',
+  '<rootDir>/jest/jest-after-env-setup.js',
+  '@testing-library/jest-dom',
+]
 const setupFilesAfterEnv = process.env.LOG_PLAYGROUND_URL_ON_FAILURE
   ? baseSetupFilesAfterEnv.concat(['<rootDir>/jest/logPlaygroundURLOnFailure.js'])
   : baseSetupFilesAfterEnv
@@ -61,7 +67,6 @@ module.exports = {
       },
     ],
   ],
-  snapshotSerializers: ['enzyme-to-json/serializer'],
   setupFiles: [
     'jest-localstorage-mock',
     'jest-canvas-mock',
@@ -81,7 +86,7 @@ module.exports = {
     '!<rootDir>/ui/features/k5_dashboard/react/__tests__/k5DashboardPlanner.test.js',
   ],
 
-  moduleFileExtensions: [...defaults.moduleFileExtensions, 'coffee', 'handlebars'],
+  moduleFileExtensions: [...defaults.moduleFileExtensions, 'coffee', 'handlebars', 'yml'],
   restoreMocks: true,
 
   testEnvironment: process.env.LOG_PLAYGROUND_URL_ON_FAILURE

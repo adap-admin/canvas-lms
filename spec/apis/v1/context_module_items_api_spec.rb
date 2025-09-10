@@ -21,7 +21,8 @@ require_relative "../api_spec_helper"
 
 describe "Module Items API", type: :request do
   before :once do
-    course_factory.offer!
+    course_with_teacher
+    @course.offer!
 
     @module1 = @course.context_modules.create!(name: "module1")
     @assignment = @course.assignments.create!(name: "pls submit", submission_types: ["online_text_entry"], points_possible: 20)
@@ -62,7 +63,8 @@ describe "Module Items API", type: :request do
                                                unlock_at: @christmas,
                                                require_sequential_progress: true)
     @module2.prerequisites = "module_#{@module1.id}"
-    @wiki_page = @course.wiki_pages.create!(title: "wiki title", body: "")
+    @aa_test_data = AttachmentAssociationsSpecHelper.new(@course.account, @course)
+    @wiki_page = @course.wiki_pages.create!(title: "wiki title", body: @aa_test_data.base_html, saving_user: @teacher)
     @wiki_page.workflow_state = "active"
     @wiki_page.save!
     @wiki_page_tag = @module2.add_item(id: @wiki_page.id, type: "wiki_page")
@@ -232,6 +234,39 @@ describe "Module Items API", type: :request do
           "points_possible" => @assignment.points_possible,
           "locked_for_user" => false
         )
+      end
+    end
+
+    context "index with > 100 items" do
+      before do
+        @module_x = @course.context_modules.create!(name: "moduleX")
+        (1..101).each do |i|
+          @module_x.add_item(type: "context_module_sub_header", title: "external resources #{i}")
+        end
+      end
+
+      it "returns a maximum of 100 items if the only[] parameter is not specified regardless of the per_page parameter" do
+        json = api_call(:get,
+                        "/api/v1/courses/#{@course.id}/modules/#{@module_x.id}/items?per_page=200",
+                        controller: "context_module_items_api",
+                        action: "index",
+                        format: "json",
+                        course_id: @course.id.to_s,
+                        module_id: @module_x.id.to_s,
+                        per_page: 200)
+        expect(json.length).to eq 100
+      end
+
+      it "returns all items if the only[] parameter is specified" do
+        json = api_call(:get,
+                        "/api/v1/courses/#{@course.id}/modules/#{@module_x.id}/items?only[]=title",
+                        controller: "context_module_items_api",
+                        action: "index",
+                        format: "json",
+                        course_id: @course.id.to_s,
+                        module_id: @module_x.id.to_s,
+                        only: ["title"])
+        expect(json.length).to eq 101
       end
     end
 
@@ -2531,6 +2566,23 @@ describe "Module Items API", type: :request do
                {},
                {},
                { expected_status: 200 })
+    end
+
+    it "duplicates module items with HTML content and attachments" do
+      json_result = api_call(:post,
+                             "/api/v1/courses/#{@course.id}/modules/items/#{@wiki_page_tag.id}/duplicate",
+                             { controller: "context_module_items_api",
+                               action: "duplicate",
+                               format: "json",
+                               course_id: @course.id.to_s,
+                               id: @wiki_page_tag.id.to_s },
+                             {},
+                             {},
+                             { expected_status: 200 })
+      expect(json_result["content_tag"]["title"]).to eq("wiki title Copy")
+      associations = WikiPage.find(json_result["content_tag"]["content_id"]).attachment_associations
+      expect(associations.length).to eq 1
+      expect(associations.first.attachment_id).to eq @aa_test_data.attachment1.id
     end
 
     it "does not duplicate invalid module item" do

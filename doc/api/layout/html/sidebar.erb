@@ -15,7 +15,8 @@
       "file.compound_documents.html" => "Compound Documents",
       "file.file_uploads.html" => "File Uploads",
       "file.endpoint_attributes.html" => "API Endpoint Attributes",
-      "file.masquerading.html" => "Masquerading"
+      "file.masquerading.html" => "Masquerading",
+      "file.permissions.html" => "Permissions",
     } %>
     <input name="header" class="ac-input" id="sidebar-basics" type="checkbox"
       <%= if @basics_file_list.key?(options[:object]) || @all_checked then 'checked' end %>
@@ -102,6 +103,7 @@
     <div class="ac-text">
       <div class="ac-sub">
         <a href="<%= url_for("file.group_category_csv.html") %>" class="<%= 'current' if options[:object] == 'file.group_category_csv.html' %>">Group Categories CSV Format</a>
+        <a href="<%= url_for("file.differentiation_tags_csv.html") %>" class="<%= 'current' if options[:object] == 'file.differentiation_tags_csv.html' %>">Differentiation Tags CSV Format</a>
       </div>
     </div>
   </div>

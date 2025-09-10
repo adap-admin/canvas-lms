@@ -21,7 +21,7 @@ require_relative "pages/files_page"
 require_relative "../helpers/files_common"
 require_relative "../helpers/public_courses_context"
 
-describe "files index page" do
+describe "files index page", :ignore_js_errors do
   include_context "in-process server selenium tests"
   include FilesPage
   include FilesCommon
@@ -47,32 +47,54 @@ describe "files index page" do
         expect(heading).to include_text("All My Files")
       end
 
-      it "Displays files in table" do
-        file_attachment = attachment_model(content_type: "application/pdf", context: @course, display_name: "file1.pdf")
-        get "/courses/#{@course.id}/files"
-        expect(f("#content")).to include_text(file_attachment.display_name)
-      end
-
-      it "Can navigate to subfolders" do
-        folder = Folder.create!(name: "folder", context: @course)
-        file_attachment = attachment_model(content_type: "application/pdf", context: @course, display_name: "subfile.pdf", folder:)
-        get "/courses/#{@course.id}/files"
-        table_item_by_name(folder.name).click
-        expect(f("#content")).to include_text(file_attachment.display_name)
-      end
-
       it "Displays the file usage bar if user has permission" do
         allow(Attachment).to receive(:get_quota).with(@course).and_return({ quota: 50_000_000, quota_used: 25_000_000 })
         get "/courses/#{@course.id}/files"
         expect(files_usage_text.text).to include("25 MB of 50 MB used")
       end
 
-      it "Can create a new folder" do
+      it "loads correct column values on uploaded file", priority: "1" do
+        add_file(fixture_file_upload("example.pdf", "application/pdf"),
+                 @course,
+                 "example.pdf")
         get "/courses/#{@course.id}/files"
-        create_folder_button.click
-        create_folder_input.send_keys("new folder")
-        create_folder_input.send_keys(:return)
-        expect(content).to include_text("new folder")
+        time_current = format_time_only(@course.attachments.first.updated_at).strip
+        expect(table_item_by_name("example.pdf")).to be_displayed
+        expect(get_item_content_files_table(1, 1)).to eq "PDF File\nexample.pdf"
+        expect(get_item_content_files_table(1, 2)).to eq time_current
+        expect(get_item_content_files_table(1, 3)).to eq time_current
+        expect(get_item_content_files_table(1, 5)).to eq "194 KB"
+      end
+
+      it "can search for file, folder and file inside folder" do
+        search_term = "example"
+        course_folder = Folder.create!(name: "example_folder", context: @course)
+        file_inside_folder = attachment_model(content_type: "application/pdf", context: @course, display_name: "example_file_in_folder.pdf", folder: course_folder)
+        file_outside_folder = attachment_model(content_type: "application/pdf", context: @course, display_name: "example_file_at_root.pdf")
+        get "/courses/#{@course.id}/files"
+        search_input.send_keys(search_term)
+        search_button.click
+        expect(table_item_by_name(file_inside_folder.display_name)).to be_displayed
+        expect(table_item_by_name(course_folder.name)).to be_displayed
+        expect(table_item_by_name(file_outside_folder.display_name)).to be_displayed
+      end
+
+      it "displays a session expired overlay when user interacts after session timeout" do
+        add_file(fixture_file_upload("example.pdf", "application/pdf"),
+                 @course,
+                 "example.pdf")
+        get "/courses/#{@course.id}/files"
+
+        published_status_button.click
+        remove_user_session
+        edit_item_permissions(:unpublished) # attempt to interact after session timeout
+
+        expect(session_expired_overlay).to be_displayed
+        expect(redirect_to_login_button).to be_displayed
+        redirect_to_login_button.click
+        keep_trying_until do
+          expect(driver.current_url).to match %r{/login/canvas}
+        end
       end
 
       context("with a large number of files") do
@@ -126,28 +148,6 @@ describe "files index page" do
         end
       end
 
-      it "displays new files UI", priority: "1" do
-        get "/courses/#{@course.id}/files"
-        create_folder_button.click
-        create_folder_input.send_keys("new folder")
-        create_folder_input.send_keys(:return)
-        expect(upload_button).to be_displayed
-        expect(all_files_table_rows.count).to eq 1
-      end
-
-      it "loads correct column values on uploaded file", priority: "1" do
-        add_file(fixture_file_upload("example.pdf", "application/pdf"),
-                 @course,
-                 "example.pdf")
-        get "/courses/#{@course.id}/files"
-        time_current = format_time_only(@course.attachments.first.updated_at).strip
-        expect(table_item_by_name("example.pdf")).to be_displayed
-        expect(get_item_content_files_table(1, 1)).to eq "PDF File\nexample.pdf"
-        expect(get_item_content_files_table(1, 2)).to eq time_current
-        expect(get_item_content_files_table(1, 3)).to eq time_current
-        expect(get_item_content_files_table(1, 5)).to eq "194 KB"
-      end
-
       context "from cog icon" do
         a_txt_file_name = "a_file.txt"
         b_txt_file_name = "b_file.txt"
@@ -179,7 +179,7 @@ describe "files index page" do
         end
       end
 
-      context "from cloud icon" do
+      context "Publish cloud icon Dialog" do
         before do
           add_file(fixture_file_upload(base_file_name, "application/pdf"),
                    @course,
@@ -201,6 +201,20 @@ describe "files index page" do
           edit_item_permissions(:available_with_link)
           expect(link_only_status_button).to be_present
         end
+
+        it "makes file available to student within given timeframe", priority: "1" do
+          published_status_button.click
+          edit_item_permissions(:available_with_timeline)
+          expect(restricted_status_button).to be_displayed
+        end
+
+        it "sets focus to the close button when opening the permission edit dialog", priority: "1" do
+          published_status_button.click
+          wait_for_ajaximations
+          element = driver.switch_to.active_element
+          should_focus = permissions_dialog_close_button
+          expect(element).to eq(should_focus)
+        end
       end
 
       context "from toolbar menu" do
@@ -216,15 +230,17 @@ describe "files index page" do
           get "/courses/#{@course.id}/files"
         end
 
-        it "unpublishes and publish a file", priority: "1" do
-          select_item_to_edit_from_kebab_menu(1)
+        it "unpublishes and publish multiple files", priority: "1" do
+          select_all
+          toolbox_menu_button("more-button").click
           toolbox_menu_button("edit-permissions-button").click
           edit_item_permissions(:unpublished)
-          expect(unpublished_status_button).to be_present
+          all_item_unpublished?
+          select_all
           toolbox_menu_button("more-button").click
           toolbox_menu_button("edit-permissions-button").click
           edit_item_permissions(:published)
-          expect(published_status_button).to be_present
+          all_item_published?
         end
 
         it "makes file available to student with link from toolbar", priority: "1" do
@@ -234,10 +250,25 @@ describe "files index page" do
           expect(link_only_status_button).to be_present
         end
 
+        it "makes file available to student within given timeframe from toolbar", priority: "1" do
+          select_item_to_edit_from_kebab_menu(1)
+          toolbox_menu_button("edit-permissions-button").click
+          edit_item_permissions(:available_with_timeline)
+          expect(restricted_status_button).to be_displayed
+          expect(permission_tooltip.attribute("innerText")).to include(/Available from [A-Za-z]{3} 15 at 12am until [A-Za-z]{3} 25 at 12am/)
+        end
+
         it "deletes file from toolbar", priority: "1" do
           delete_file_from(1, :toolbar_menu)
           expect(content).not_to contain_link(a_txt_file_name)
           check_element_has_focus(select_all_checkbox)
+        end
+
+        it "deletes multiple files from toolbar", priority: "1" do
+          get_row_header_files_table(1).click
+          delete_file_from(2, :toolbar_menu)
+          expect(content).not_to contain_link(a_txt_file_name)
+          expect(content).not_to contain_link(b_txt_file_name)
         end
       end
 
@@ -275,12 +306,12 @@ describe "files index page" do
         b_txt_file_name = "b_file.txt"
         mp3_file_name = "292.mp3"
         before do
-          add_file(fixture_file_upload(a_txt_file_name, "text/plain"),
-                   @course,
-                   a_txt_file_name)
-          add_file(fixture_file_upload(b_txt_file_name, "text/plain"),
-                   @course,
-                   b_txt_file_name)
+          @file_a = add_file(fixture_file_upload(a_txt_file_name, "text/plain"),
+                             @course,
+                             a_txt_file_name)
+          @file_b = add_file(fixture_file_upload(b_txt_file_name, "text/plain"),
+                             @course,
+                             b_txt_file_name)
           add_file(fixture_file_upload(mp3_file_name, "audio/mpeg"),
                    @course,
                    mp3_file_name)
@@ -293,6 +324,61 @@ describe "files index page" do
           expect(preview_file_header).to include_text(b_txt_file_name)
           preview_previous_button.click
           expect(preview_file_header).to include_text(a_txt_file_name)
+        end
+
+        it "returns to current folder on close" do
+          sub_folder = Folder.root_folders(@course).first.sub_folders.create!(name: "Sub", context: @course)
+          add_file(fixture_file_upload(a_txt_file_name, "text/plain"), @course, a_txt_file_name, sub_folder)
+          get "/courses/#{@course.id}/files/folder/Sub"
+
+          get_item_files_table(1, 1).click
+          expect(preview_file_header).to include_text(a_txt_file_name)
+          preview_close_button.click
+          expect(breadcrumb).to contain_css("li", text: "Sub")
+        end
+
+        context "URL-based preview" do
+          it "opens preview modal when URL contains preview parameter" do
+            get "/courses/#{@course.id}/files?preview=#{@file_a.id}"
+            wait_for_ajaximations
+
+            expect(preview_modal).to be_displayed
+            expect(driver.current_url).to include("preview=#{@file_a.id}")
+          end
+
+          it "updates URL when navigating between files in preview" do
+            # First load the files page to ensure files are in the collection
+            get "/courses/#{@course.id}/files"
+            wait_for_ajaximations
+
+            # Then navigate to the preview
+            get "/courses/#{@course.id}/files?preview=#{@file_a.id}"
+            wait_for_ajaximations
+
+            preview_next_button.click
+            wait_for_ajaximations
+
+            expect(driver.current_url).to include("preview=#{@file_b.id}")
+            expect(preview_file_header).to include_text("b_file.txt")
+
+            preview_previous_button.click
+            wait_for_ajaximations
+
+            expect(driver.current_url).to include("preview=#{@file_a.id}")
+            expect(preview_file_header).to include_text("a_file.txt")
+          end
+
+          it "shows error state for file from different course context" do
+            current_course = @course
+            other_course = course_factory(active_all: true)
+            other_file = add_file(fixture_file_upload("a_file.txt", "text/plain"), other_course, "a_file.txt")
+
+            get "/courses/#{current_course.id}/files?preview=#{other_file.id}"
+
+            expect(preview_modal).to be_displayed
+            expect(file_not_found).to be_displayed
+            expect(file_not_found).to include_text("File Not Found")
+          end
         end
 
         context "with media file" do
@@ -476,13 +562,6 @@ describe "files index page" do
           expect(get_item_content_files_table(1, 1)).to eq "Text File\n#{file_to_move}"
         end
 
-        it "moves a file using toolbar menu", priority: "1" do
-          move_file_from(2, :toolbar_menu)
-          expect(alert).to include_text("#{file_to_move} successfully moved to #{folder_name}")
-          get "/courses/#{@course.id}/files/folder/base%20folder"
-          expect(get_item_content_files_table(1, 1)).to eq "Text File\n#{file_to_move}"
-        end
-
         it "moves multiple files", priority: "1" do
           files_to_move = ["a_file.txt", "b_file.txt", "c_file.txt"]
           move_files([2, 3, 4])
@@ -516,6 +595,15 @@ describe "files index page" do
           expect(rename_change_button).to be_displayed
         end
 
+        it "moves a file into folder with drag and drop", priority: "2" do
+          file_to_move_element = get_table_row_item(2)
+          folder_move_to = get_table_row_item(1)
+          drag_and_drop_element(file_to_move_element, folder_move_to)
+          expect(alert).to include_text("#{file_to_move} successfully moved to #{folder_name}")
+          get "/courses/#{@course.id}/files/folder/base%20folder"
+          expect(get_item_content_files_table(1, 1)).to eq "Text File\n#{file_to_move}"
+        end
+
         context "Search Results" do
           it "search and move a file" do
             search_input.send_keys(txt_files[0])
@@ -526,32 +614,6 @@ describe "files index page" do
             get "/courses/#{@course.id}/files/folder/base%20folder"
             expect(get_item_content_files_table(1, 1)).to eq "Text File\n#{file_to_move}"
           end
-        end
-      end
-
-      context "Publish Cloud Dialog" do
-        before(:once) do
-          course_with_teacher(active_all: true)
-          add_file(fixture_file_upload("a_file.txt", "text/plain"),
-                   @course,
-                   "a_file.txt")
-        end
-
-        before do
-          user_session(@teacher)
-          get "/courses/#{@course.id}/files"
-        end
-
-        it "validates that file is published by default", priority: "1" do
-          expect(item_has_permissions_icon?(1, 6, "published-button")).to be true
-        end
-
-        it "sets focus to the close button when opening the permission edit dialog", priority: "1" do
-          published_status_button.click
-          wait_for_ajaximations
-          element = driver.switch_to.active_element
-          should_focus = permissions_dialog_close_button
-          expect(element).to eq(should_focus)
         end
       end
 
@@ -584,15 +646,6 @@ describe "files index page" do
           expect(breadcrumb).to contain_css("li", text: "eh?")
         end
       end
-
-      it "Can search for files" do
-        folder = Folder.create!(name: "parent", context: @course)
-        file_attachment = attachment_model(content_type: "application/pdf", context: @course, display_name: "file1.pdf", folder:)
-        get "/courses/#{@course.id}/files"
-        search_input.send_keys(file_attachment.display_name)
-        search_button.click
-        expect(table_item_by_name(file_attachment.display_name)).to be_displayed
-      end
     end
 
     context("as a student") do
@@ -609,6 +662,17 @@ describe "files index page" do
         file_attachment.publish!
         get "/courses/#{@course.id}/files"
         expect(content).not_to contain_css(files_usage_text_selector)
+      end
+
+      it "can open file preview via URL parameter" do
+        file_attachment = attachment_model(content_type: "application/pdf", context: @course, display_name: "student_file.pdf")
+        file_attachment.publish!
+
+        get "/courses/#{@course.id}/files?preview=#{file_attachment.id}"
+        wait_for_ajaximations
+
+        expect(preview_file_header).to include_text("student_file.pdf")
+        expect(preview_modal).to be_displayed
       end
     end
   end

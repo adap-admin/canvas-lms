@@ -38,9 +38,9 @@ module Lti
                  deep_link_response: {
                    placement: params[:placement],
                    content_items: [],
-                   msg: params[:lti_msg]&.then { t("Message from external tool: %{message}", message: _1.to_s) },
+                   msg: params[:lti_msg]&.then { t("Message from external tool: %{message}", message: it.to_s) },
                    log: params[:lti_log]&.to_s,
-                   errormsg: params[:lti_errormsg]&.then { t("Error message from external tool: %{message}", message: _1.to_s) },
+                   errormsg: params[:lti_errormsg]&.then { t("Error message from external tool: %{message}", message: it.to_s) },
                    errorlog: params[:lti_errorlog]&.to_s,
                    reloadpage: false,
                    moduleCreated: false,
@@ -75,9 +75,16 @@ module Lti
             return
           end
 
-          # Asset Processor creation is handled by AssignmentApiController
+          # Asset Processor creation for Assignments is handled by AssignmentApiController
           if for_placement?(:ActivityAssetProcessor)
             items = content_items.filter { |item| item[:type] == "ltiAssetProcessor" }
+            render_content_items(reload_page: false, extra: { tool_id: tool.id }, items:)
+            return
+          end
+
+          # Asset Processor creation for Discussions is handled by createDiscussionTopic graphql mutation
+          if for_placement?(:ActivityAssetProcessorContribution)
+            items = content_items.filter { |item| item[:type] == "ltiAssetProcessorContribution" }
             render_content_items(reload_page: false, extra: { tool_id: tool.id }, items:)
             return
           end

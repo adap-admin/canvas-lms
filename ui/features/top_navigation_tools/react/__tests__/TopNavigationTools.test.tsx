@@ -17,16 +17,19 @@
  */
 
 import React from 'react'
-import {shallow} from 'enzyme'
+import {render} from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import {
   TopNavigationTools,
   MobileTopNavigationTools,
   handleToolIconError,
 } from '../TopNavigationTools'
-import type {Tool, TopNavigationToolsProps} from '../types'
+import type {Tool} from '@canvas/global/env/EnvCommon'
 
 describe('TopNavigationTools', () => {
-  it('renders', () => {
+  it('renders pinned tools as icon buttons and unpinned tools in menu', async () => {
+    jest.useRealTimers()
+
     const tools = [
       {
         id: '1',
@@ -44,22 +47,46 @@ describe('TopNavigationTools', () => {
       },
     ]
     const handleToolLaunch = jest.fn()
-    const wrapper = shallow(
+    const user = userEvent.setup()
+    const {getByRole, getByLabelText, getAllByRole} = render(
       <TopNavigationTools tools={tools} handleToolLaunch={handleToolLaunch} />,
     )
-    expect(wrapper).toMatchSnapshot()
+
+    // Should have one IconButton for pinned tool
+    const pinnedToolButton = getByRole('button', {name: /Tool 1/})
+    expect(pinnedToolButton).toBeInTheDocument()
+    expect(pinnedToolButton).toHaveAttribute('data-tool-id', '1')
+
+    // Should have LTI Tools Menu button for unpinned tools
+    const buttons = getAllByRole('button')
+    const menuButton = buttons.find(button => !button.hasAttribute('data-tool-id'))
+    expect(menuButton).toBeInTheDocument()
+
+    // Click menu to reveal menu items
+    await user.click(menuButton!)
+
+    // Menu should contain one MenuItem for unpinned tool
+    const menuItem = getByRole('menuitem', {name: /Tool 2/})
+    expect(menuItem).toBeInTheDocument()
+
+    jest.useFakeTimers()
   })
 
-  it('renders with no tools', () => {
+  it('renders empty container when no tools provided', () => {
     const tools: Tool[] = []
     const handleToolLaunch = jest.fn()
-    const wrapper = shallow(
+    const {container, queryByRole} = render(
       <TopNavigationTools tools={tools} handleToolLaunch={handleToolLaunch} />,
     )
-    expect(wrapper).toMatchSnapshot()
+
+    // Should render empty container with no tools
+    expect(container.firstChild).toBeInTheDocument()
+    expect(queryByRole('button')).not.toBeInTheDocument()
   })
 
-  it('renders with no pinned tools', () => {
+  it('renders all tools in menu when no tools are pinned', async () => {
+    jest.useRealTimers()
+
     const tools = [
       {
         id: '1',
@@ -77,15 +104,34 @@ describe('TopNavigationTools', () => {
       },
     ]
     const handleToolLaunch = jest.fn()
-    const wrapper = shallow(
+    const user = userEvent.setup()
+    const {getByRole, queryByRole} = render(
       <TopNavigationTools tools={tools} handleToolLaunch={handleToolLaunch} />,
     )
-    expect(wrapper).toMatchSnapshot()
+
+    // Should have no pinned tool buttons
+    expect(queryByRole('button', {name: /Tool 1/})).not.toBeInTheDocument()
+    expect(queryByRole('button', {name: /Tool 2/})).not.toBeInTheDocument()
+
+    // Should have LTI Tools Menu button containing all tools
+    const menuButton = getByRole('button')
+    expect(menuButton).toBeInTheDocument()
+
+    // Click menu to reveal menu items
+    await user.click(menuButton!)
+
+    // Menu should contain MenuItems for both tools
+    expect(getByRole('menuitem', {name: /Tool 1/})).toBeInTheDocument()
+    expect(getByRole('menuitem', {name: /Tool 2/})).toBeInTheDocument()
+
+    jest.useFakeTimers()
   })
 })
 
 describe('MobileTopNavigationTools', () => {
-  it('renders', () => {
+  it('renders all tools in a single menu with pinned tools at top', async () => {
+    jest.useRealTimers()
+
     const tools = [
       {
         id: '1',
@@ -103,15 +149,35 @@ describe('MobileTopNavigationTools', () => {
       },
     ]
     const handleToolLaunch = jest.fn()
-    const wrapper = shallow(
+    const user = userEvent.setup()
+    const {getByRole} = render(
       <MobileTopNavigationTools tools={tools} handleToolLaunch={handleToolLaunch} />,
     )
-    expect(wrapper).toMatchSnapshot()
+
+    // Menu trigger should be an IconButton with proper accessibility label
+    const menuButton = getByRole('button')
+    expect(menuButton).toBeInTheDocument()
+
+    // Click menu to reveal menu items
+    await user.click(menuButton!)
+
+    // Should have MenuItems for all tools
+    const tool1MenuItem = getByRole('menuitem', {name: /Tool 1/})
+    const tool2MenuItem = getByRole('menuitem', {name: /Tool 2/})
+    expect(tool1MenuItem).toBeInTheDocument()
+    expect(tool2MenuItem).toBeInTheDocument()
+
+    // Should have a separator between pinned and unpinned tools
+    expect(getByRole('presentation')).toBeInTheDocument()
+
+    jest.useFakeTimers()
   })
 })
 
 describe('handleToolClick', () => {
-  it('finds tool', () => {
+  it('finds tool', async () => {
+    jest.useRealTimers()
+
     const tool = {
       id: '1',
       title: 'Tool 1',
@@ -120,11 +186,16 @@ describe('handleToolClick', () => {
       pinned: true,
     }
     const handleToolLaunch = jest.fn()
-    const wrapper = shallow(
+    const user = userEvent.setup()
+    const {getByRole} = render(
       <TopNavigationTools tools={[tool]} handleToolLaunch={handleToolLaunch} />,
     )
-    wrapper.find('IconButton').simulate('click', {target: {dataset: {toolId: '1'}}})
+
+    const toolButton = getByRole('button', {name: /Tool 1/})
+    await user.click(toolButton)
     expect(handleToolLaunch).toHaveBeenCalledWith(tool)
+
+    jest.useFakeTimers()
   })
 })
 
@@ -145,6 +216,6 @@ describe('handleToolIconError', () => {
 
     handleToolIconError(tool)(event as unknown as Event & {target: {src: string}})
 
-    expect(event.target.src).toBe('/lti/tool_default_icon?name=T')
+    expect(event.target.src).toBe('/lti/tool_default_icon?name=Tool%201')
   })
 })

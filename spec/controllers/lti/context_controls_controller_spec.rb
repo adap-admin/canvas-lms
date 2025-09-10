@@ -52,24 +52,112 @@ describe Lti::ContextControlsController, type: :request do
     response.parsed_body
   end
 
-  before(:once) do
+  before do
     account.enable_feature!(:lti_registrations_next)
   end
 
   before do
     user_session(admin)
+    registration # auto-create deployment and control first
   end
 
   def deployment_for(context)
     registration.new_external_tool(context)
   end
 
+  def control_for(deployment, context)
+    if context.is_a?(Course)
+      Lti::ContextControl.create!(course: context, registration:, deployment:)
+    elsif context.is_a?(Account)
+      Lti::ContextControl.create!(account: context, registration:, deployment:)
+    else
+      raise ArgumentError, "Context must be a Course or Account"
+    end
+  end
+
   describe "GET #index" do
-    subject { get "/api/v1/lti_registrations/#{registration.id}/controls" }
+    subject { get "/api/v1/accounts/#{account.id}/lti_registrations/#{registration.id}/controls", params: }
+
+    let(:params) { { per_page: 15 } }
+
+    context "with multiple deployments and lots of controls" do
+      let(:account_deployment) { ContextExternalTool.find_by(lti_registration: registration, context: account) }
+      let(:course) { course_model(account:) }
+      let(:subaccount) { account_model(parent_account: account) }
+      let(:other_account_deployment) { deployment_for(account) }
+      let(:subaccount_deployment) { deployment_for(subaccount) }
+
+      before do
+        9.times do
+          account_course = course_model(account:)
+          other_subaccount = account_model(parent_account: account)
+          subaccount_course = course_model(account: subaccount)
+
+          control_for(account_deployment, account_course)
+          control_for(other_account_deployment, other_subaccount)
+          control_for(subaccount_deployment, subaccount_course)
+        end
+      end
+
+      it "paginates across deployments" do
+        subject
+        expect(response).to be_successful
+        # Expecting 2 deployments for a total of 15 controls
+        expect(response_json.length).to eq(2)
+        expect(response_json[0]["id"]).to eq(account_deployment.id)
+        expect(response_json[0]["context_controls"].length).to eq(10)
+        response_json[0]["context_controls"].each do |control|
+          expect(control["deployment_id"]).to eq(account_deployment.id)
+        end
+        expect(response_json[1]["id"]).to eq(other_account_deployment.id)
+        expect(response_json[1]["context_controls"].length).to eq(5)
+        response_json[1]["context_controls"].each do |control|
+          expect(control["deployment_id"]).to eq(other_account_deployment.id)
+        end
+
+        links = Api.parse_pagination_links(response.headers["Link"])
+        next_link = links.detect { |link| link[:rel] == "next" }
+        expect(next_link["page"]).to start_with "bookmark:"
+
+        get next_link[:uri].to_s
+        expect(response).to be_successful
+        next_page_json = response.parsed_body
+        expect(next_page_json.length).to eq(2)
+        expect(next_page_json[0]["id"]).to eq(other_account_deployment.id)
+        expect(next_page_json[0]["context_controls"].length).to eq(5)
+        next_page_json[0]["context_controls"].each do |control|
+          expect(control["deployment_id"]).to eq(other_account_deployment.id)
+        end
+        expect(next_page_json[1]["id"]).to eq(subaccount_deployment.id)
+        expect(next_page_json[1]["context_controls"].length).to eq(10)
+        next_page_json[1]["context_controls"].each do |control|
+          expect(control["deployment_id"]).to eq(subaccount_deployment.id)
+        end
+
+        Api.parse_pagination_links(response.headers["Link"])
+        links.detect { |link| link[:rel] == "next" }
+      end
+
+      it "calculates attributes for each control" do
+        subject { get "/api/v1/lti_registrations/#{registration.id}/controls", params: { per_page: 100 } }
+
+        response_json.each do |deployment_json|
+          deployment_json["context_controls"].each do |control_json|
+            control = Lti::ContextControl.find(control_json["id"])
+            expect(control_json).to include(
+              "child_control_count" => control.child_control_count,
+              "subaccount_count" => control.subaccount_count,
+              "course_count" => control.course_count,
+              "depth" => a_kind_of(Integer)
+            )
+          end
+        end
+      end
+    end
 
     context "with deployments" do
-      let(:deployment) { deployment_for(account) }
-      let(:control) { deployment.context_controls.first }
+      let(:deployment) { registration.deployments.first }
+      let(:control) { deployment.primary_context_control }
       let(:course) { course_model(account:) }
       let(:subaccount) { account_model(parent_account: account) }
       let(:course_deployment) { deployment_for(course) }
@@ -112,7 +200,7 @@ describe Lti::ContextControlsController, type: :request do
 
       it "sorts deployments by account hierarchy" do
         subject
-        expect(response_json.map { |d| d["id"] }).to eq([deployment.id, course_deployment.id, subaccount_deployment.id])
+        expect(response_json.pluck("id")).to eq([deployment.id, course_deployment.id, subaccount_deployment.id])
       end
 
       context "when deployment has many controls" do
@@ -123,18 +211,87 @@ describe Lti::ContextControlsController, type: :request do
           other_control
         end
 
-        it "only returns control for deployment context" do
-          # TODO: will be removed as part of INTEROP-8992
+        it "returns controls for the deployment" do
           subject
 
           deployment_json = response_json.find { |d| d["id"] == deployment.id }
-          expect(deployment_json["context_controls"].length).to eq(1)
-          expect(deployment_json["context_controls"].map { |cc| cc["id"] }).not_to include(other_control.id)
+          expect(deployment_json["context_controls"].length).to eq(2)
+          expect(deployment_json["context_controls"].pluck("id")).to include(other_control.id)
+        end
+
+        it "includes calculated attributes for a top-level control" do
+          subject
+
+          control_json = response_json.find { |d| d["id"] == deployment.id }["context_controls"].find { |cc| cc["id"] == control.id }
+          expect(control_json).to include(
+            {
+              child_control_count: 1,
+              subaccount_count: 1,
+              course_count: 2,
+              depth: 0
+            }.with_indifferent_access
+          )
+        end
+
+        it "includes calculated attributes for a sub-level control" do
+          subject
+
+          control_json = response_json.find { |d| d["id"] == deployment.id }["context_controls"].find { |cc| cc["id"] == other_control.id }
+          expect(control_json).to include(
+            {
+              child_control_count: 0,
+              subaccount_count: 0,
+              course_count: 0,
+              depth: 1
+            }.with_indifferent_access
+          )
+        end
+
+        it "doesn't include deleted or controls" do
+          other_control.destroy
+
+          subject
+          controls = response_json.find { |d| d["id"] == deployment.id }["context_controls"]
+          expect(controls.pluck("id")).not_to include(other_control.id)
+        end
+      end
+    end
+
+    context "with cross-shard registration" do
+      specs_require_sharding
+
+      let(:registration) { @shard2.activate { lti_registration_with_tool(account: xshard_account) } }
+      let(:xshard_account) { @shard2.activate { account_model } }
+      let(:local_deployment) { deployment_for(account) }
+
+      before { local_deployment }
+
+      it "returns deployments and controls from current shard" do
+        subject
+        expect(response).to be_successful
+        expect(response_json.length).to eq(1)
+        expect(response_json[0]["id"]).to eq(local_deployment.id)
+        expect(response_json[0]["context_controls"].length).to eq(1)
+      end
+
+      context "when registration's account has flag off" do
+        before { xshard_account.disable_feature!(:lti_registrations_next) }
+
+        it "returns deployment and controls from current shard" do
+          subject
+          expect(response).to be_successful
+          expect(response_json.length).to eq(1)
+          expect(response_json[0]["id"]).to eq(local_deployment.id)
+          expect(response_json[0]["context_controls"].length).to eq(1)
         end
       end
     end
 
     context "with no deployments" do
+      before do
+        registration.deployments.each(&:destroy)
+      end
+
       it "is successful" do
         subject
         expect(response).to be_successful
@@ -175,10 +332,10 @@ describe Lti::ContextControlsController, type: :request do
   end
 
   describe "GET #show" do
-    subject { get "/api/v1/lti_registrations/#{registration.id}/controls/#{control.id}" }
+    subject { get "/api/v1/accounts/#{account.id}/lti_registrations/#{registration.id}/controls/#{control.id}" }
 
     let(:deployment) { deployment_for(account) }
-    let(:control) { deployment.context_controls.first }
+    let(:control) { deployment.primary_context_control }
 
     it "is successful" do
       subject
@@ -191,16 +348,19 @@ describe Lti::ContextControlsController, type: :request do
         {
           account_id: account.id,
           available: true,
+          child_control_count: control.child_control_count,
           context_name: account.name,
+          course_count: control.course_count,
           course_id: nil,
           created_at: control.created_at.iso8601,
           created_by: nil,
           deployment_id: deployment.id,
           depth: 0,
-          display_path: [account.name],
+          display_path: control.display_path,
           id: control.id,
           path: control.path,
           registration_id: registration.id,
+          subaccount_count: control.subaccount_count,
           updated_at: control.updated_at.iso8601,
           updated_by: nil,
           workflow_state: "active"
@@ -238,14 +398,14 @@ describe Lti::ContextControlsController, type: :request do
 
   describe "POST #create" do
     subject do
-      post "/api/v1/lti_registrations/#{registration.id}/controls",
+      post "/api/v1/accounts/#{account.id}/lti_registrations/#{registration.id}/controls",
            params:,
            as: :json
     end
 
     let(:params) { { course_id: course.id } }
     let(:course) { course_model(account:) }
-    let(:root_deployment) { registration.new_external_tool(account).tap(&:save!) }
+    let(:root_deployment) { registration.deployments.first }
 
     before { root_deployment }
 
@@ -262,7 +422,7 @@ describe Lti::ContextControlsController, type: :request do
           created_by: hash_including(id: admin.id),
           deployment_id: root_deployment.id,
           depth: 0,
-          display_path: [course.name],
+          display_path: an_instance_of(Array),
           id: an_instance_of(Integer),
           path: an_instance_of(String),
           registration_id: registration.id,
@@ -318,8 +478,9 @@ describe Lti::ContextControlsController, type: :request do
 
     context "with deployment_id" do
       let(:subaccount) { account_model(parent_account: account) }
+      let(:subsubaccount) { account_model(parent_account: subaccount) }
       let(:deployment) { registration.new_external_tool(subaccount).tap(&:save!) }
-      let(:params) { { account_id: account.id, deployment_id: deployment.id } }
+      let(:params) { { account_id: subsubaccount.id, deployment_id: deployment.id } }
 
       it "creates a new control with the specified deployment" do
         subject
@@ -349,6 +510,45 @@ describe Lti::ContextControlsController, type: :request do
         expect(response_json["errors"]).to include(
           "No active deployment found for the root account."
         )
+      end
+    end
+
+    context "with context outside the deployment's context chain" do
+      let(:subaccount) { account_model(parent_account: account) }
+      let(:subdeployment) { registration.new_external_tool(subaccount) }
+      let(:other_account) { account_model(parent_account: account) }
+      let(:params) { { account_id: other_account.id, deployment_id: subdeployment.id } }
+
+      it "returns 422" do
+        subject
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response_json["errors"]).to include(
+          "Context must belong to the deployment's context"
+        )
+      end
+    end
+
+    context "for context deep in deployment's hierarchy" do
+      let(:subaccount) { account_model(parent_account: account) }
+      let(:subsubaccount) { account_model(parent_account: subaccount) }
+      let(:params) { { account_id: subsubaccount.id } }
+
+      it "also creates an anchor control" do
+        expect { subject }.to change { Lti::ContextControl.count }.by(2)
+      end
+
+      context "anchor control" do
+        let(:anchor_control) { Lti::ContextControl.find_by(deployment: root_deployment, account: subaccount) }
+
+        it "belongs to context right below deployment" do
+          subject
+          expect(anchor_control).to be_present
+        end
+
+        it "matches deployment control's availability" do
+          subject
+          expect(anchor_control.available).to eq(root_deployment.primary_context_control.available)
+        end
       end
     end
 
@@ -391,6 +591,27 @@ describe Lti::ContextControlsController, type: :request do
       end
     end
 
+    context "for account outside root account" do
+      let(:other_account) { account_model }
+      let(:params) { { account_id: other_account.id } }
+
+      it "returns 422" do
+        subject
+        expect(response).to be_unprocessable
+      end
+    end
+
+    context "for course outside root account" do
+      let(:other_account) { account_model }
+      let(:params) { { course_id: other_course.id } }
+      let(:other_course) { course_model(account: other_account) }
+
+      it "returns 422" do
+        subject
+        expect(response).to be_unprocessable
+      end
+    end
+
     context "without user session" do
       before { remove_user_session }
 
@@ -421,13 +642,13 @@ describe Lti::ContextControlsController, type: :request do
 
   describe "POST #create_many" do
     subject do
-      post "/api/v1/lti_registrations/#{registration.id}/controls/bulk",
+      post "/api/v1/accounts/#{account.id}/lti_registrations/#{registration.id}/controls/bulk",
            params:,
            as: :json
     end
 
     let(:params) { [] }
-    let(:root_deployment) { registration.new_external_tool(account).tap(&:save!) }
+    let(:root_deployment) { registration.deployments.first }
 
     before { root_deployment }
 
@@ -473,6 +694,57 @@ describe Lti::ContextControlsController, type: :request do
             hash_including(account_id: subaccount.id, deployment_id: subdeployment.id)
           ]
         )
+      end
+    end
+
+    describe "with controls that need anchors" do
+      # see Lti::ContextControlService.build_anchor_controls for what these mean
+      let(:params) do
+        [
+          { account_id: other_subsubaccount.id.to_s, available: true },
+          { course_id: course.id.to_s, available: false },
+        ]
+      end
+
+      let(:course) { course_model(account: subaccount) }
+      let(:subaccount) { account_model(parent_account: account) }
+      let(:other_subaccount) { account_model(parent_account: account) }
+      let(:other_subsubaccount) { account_model(parent_account: other_subaccount) }
+
+      it "creates controls and anchor controls where needed" do
+        expect { subject }.to change { Lti::ContextControl.count }.by(4)
+        expect(response).to be_successful
+        expect(response_json.length).to eq(4)
+        expect(response_json.map(&:with_indifferent_access)).to match_array(
+          [
+            hash_including(account_id: other_subsubaccount.id, available: true),
+            hash_including(course_id: course.id, available: false),
+            hash_including(account_id: other_subaccount.id, available: root_deployment.primary_context_control.available), # anchor
+            hash_including(account_id: subaccount.id, available: root_deployment.primary_context_control.available) # anchor
+          ]
+        )
+      end
+
+      context "when anchor control already exists" do
+        let(:anchor_control) { Lti::ContextControl.create!(account: other_subaccount, registration:, deployment: root_deployment, available: true) }
+
+        before do
+          anchor_control
+        end
+
+        it "does not create a new anchor control" do
+          expect { subject }.to change { Lti::ContextControl.count }.by(3)
+          expect(response).to be_successful
+          expect(response_json.length).to eq(4)
+          expect(response_json.map(&:with_indifferent_access)).to match_array(
+            [
+              hash_including(account_id: other_subsubaccount.id, available: true),
+              hash_including(course_id: course.id, available: false),
+              hash_including(account_id: other_subaccount.id, available: root_deployment.primary_context_control.available), # existing anchor is still returned
+              hash_including(account_id: subaccount.id, available: root_deployment.primary_context_control.available) # anchor
+            ]
+          )
+        end
       end
     end
 
@@ -615,6 +887,42 @@ describe Lti::ContextControlsController, type: :request do
       end
     end
 
+    context "with control for a context outside the deployment's context chain" do
+      let(:subaccount) { account_model(parent_account: account) }
+      let(:subdeployment) { registration.new_external_tool(subaccount) }
+      let(:other_account) { account_model(parent_account: account) }
+      let(:params) do
+        [
+          { account_id: other_account.id, deployment_id: subdeployment.id, available: true }
+        ]
+      end
+
+      it "returns 422" do
+        subject
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response_json.dig("errors", 0, "message")).to eq(
+          "Context must belong to the deployment's context"
+        )
+      end
+    end
+
+    context "with control for a context outside the root acvcount" do
+      let(:other_account) { account_model }
+      let(:params) do
+        [
+          { account_id: other_account.id, available: true }
+        ]
+      end
+
+      it "returns 422" do
+        subject
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response_json.dig("errors", 0, "message")).to eq(
+          "Context must belong to the deployment's context"
+        )
+      end
+    end
+
     context "without root deployment" do
       let(:params) { [{ account_id: subaccount.id }] }
       let(:subaccount) { account_model(parent_account: account) }
@@ -660,12 +968,12 @@ describe Lti::ContextControlsController, type: :request do
 
   describe "PUT #update" do
     subject do
-      put "/api/v1/lti_registrations/#{registration_id}/controls/#{control_id}",
+      put "/api/v1/accounts/#{account.id}/lti_registrations/#{registration_id}/controls/#{control_id}",
           params:
     end
 
     let(:deployment) { deployment_for(account) }
-    let(:control) { deployment.context_controls.first }
+    let(:control) { deployment.primary_context_control }
     let(:params) { { available: false } }
     # control_id and registration_id are specified here so that it's easy to create
     # an id variable for a control or registration that doesn't exist.
@@ -724,43 +1032,58 @@ describe Lti::ContextControlsController, type: :request do
   end
 
   describe "DELETE #delete" do
-    subject { delete "/api/v1/lti_registrations/#{registration_id}/controls/#{control_id}" }
+    subject { delete "/api/v1/accounts/#{account.id}/lti_registrations/#{registration_id}/controls/#{control_id}" }
 
     let(:deployment) { deployment_for(account) }
-    let(:control) { deployment.context_controls.first }
+    let(:course) { course_model(account:) }
+    let(:control) { deployment.context_controls.create!(course:, registration:) }
     let(:registration_id) { registration.id }
     let(:control_id) { control.id }
 
-    context "with the lti_registrations_next feature flag enabled" do
-      it "deletes and returns the context control" do
+    it "deletes and returns the context control" do
+      subject
+      expect(control.reload).to be_deleted
+      expect(response).to be_successful
+    end
+
+    context "with the deployment's primary control" do
+      let(:control) { deployment.primary_context_control }
+
+      it "returns a 422" do
         subject
-        expect(control.reload).to be_deleted
-        expect(response).to be_successful
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response_json["errors"]).to include("Cannot delete primary control for deployment")
       end
 
-      context "with a non-existent control" do
-        let(:control_id) { (Lti::ContextControl.last&.id || 1) + 1 }
-
-        it "returns a 404" do
-          subject
-          expect(response).to be_not_found
-        end
+      it "does not delete the control" do
+        control
+        expect { subject }.not_to change { Lti::ContextControl.active.count }
+        expect(control.reload).not_to be_deleted
       end
+    end
 
-      context "with a non-existent registration" do
-        let(:registration_id) { (Lti::Registration.last&.id || 1) + 1 }
+    context "with a non-existent control" do
+      let(:control_id) { (Lti::ContextControl.last&.id || 1) + 1 }
 
-        it "returns a 404" do
-          subject
-          expect(response).to be_not_found
-        end
-      end
-
-      it "returns a 403 if the user is not an admin" do
-        user_session(user_model)
+      it "returns a 404" do
         subject
-        expect(response).to be_forbidden
+        expect(response).to be_not_found
       end
+    end
+
+    context "with a non-existent registration" do
+      let(:registration_id) { (Lti::Registration.last&.id || 1) + 1 }
+
+      it "returns a 404" do
+        subject
+        expect(response).to be_not_found
+      end
+    end
+
+    it "returns a 403 if the user is not an admin" do
+      user_session(user_model)
+      subject
+      expect(response).to be_forbidden
     end
 
     context "with the lti_registration_next flag disabled" do

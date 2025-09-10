@@ -63,13 +63,13 @@ describe Types::LtiAssetProcessorType do
     t.save!
 
     fields = {
-      :_id => [@ap1, @ap2].map { _1.id.to_s },
+      :_id => [@ap1, @ap2].map { it.id.to_s },
       :title => ["ap1", "ap2"],
       :text => ["ap1 text", @ap2.text],
       :iconOrToolIconUrl => [
         "https://example.com/ap1.png", "https://example.com/ap2_tool.png"
       ],
-      "externalTool { _id }" => [@ap1, @ap2].map { _1.context_external_tool_id.to_s },
+      "externalTool { _id }" => [@ap1, @ap2].map { it.context_external_tool_id.to_s },
       "externalTool { name }" => [@ap1.context_external_tool.name, "ap2 tool name"],
       "externalTool { labelFor(placement: ActivityAssetProcessor) }" => [
         @ap1.context_external_tool.label_for("ActivityAssetProcessor"),
@@ -82,6 +82,79 @@ describe Types::LtiAssetProcessorType do
       expect(arr).to be_a(Array)
       expect(arr.length).to eq(2)
       expect(arr).to match_array(vals)
+    end
+  end
+
+  context "iframe and window settings" do
+    before do
+      # Clear default iframe and window settings from factory
+      @ap1.update!(iframe: nil, window: nil)
+      @ap2.update!(iframe: nil, window: nil)
+    end
+
+    it "returns iframe and window fields when present" do
+      @ap1.update!(iframe: { "width" => 800, "height" => 600 })
+      @ap1.update!(window: {
+                     "width" => 1024,
+                     "height" => 768,
+                     "targetName" => "_blank",
+                     "windowFeatures" => "toolbar=yes,scrollbars=yes"
+                   })
+
+      fields = {
+        "iframe { width }" => [800, nil],
+        "iframe { height }" => [600, nil],
+        "window { width }" => [1024, nil],
+        "window { height }" => [768, nil],
+        "window { targetName }" => ["_blank", nil],
+        "window { windowFeatures }" => ["toolbar=yes,scrollbars=yes", nil]
+      }
+
+      fields.each do |key, vals|
+        arr = ap_query(key)
+        expect(arr).to be_a(Array)
+        expect(arr.length).to eq(2)
+        expect(arr).to match_array(vals)
+      end
+    end
+
+    it "returns null for iframe and window fields when not set" do
+      fields = {
+        "iframe { width }" => [nil, nil],
+        "iframe { height }" => [nil, nil],
+        "window { width }" => [nil, nil],
+        "window { height }" => [nil, nil],
+        "window { targetName }" => [nil, nil],
+        "window { windowFeatures }" => [nil, nil]
+      }
+
+      fields.each do |key, vals|
+        arr = ap_query(key)
+        expect(arr).to be_a(Array)
+        expect(arr.length).to eq(2)
+        expect(arr).to match_array(vals)
+      end
+    end
+
+    it "handles partial iframe and window settings" do
+      @ap1.update!(iframe: { "width" => 500 })
+      @ap2.update!(window: { "targetName" => "_self" })
+
+      fields = {
+        "iframe { width }" => [500, nil],
+        "iframe { height }" => [nil, nil],
+        "window { width }" => [nil, nil],
+        "window { height }" => [nil, nil],
+        "window { targetName }" => [nil, "_self"],
+        "window { windowFeatures }" => [nil, nil]
+      }
+
+      fields.each do |key, vals|
+        arr = ap_query(key)
+        expect(arr).to be_a(Array)
+        expect(arr.length).to eq(2)
+        expect(arr).to match_array(vals)
+      end
     end
   end
 

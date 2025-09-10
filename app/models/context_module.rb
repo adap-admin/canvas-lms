@@ -26,6 +26,7 @@ class ContextModule < ActiveRecord::Base
   include DifferentiableAssignment
 
   include MasterCourses::Restrictor
+
   restrict_columns :state, [:workflow_state]
   restrict_columns :settings, %i[prerequisites completion_requirements requirement_count require_sequential_progress]
 
@@ -248,10 +249,10 @@ class ContextModule < ActiveRecord::Base
   # Intended for taking a content_tag in this module and duplicating it
   # into a new module.  Not intended for duplicating a content tag to be
   # kept in the same module.
-  def duplicate_content_tag(original_content_tag)
+  def duplicate_content_tag(original_content_tag, opts = {})
     new_tag = duplicate_content_tag_base_model(original_content_tag)
     if original_content_tag.content.respond_to?(:duplicate)
-      new_tag.content = original_content_tag.content.duplicate
+      new_tag.content = original_content_tag.content.duplicate(opts)
       # If we have multiple assignments (e.g.) make sure they each get unused titles.
       # A title isn't marked used if the assignment hasn't been saved yet.
       new_tag.content.save!
@@ -273,12 +274,12 @@ class ContextModule < ActiveRecord::Base
     !only_visible_to_overrides
   end
 
-  def duplicate
+  def duplicate(opts = {})
     copy_title = get_copy_title(self, t("Copy"), name)
     new_module = duplicate_base_model(copy_title)
     living_tags = content_tags.reject(&:deleted?)
     new_module.content_tags = living_tags.map do |content_tag|
-      duplicate_content_tag(content_tag)
+      duplicate_content_tag(content_tag, opts)
     end
     new_module
   end
@@ -586,7 +587,7 @@ class ContextModule < ActiveRecord::Base
 
   def completion_requirements_visible_to(user, opts = {})
     valid_ids = content_tags_visible_to(user, opts).map(&:id)
-    completion_requirements.select { |cr| valid_ids.include? cr[:id] }
+    completion_requirements&.select { |cr| valid_ids.include? cr[:id] } || []
   end
 
   def content_tags_visible_to(user, opts = {})
@@ -863,8 +864,8 @@ class ContextModule < ActiveRecord::Base
     return unless start_pos
 
     tag_ids_to_move = {}
-    tags_before = (start_pos < 2) ? [] : tags[0..start_pos - 2]
-    tags_after = (start_pos > tags.length) ? [] : tags[start_pos - 1..]
+    tags_before = (start_pos < 2) ? [] : tags[0..(start_pos - 2)]
+    tags_after = (start_pos > tags.length) ? [] : tags[(start_pos - 1)..]
     (tags_before + new_tags + tags_after).each_with_index do |item, index|
       index_change = index + 1 - item.position
       if index_change != 0
@@ -954,7 +955,12 @@ class ContextModule < ActiveRecord::Base
 
     shard.activate do
       GuardRail.activate(:primary) do
-        if context.enrollments.except(:preload).where(user_id: user).exists?
+        # Check if progression already exists to avoid redundant enrollment check
+        existing_progression = ContextModuleProgression.find_by(user:, context_module: self)
+        return existing_progression if existing_progression
+
+        # Create progression for enrolled users or admins
+        if context.enrollments.except(:preload).where(user_id: user).exists? || grants_right?(user, :read_as_admin)
           ContextModuleProgression.create_and_ignore_on_duplicate(user:, context_module: self)
         end
       end

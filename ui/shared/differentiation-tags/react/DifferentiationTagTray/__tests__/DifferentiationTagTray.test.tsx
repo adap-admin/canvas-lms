@@ -42,6 +42,7 @@ describe('DifferentiationTagTray', () => {
   const defaultProps: DifferentiationTagTrayProps = {
     isOpen: true,
     onClose: jest.fn(),
+    refetchDiffTags: jest.fn(),
     differentiationTagCategories: [],
     isLoading: false,
     error: null,
@@ -126,6 +127,56 @@ describe('DifferentiationTagTray', () => {
     expect(screen.getByText('Remedial')).toBeInTheDocument()
   })
 
+  describe('CSV upload interactions', () => {
+    describe('initial view before differentiation tags are created', () => {
+      it('renders CSV Upload button and opens modal in upload CSV mode', async () => {
+        renderComponent({differentiationTagCategories: []})
+
+        const uploadButton = screen.getByText('Upload CSV').closest('button')
+        await userEvent.click(uploadButton!)
+        expect(screen.getByTestId('csv-upload-view')).toBeInTheDocument()
+      })
+
+      it('opens empty state view when clicking Cancel button', async () => {
+        renderComponent({differentiationTagCategories: []})
+
+        const uploadButton = screen.getByText('Upload CSV').closest('button')
+        await userEvent.click(uploadButton!)
+        expect(screen.getByTestId('csv-upload-view')).toBeInTheDocument()
+        const cancelButton = screen.getByText('Cancel').closest('button')
+        await userEvent.click(cancelButton!)
+        expect(screen.getByTestId('empty-state')).toBeInTheDocument()
+      })
+    })
+
+    describe('differentiation tags exist', () => {
+      it('opens CSV upload view when clicking "Upload CSV" button', async () => {
+        const mockCategories = [
+          {id: 1, name: 'Advanced', groups: []},
+          {id: 2, name: 'Remedial', groups: []},
+        ]
+        renderComponent({differentiationTagCategories: mockCategories})
+        const uploadButton = screen.getByText('Upload CSV').closest('button')
+        await userEvent.click(uploadButton!)
+        expect(screen.getByTestId('csv-upload-view')).toBeInTheDocument()
+      })
+
+      it('opens manage tags view when clicking Cancel button', async () => {
+        const mockCategories = [
+          {id: 1, name: 'Advanced', groups: []},
+          {id: 2, name: 'Remedial', groups: []},
+        ]
+        renderComponent({differentiationTagCategories: mockCategories})
+        const uploadButton = screen.getByText('Upload CSV').closest('button')
+        await userEvent.click(uploadButton!)
+        expect(screen.getByTestId('csv-upload-view')).toBeInTheDocument()
+        const cancelButton = screen.getByText('Cancel').closest('button')
+        await userEvent.click(cancelButton!)
+        expect(screen.getByTestId('manage-tags-view')).toBeInTheDocument()
+      })
+    })
+  })
+
   describe('modal interactions', () => {
     it('opens modal in create mode when clicking "+ Tag" button', async () => {
       const mockCategories = [{id: 1, name: 'Category 1', groups: []}]
@@ -135,17 +186,6 @@ describe('DifferentiationTagTray', () => {
       const modalManager = screen.getByTestId('dummy-modal-manager')
       expect(modalManager).toHaveAttribute('data-mode', 'create')
       expect(modalManager).toHaveAttribute('data-cat-id', '')
-    })
-
-    it('opens modal in edit mode when clicking "+ Add a variant" link in a category with no tags', async () => {
-      const mockCategory = {id: 42, name: 'Editable Category', groups: []}
-      renderComponent({differentiationTagCategories: [mockCategory]})
-      const addVariantLink = screen.getByText('+ Add a variant')
-      const addVariantButton = addVariantLink.closest('button')
-      await userEvent.click(addVariantButton!)
-      const modalManager = screen.getByTestId('dummy-modal-manager')
-      expect(modalManager).toHaveAttribute('data-mode', 'edit')
-      expect(modalManager).toHaveAttribute('data-cat-id', '42')
     })
   })
 

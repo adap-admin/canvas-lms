@@ -24,13 +24,15 @@ require_relative "concerns/lti_services_shared_examples"
 describe Lti::IMS::AssetProcessorController do
   include_context "advantage services context"
 
+  let(:assignment) { assignment_model(course:) }
+  let(:asset) { lti_asset_model(submission: submission_model(assignment:)) }
+  let(:asset_processor) { lti_asset_processor_model(tool:, assignment:) }
+
   describe "#create_report" do
     let(:action) { :create_report }
     let(:request_method) { :post }
     # Some of the shared specs assume `course` is used for the context (e.g. "course attached to another sub-account" spec)
-    let(:assignment) { assignment_model(course:) }
-    let(:asset) { lti_asset_model(submission: submission_model(assignment:)) }
-    let(:asset_processor) { lti_asset_processor_model(tool:, assignment:) }
+
     let(:content_type) { "application/json" }
     let(:body_overrides) do
       {
@@ -43,6 +45,7 @@ describe Lti::IMS::AssetProcessorController do
         processingProgress: Lti::AssetReport::PROGRESS_PROCESSED,
         "https://example.com/foo/extra": { "extra value" => true },
         "https://example.com/foo/extra2": 1,
+        visibleToOwner: true,
       }
     end
 
@@ -86,6 +89,7 @@ describe Lti::IMS::AssetProcessorController do
                                         "https://example.com/foo/extra" => { "extra value" => true },
                                         "https://example.com/foo/extra2" => 1,
                                       })
+      expect(report.visible_to_owner).to eq(expected_values[:visibleToOwner])
     end
 
     def expect_no_creation(expected_status, expected_error = nil)
@@ -130,6 +134,12 @@ describe Lti::IMS::AssetProcessorController do
 
     context "when an arbitrary string type is given" do
       let(:body_overrides) { super().merge(type: "anything") }
+
+      it { expect_successful_creation }
+    end
+
+    context "when visibleToOwner is false" do
+      let(:body_overrides) { super().merge(visibleToOwner: false) }
 
       it { expect_successful_creation }
     end
@@ -192,9 +202,6 @@ describe Lti::IMS::AssetProcessorController do
   describe "#lti_asset_show" do
     let(:action) { :lti_asset_show }
     let(:request_method) { :get }
-    let(:assignment) { assignment_model(course:) }
-    let(:asset) { lti_asset_model(submission: submission_model(assignment:)) }
-    let(:asset_processor) { lti_asset_processor_model(tool:, assignment:) }
     let(:params_overrides) { { asset_processor_id: asset_processor.id, asset_id: asset.uuid } }
     let(:expected_mime_type) { "text/html" }
 
@@ -240,6 +247,53 @@ describe Lti::IMS::AssetProcessorController do
       before { tool.root_account.disable_feature!(:lti_asset_processor) }
 
       it { expect_not_found }
+    end
+
+    context "when the asset is a text entry" do
+      let(:text_content) { "This is a test text entry asset." }
+      let(:submission) { submission_model(assignment:, body: text_content, submission_type: "online_text_entry") }
+      let(:asset) { submission.lti_assets.first }
+
+      it "returns the text entry content as a downloadable file" do
+        send_request
+        expect(response).to have_http_status(:found).or have_http_status(:ok)
+        # Follow redirect if present
+        if response.status == 302 && response.location
+          follow_redirect!
+        end
+        expect(response.headers["Content-Type"]).to eq("text/html")
+        expect(response.headers["Content-Disposition"]).to eq("attachment")
+        expect(response.body).to eq(text_content)
+      end
+    end
+
+    context "when the asset is a discussion entry version" do
+      let(:discussion_topic) { graded_discussion_topic(course:) }
+      let(:assignment) { discussion_topic.assignment }
+      let(:submission) { submission_model(assignment:, submission_type: "discussion_topic") }
+      let(:student) { submission.user }
+      let(:discussion_message) { "<p>This is a discussion entry message with <strong>HTML</strong>.</p>" }
+      let(:discussion_entry) { discussion_topic.discussion_entries.create!(user: student, message: discussion_message) }
+      let(:discussion_entry_version) { discussion_entry.discussion_entry_versions.first }
+      let(:asset) { lti_asset_model(submission:, discussion_entry_version:) }
+
+      before { tool.root_account.enable_feature!(:lti_asset_processor_discussions) }
+
+      it "returns the discussion entry message as a downloadable file" do
+        send_request
+        expect(response).to have_http_status(:ok)
+        expect(response.headers["Content-Type"]).to eq("text/html")
+        expect(response.headers["Content-Disposition"]).to eq("attachment")
+        expect(response.body).to eq(discussion_message)
+      end
+
+      context "when the lti_asset_processor_discussions feature flag is disabled" do
+        before { tool.root_account.disable_feature!(:lti_asset_processor_discussions) }
+
+        it "returns not found" do
+          expect_not_found
+        end
+      end
     end
   end
 end

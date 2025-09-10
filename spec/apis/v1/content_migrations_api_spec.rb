@@ -429,6 +429,43 @@ describe ContentMigrationsController, type: :request do
       expect(migration.migration_settings[:source_course_id]).to eql @course.id
     end
 
+    context "in a horizon course" do
+      before do
+        @course.account.enable_feature!(:horizon_course_setting)
+        @course.update!(horizon_course: true)
+      end
+
+      it "queues immediately with copy and import_immediately params" do
+        p = Canvas::Plugin.new("hi")
+        allow(p).to receive(:default_settings).and_return({ "worker" => "CCWorker", "valid_contexts" => ["Course"] }.with_indifferent_access)
+        allow(Canvas::Plugin).to receive(:find).and_return(p)
+        @post_params.delete :pre_attachment
+        @post_params[:import_immediately] = true
+        @post_params[:copy] = { all_module_items: true }
+        json = api_call(:post, @migration_url, @params, @post_params)
+        migration = ContentMigration.find json["id"]
+        expect(migration.import_immediately?).to be true
+      end
+    end
+
+    context "not in a horizon course" do
+      before do
+        @course.update!(horizon_course: false)
+      end
+
+      it "ignores import_immediately param" do
+        p = Canvas::Plugin.new("hi")
+        allow(p).to receive(:default_settings).and_return({ "worker" => "CCWorker", "valid_contexts" => ["Course"] }.with_indifferent_access)
+        allow(Canvas::Plugin).to receive(:find).and_return(p)
+        @post_params.delete :pre_attachment
+        @post_params[:import_immediately] = true
+        @post_params[:copy] = { all_module_items: true }
+        json = api_call(:post, @migration_url, @params, @post_params)
+        migration = ContentMigration.find json["id"]
+        expect(migration.import_immediately?).to be false
+      end
+    end
+
     context "sharding" do
       specs_require_sharding
 
@@ -991,7 +1028,7 @@ describe ContentMigrationsController, type: :request do
       @user = @dst.teachers.first
     end
 
-    def test_asset_id_mapping(json, verifiers: true)
+    def test_asset_id_mapping(json, verifiers: false)
       expect(@dst.announcements.find(json["announcements"][@ann.id.to_s]).title).to eq "ann"
       expect(@dst.assignments.find(json["assignments"][@assign.id.to_s]).name).to eq "assign"
       expect(@dst.assignments.find(json["assignments"][@shell_assign.id.to_s]).description).to eq "assigned"
@@ -1011,7 +1048,7 @@ describe ContentMigrationsController, type: :request do
     end
 
     # accepts block which should return the migration id
-    def test_asset_migration_id_mapping(json, verifiers: true)
+    def test_asset_migration_id_mapping(json, verifiers: false)
       expect(@dst.announcements.find(json["announcements"][yield(@ann)]["destination"]["id"]).title).to eq "ann"
       expect(@dst.assignments.find(json["assignments"][yield(@assign)]["destination"]["id"]).name).to eq "assign"
       expect(@dst.assignments.find(json["assignments"][yield(@shell_assign)]["destination"]["id"]).description).to eq "assigned"
@@ -1108,53 +1145,32 @@ describe ContentMigrationsController, type: :request do
         @dst.root_account.enable_feature!(:file_verifiers_for_quiz_links)
       end
 
-      context "with the :content_migration_asset_map_v2 flag on" do
-        it "maps migration_ids to a hash containing the destination id" do
-          Account.site_admin.enable_feature!(:content_migration_asset_map_v2)
-          json = api_call(:get,
-                          "/api/v1/courses/#{@dst.to_param}/content_migrations/#{@migration.to_param}/asset_id_mapping",
-                          { controller: "content_migrations",
-                            action: "asset_id_mapping",
-                            format: "json",
-                            course_id: @dst.to_param,
-                            id: @migration.to_param })
-          test_asset_migration_id_mapping(json) do |asset|
-            migration_id(asset)
-          end
-          Account.site_admin.disable_feature!(:content_migration_asset_map_v2)
-        end
-
-        it "doesn't add verifiers to migration_ids hash if the file_verifiers_for_quiz_links flag is off" do
-          @dst.root_account.disable_feature!(:file_verifiers_for_quiz_links)
-          Account.site_admin.enable_feature!(:content_migration_asset_map_v2)
-          json = api_call(:get,
-                          "/api/v1/courses/#{@dst.to_param}/content_migrations/#{@migration.to_param}/asset_id_mapping",
-                          { controller: "content_migrations",
-                            action: "asset_id_mapping",
-                            format: "json",
-                            course_id: @dst.to_param,
-                            id: @migration.to_param })
-          test_asset_migration_id_mapping(json, verifiers: false) do |asset|
-            migration_id(asset)
-          end
-          Account.site_admin.disable_feature!(:content_migration_asset_map_v2)
-          @dst.root_account.enable_feature!(:file_verifiers_for_quiz_links)
+      it "maps migration_ids to a hash containing the destination id" do
+        json = api_call(:get,
+                        "/api/v1/courses/#{@dst.to_param}/content_migrations/#{@migration.to_param}/asset_id_mapping",
+                        { controller: "content_migrations",
+                          action: "asset_id_mapping",
+                          format: "json",
+                          course_id: @dst.to_param,
+                          id: @migration.to_param })
+        test_asset_migration_id_mapping(json) do |asset|
+          migration_id(asset)
         end
       end
 
-      context "with the :content_migration_asset_map_v2 flag off" do
-        it "does not map migration_ids to a hash containing the destination id" do
-          json = api_call(:get,
-                          "/api/v1/courses/#{@dst.to_param}/content_migrations/#{@migration.to_param}/asset_id_mapping",
-                          { controller: "content_migrations",
-                            action: "asset_id_mapping",
-                            format: "json",
-                            course_id: @dst.to_param,
-                            id: @migration.to_param })
-          test_asset_migration_id_mapping_nil(json) do |asset|
-            migration_id(asset)
-          end
+      it "doesn't add verifiers to migration_ids hash if the file_verifiers_for_quiz_links flag is off" do
+        @dst.root_account.disable_feature!(:file_verifiers_for_quiz_links)
+        json = api_call(:get,
+                        "/api/v1/courses/#{@dst.to_param}/content_migrations/#{@migration.to_param}/asset_id_mapping",
+                        { controller: "content_migrations",
+                          action: "asset_id_mapping",
+                          format: "json",
+                          course_id: @dst.to_param,
+                          id: @migration.to_param })
+        test_asset_migration_id_mapping(json, verifiers: false) do |asset|
+          migration_id(asset)
         end
+        @dst.root_account.enable_feature!(:file_verifiers_for_quiz_links)
       end
     end
 
@@ -1216,35 +1232,16 @@ describe ContentMigrationsController, type: :request do
         @dst.root_account.enable_feature!(:file_verifiers_for_quiz_links)
       end
 
-      context "with the :content_migration_asset_map_v2 on" do
-        it "maps migration_ids to a hash containing the destination id" do
-          Account.site_admin.enable_feature!(:content_migration_asset_map_v2)
-          json = api_call(:get,
-                          "/api/v1/courses/#{@dst.to_param}/content_migrations/#{@migration.to_param}/asset_id_mapping",
-                          { controller: "content_migrations",
-                            action: "asset_id_mapping",
-                            format: "json",
-                            course_id: @dst.to_param,
-                            id: @migration.to_param })
-          test_asset_migration_id_mapping(json) do |asset|
-            migration_id(asset)
-          end
-          Account.site_admin.disable_feature!(:content_migration_asset_map_v2)
-        end
-      end
-
-      context "with the :content_migration_asset_map_v2 off" do
-        it "does not map migration_ids to a hash containing the destination id" do
-          json = api_call(:get,
-                          "/api/v1/courses/#{@dst.to_param}/content_migrations/#{@migration.to_param}/asset_id_mapping",
-                          { controller: "content_migrations",
-                            action: "asset_id_mapping",
-                            format: "json",
-                            course_id: @dst.to_param,
-                            id: @migration.to_param })
-          test_asset_migration_id_mapping_nil(json) do |asset|
-            migration_id(asset)
-          end
+      it "maps migration_ids to a hash containing the destination id" do
+        json = api_call(:get,
+                        "/api/v1/courses/#{@dst.to_param}/content_migrations/#{@migration.to_param}/asset_id_mapping",
+                        { controller: "content_migrations",
+                          action: "asset_id_mapping",
+                          format: "json",
+                          course_id: @dst.to_param,
+                          id: @migration.to_param })
+        test_asset_migration_id_mapping(json) do |asset|
+          migration_id(asset)
         end
       end
 

@@ -57,11 +57,25 @@ describe('EditView', () => {
   beforeEach(() => {
     $container = $('<div>').appendTo(document.body)
     fakeENV.setup()
+    ENV.SETTINGS = {suppress_assignments: false}
 
     // Mock API endpoints
     fetchMock
       .get('path:/api/v1/courses/1/lti_apps/launch_definitions', {
         tools: [],
+      })
+      .post(/.*\/api\/graphql/, {
+        data: {
+          course: {
+            enrollmentsConnection: {
+              nodes: [],
+              pageInfo: {
+                hasNextPage: false,
+                endCursor: null,
+              },
+            },
+          },
+        },
       })
       .get('*', 200) // Catch any other requests
   })

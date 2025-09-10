@@ -24,14 +24,13 @@ class Account < ActiveRecord::Base
   include Pronouns
   include SearchTermHelper
 
-  self.ignored_columns += ["enable_user_notes"]
-
   INSTANCE_GUID_SUFFIX = "canvas-lms"
   CALENDAR_SUBSCRIPTION_TYPES = %w[manual auto].freeze
 
   include Workflow
   include BrandConfigHelpers
   include Canvas::Security::PasswordPolicyAccountSettingValidator
+
   belongs_to :root_account, class_name: "Account"
   belongs_to :parent_account, class_name: "Account"
 
@@ -89,6 +88,7 @@ class Account < ActiveRecord::Base
   has_many :lti_registration_account_bindings, class_name: "Lti::RegistrationAccountBinding", inverse_of: :account, dependent: :destroy
   has_many :lti_overlays, class_name: "Lti::Overlay", inverse_of: :account, dependent: :destroy
   has_many :lti_overlay_versions, class_name: "Lti::OverlayVersion", inverse_of: :account, dependent: :destroy
+  has_many :lti_registration_history_entries, class_name: "Lti::RegistrationHistoryEntry", inverse_of: :root_account
   has_many :lti_notice_handlers, class_name: "Lti::NoticeHandler", inverse_of: :account, dependent: :destroy
   has_many :authentication_providers,
            -> { ordered },
@@ -175,6 +175,7 @@ class Account < ActiveRecord::Base
   before_validation :verify_unique_sis_source_id
   before_save :ensure_defaults
   before_save :remove_template_id, if: ->(a) { a.workflow_state_changed? && a.deleted? }
+  before_save :denormalize_horizon_account_if_changed
   before_create :enable_sis_imports, if: :root_account?
   after_save :update_account_associations_if_changed
   after_save :update_lti_context_controls_if_necessary
@@ -185,10 +186,10 @@ class Account < ActiveRecord::Base
   after_update :clear_special_account_cache_if_special
 
   after_update :clear_cached_short_name, if: :saved_change_to_name?
-
   after_update :log_rqd_setting_enable_or_disable
-
   after_create :create_default_objects
+
+  after_commit :enqueue_a11y_scan_if_enabled, on: :update
 
   serialize :settings, type: Hash
   include TimeZoneHelper
@@ -213,11 +214,13 @@ class Account < ActiveRecord::Base
   validate :validate_help_links, if: ->(a) { a.settings_changed? }
   validate :validate_course_template, if: ->(a) { a.has_attribute?(:course_template_id) && a.course_template_id_changed? }
   validates :account_calendar_subscription_type, inclusion: { in: CALENDAR_SUBSCRIPTION_TYPES }
-
+  validate :validate_number_separators, if: ->(a) { a.settings_changed? && (a.settings.dig(:decimal_separator, :value) != a.settings_was.dig(:decimal_separator, :value) || a.settings.dig(:thousand_separator, :value) != a.settings_was.dig(:thousand_separator, :value)) }
   include StickySisFields
+
   are_sis_sticky :name, :parent_account_id
 
   include FeatureFlags
+
   def feature_flag_cache
     MultiCache.cache
   end
@@ -339,6 +342,8 @@ class Account < ActiveRecord::Base
   add_setting :show_scheduler, boolean: true, root_only: true, default: false
   add_setting :enable_profiles, boolean: true, root_only: true, default: false
   add_setting :enable_turnitin, boolean: true, default: false
+  add_setting :enable_content_a11y_checker, boolean: true, root_only: true, default: false
+  add_setting :suppress_assignments, boolean: true, root_only: true, default: false
   add_setting :mfa_settings, root_only: true
   add_setting :mobile_qr_login_is_enabled, boolean: true, root_only: true, default: true
   add_setting :admins_can_change_passwords, boolean: true, root_only: true, default: false
@@ -404,10 +409,12 @@ class Account < ActiveRecord::Base
 
   add_setting :default_due_time, inheritable: true
   add_setting :conditional_release, default: false, boolean: true, inheritable: true
+  add_setting :enable_course_paces, default: false, boolean: true, inheritable: true
   add_setting :enable_search_indexing, boolean: true, root_only: true, default: false
   add_setting :disable_login_search_indexing, boolean: true, root_only: true, default: false
   add_setting :allow_additional_email_at_registration, boolean: true, root_only: true, default: false
   add_setting :limit_personal_access_tokens, boolean: true, root_only: true, default: false
+  add_setting :restrict_personal_access_tokens_from_students, boolean: true, root_only: true, default: false
   add_setting :show_sections_in_course_tray, boolean: true, root_only: true, default: true
 
   # Allow enabling metrics like Heap for sandboxes and other accounts without Salesforce data
@@ -435,8 +442,12 @@ class Account < ActiveRecord::Base
 
   add_setting :enable_limited_access_for_students, boolean: true, root_only: false, default: false, inheritable: false
   add_setting :allow_assign_to_differentiation_tags, boolean: true, root_only: false, default: false, inheritable: true
+  add_setting :restrict_grading_scheme_editing_to_admins, boolean: true, root_only: true, default: false
 
   add_setting :horizon_account, boolean: true, default: false, inheritable: true
+
+  add_setting :decimal_separator, inheritable: true
+  add_setting :thousand_separator, inheritable: true
 
   def settings=(hash)
     if hash.is_a?(Hash) || hash.is_a?(ActionController::Parameters)
@@ -583,8 +594,17 @@ class Account < ActiveRecord::Base
     limited_access_for_students? && user.active_student_enrollments_in_account?(self)
   end
 
+  def restricted_file_access_for_user?(user)
+    root_account.feature_enabled?(:restrict_student_access) &&
+      user.has_student_enrollment?
+  end
+
   def conditional_release?
     conditional_release[:value]
+  end
+
+  def enable_course_paces?
+    enable_course_paces[:value]
   end
 
   def open_registration?
@@ -840,6 +860,16 @@ class Account < ActiveRecord::Base
     @cached_users_name_like[query] ||= fast_all_users.name_like(query)
   end
 
+  def users_with_permission(permission)
+    shard.activate do
+      role_ids_with_permission = Rails.cache.fetch([self, "role_ids_with", permission].cache_key, expires_in: 1.hour) do
+        roles = Role.where(id: active_account_users.distinct.select(:role_id))
+        roles.filter_map { |role| role.id if RoleOverride.enabled_for?(self, permission, role).include?(:self) }
+      end
+      User.where(id: active_account_users.where(role_id: role_ids_with_permission).select(:user_id))
+    end
+  end
+
   def associated_courses(opts = {})
     if root_account?
       all_courses
@@ -884,10 +914,6 @@ class Account < ActiveRecord::Base
 
   def discussion_checkpoints_enabled?
     feature_enabled?(:discussion_checkpoints)
-  end
-
-  def checkpoints_group_discussions_enabled?
-    feature_enabled?(:checkpoints_group_discussions)
   end
 
   def file_namespace
@@ -1349,6 +1375,51 @@ class Account < ActiveRecord::Base
      #{relation_with_select.only(:select, :group, :having, :limit, :offset).from("t").to_sql}"
   end
 
+  # Recursively finds all sub-accounts in the chain for each parent account id,
+  # instead of for all of them like multi_parent_sub_accounts_recursive.
+  #
+  # @param parent_account_ids [Array] The "top" of the account chain.
+  # @return [Hash] A hash of parent account ids to an array of their sub-account ids.
+  # @example
+  #   Account.partitioned_sub_account_ids_recursive([1, 2, 3])
+  #   # => {1 => [4, 5], 2 => [6], 3 => []}
+  def self.partitioned_sub_account_ids_recursive(parent_account_ids)
+    return {} if parent_account_ids.blank?
+
+    # Validate all parent_account_ids are on the same shard
+    account_shards = parent_account_ids.map do |parent_account_id|
+      Shard.shard_for(parent_account_id)
+    end.uniq
+    raise ArgumentError, "all parent_account_ids must be in the same shard" if account_shards.length > 1
+
+    anchor = Account.active.where(parent_account_id: parent_account_ids).select(:id, :parent_account_id, Account.arel_table["parent_account_id"].as("original_parent_account_id"))
+    recurse = Account.active.joins("INNER JOIN t ON accounts.parent_account_id=t.id").select(:id, :parent_account_id, "t.original_parent_account_id AS original_parent_account_id")
+
+    sql = <<~SQL.squish
+      WITH RECURSIVE t AS (
+        #{anchor.to_sql}
+        UNION
+        #{recurse.to_sql}
+      )
+      SELECT id, original_parent_account_id FROM t
+    SQL
+
+    subaccount_ids = account_shards.first.activate do
+      with_secondary_role_if_possible do
+        rows = Account.connection.select_all(sql) # [{ id: 1, original_parent_account_id: 2}]
+        grouped_rows = rows.group_by { |r| r["original_parent_account_id"] } # { 2 => [{ id: 1, original_parent_account_id: 2 }] }
+        grouped_rows.transform_values { |gr| gr.map { |r| r["id"] } } # { 2 => [1] }
+      end
+    end
+
+    # accounts without subaccounts are not included by the query
+    parent_account_ids.each do |parent_account_id|
+      subaccount_ids[parent_account_id] ||= []
+    end
+
+    subaccount_ids
+  end
+
   def associated_accounts
     account_chain
   end
@@ -1628,6 +1699,9 @@ class Account < ActiveRecord::Base
       limited_access_for_user?(user)
     end
     can :make_submission_comments
+
+    given { |user| grants_right?(user, :manage_grades) }
+    can :manage_grading_schemes
   end
 
   def reload(*)
@@ -1764,6 +1838,21 @@ class Account < ActiveRecord::Base
     end
     unless course_template.template?
       errors.add(:course_template_id, t("Course template must be marked as a template"))
+    end
+  end
+
+  def validate_number_separators
+    decimal_sep = settings.dig(:decimal_separator, :value)
+    thousand_sep = settings.dig(:thousand_separator, :value)
+
+    if decimal_sep.present? && thousand_sep.blank?
+      errors.add(:thousand_separator_blank, t("Thousand separator cannot be blank if decimal separator is present."))
+    elsif thousand_sep.present? && decimal_sep.blank?
+      errors.add(:decimal_separator_blank, t("Decimal separator cannot be blank if thousand separator is present."))
+    end
+
+    if decimal_sep.present? && thousand_sep.present? && decimal_sep == thousand_sep
+      errors.add(:separators_cannot_be_the_same, t("Decimal and thousand separators cannot be the same."))
     end
   end
 
@@ -1954,11 +2043,15 @@ class Account < ActiveRecord::Base
   end
 
   def course_count
-    courses.active.size
+    return @course_count if defined?(@course_count)
+
+    GuardRail.activate(:secondary) { courses.active.size }
   end
 
   def sub_account_count
-    sub_accounts.active.size
+    return @sub_account_count if defined?(@sub_account_count)
+
+    GuardRail.activate(:secondary) { sub_accounts.active.size }
   end
 
   def user_count
@@ -2034,6 +2127,7 @@ class Account < ActiveRecord::Base
   TAB_BRAND_CONFIGS = 20
   TAB_EPORTFOLIO_MODERATION = 21
   TAB_ACCOUNT_CALENDARS = 22
+  TAB_REPORTS = 23
 
   # site admin tabs
   TAB_PLUGINS = 14
@@ -2070,6 +2164,7 @@ class Account < ActiveRecord::Base
       tabs << { id: TAB_COURSES, label: t("#account.tab_courses", "Courses"), css_class: "courses", href: :account_path } if user && grants_right?(user, :read_course_list)
       tabs << { id: TAB_USERS, label: t("People"), css_class: "users", href: :account_users_path } if user && grants_right?(user, :read_roster)
       tabs << { id: TAB_STATISTICS, label: t("#account.tab_statistics", "Statistics"), css_class: "statistics", href: :statistics_account_path } if user && grants_right?(user, :view_statistics)
+      tabs << { id: TAB_REPORTS, label: t("Reports"), css_class: "account_reports", href: :account_reports_path } if feature_enabled?(:new_account_reports_ui) && user && grants_right?(user, :read_reports)
       tabs << { id: TAB_PERMISSIONS, label: t("#account.tab_permissions", "Permissions"), css_class: "permissions", href: :account_permissions_path } if user && grants_right?(user, :manage_role_overrides)
       if user && grants_right?(user, :manage_outcomes)
         tabs << { id: TAB_OUTCOMES, label: t("#account.tab_outcomes", "Outcomes"), css_class: "outcomes", href: :account_outcomes_path }
@@ -2284,6 +2379,7 @@ class Account < ActiveRecord::Base
     acct = manually_created_courses_account_from_settings
     if acct.blank?
       GuardRail.activate(:primary) do
+        save! if changed?
         transaction do
           lock!
           acct = manually_created_courses_account_from_settings
@@ -2420,13 +2516,14 @@ class Account < ActiveRecord::Base
     Canvadocs.hijack_crocodoc_sessions?
   end
 
-  def update_terms_of_service(terms_params)
+  def update_terms_of_service(terms_params, saving_user = nil)
     terms = TermsOfService.ensure_terms_for_account(self)
     terms.terms_type = terms_params[:terms_type] if terms_params[:terms_type]
     terms.passive = Canvas::Plugin.value_to_boolean(terms_params[:passive]) if terms_params.key?(:passive)
 
     if terms.custom?
-      TermsOfServiceContent.ensure_content_for_account(self)
+      TermsOfServiceContent.ensure_content_for_account(self, saving_user)
+      terms_of_service_content.saving_user = saving_user
       terms_of_service_content.update_attribute(:content, terms_params[:content]) if terms_params[:content]
     end
 
@@ -2741,8 +2838,42 @@ class Account < ActiveRecord::Base
       locked: value,
       value:
     }
-    if value == false
+  end
+
+  def denormalize_horizon_account_if_changed
+    return unless settings_change_to_be_saved
+
+    old_settings, new_settings = settings_change_to_be_saved
+    return if old_settings[:horizon_account] == new_settings[:horizon_account]
+
+    horizon_account_ids = Set.new(root_account.settings[:horizon_account_ids] || [])
+
+    # Once enabled, don't allow changes in descendant accounts
+    settings[:horizon_account][:locked] = settings[:horizon_account][:value]
+
+    if settings[:horizon_account][:value]
+      horizon_account_ids.add(id)
+      # No need to set horizon_course on associated_courses because this can only be set
+      # on accounts with no courses
+    else
+      horizon_account_ids.delete(id)
       associated_courses&.not_deleted&.update_all(horizon_course: false)
     end
+
+    root_account.settings[:horizon_account_ids] = horizon_account_ids.to_a
+
+    # If this is the root account, it'll be saved shortly since this is called as a before_save
+    root_account.save! unless root_account?
+  end
+
+  def enqueue_a11y_scan_if_enabled
+    return unless root_account?
+    return unless saved_change_to_settings?
+    return unless enable_content_a11y_checker?
+
+    old_settings, = saved_change_to_settings
+    return if old_settings[:enable_content_a11y_checker]
+
+    Accessibility::RootAccountScannerService.call(account: self)
   end
 end

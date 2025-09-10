@@ -1004,6 +1004,14 @@ describe SpeedGrader::Assignment do
       expect(returned_student_ids).to contain_exactly(section1_student.id.to_s)
     end
 
+    it "reads from section_ids rather than section_id for filtering when multiselect is ON" do
+      Account.site_admin.enable_feature!(:multiselect_gradebook_filters)
+      teacher.preferences.deep_merge!(gradebook_settings: {
+                                        course.global_id => { "filter_rows_by" => { "section_ids" => [section1.id.to_s, section2.id.to_s], "section_id" => section1.id.to_s } }
+                                      })
+      expect(returned_student_ids).to contain_exactly(section1_student.id.to_s, section2_student.id.to_s)
+    end
+
     it "returns all eligible students if the user has not selected a section" do
       expect(returned_student_ids).to match_array(all_course_student_ids)
     end
@@ -1011,6 +1019,15 @@ describe SpeedGrader::Assignment do
     it "returns all eligible students if the selected section is set to nil" do
       teacher.preferences.deep_merge!(gradebook_settings: {
                                         course.global_id => { "filter_rows_by" => { "section_id" => nil } }
+                                      })
+      expect(returned_student_ids).to match_array(all_course_student_ids)
+    end
+
+    it "return all eligible students if the selected sections is nil and multiselect is ON" do
+      Account.site_admin.enable_feature!(:multiselect_gradebook_filters)
+      # This should ignore the section_id filter since the FF is enabled
+      teacher.preferences.deep_merge!(gradebook_settings: {
+                                        course.global_id => { "filter_rows_by" => { "section_ids" => nil, "section_id" => section1.id.to_s } }
                                       })
       expect(returned_student_ids).to match_array(all_course_student_ids)
     end
@@ -1814,68 +1831,6 @@ describe SpeedGrader::Assignment do
       json = SpeedGrader::Assignment.new(assignment, test_teacher).json
       keys = json["submissions"].first["submission_history"].first["submission"]["turnitin_data"].keys
       expect(keys).to include "test_key"
-    end
-  end
-
-  describe "asset reports" do
-    let(:assignment) do
-      @assignment = Assignment.create!(
-        title: "title",
-        context: @course,
-        submission_types: ["online_upload"]
-      )
-    end
-    let(:ap1) { lti_asset_processor_model(title: "ap 1", assignment:) }
-    let(:ap2) { lti_asset_processor_model(title: "ap 2", assignment:) }
-
-    before do
-      [ap1, ap2]
-      @teacher = teacher_in_course(course: assignment.course, active_all: true).user
-      @student1 = student_in_course(course: assignment.course, active_all: true).user
-      @student2 = student_in_course(course: assignment.course, active_all: true).user
-      @submission1 = assignment.submit_homework(@student1, submission_type: "online_upload", attachments: [attachment_model])
-      @submission2 = assignment.submit_homework(@student2, submission_type: "online_upload", attachments: [attachment_model])
-    end
-
-    it "returns reports' info_for_display_by_submission and processors' info_for_display" do
-      rep1 = { "processing_progress" => "Processing" }
-      rep2 = { "processing_progress" => "Failed", "error_code" => "EULA_NOT_ACCEPTED" }
-
-      expect(Lti::AssetReport).to receive(:info_for_display_by_submission) do |submission_ids:|
-        expect(submission_ids).to include(@submission1.id, @submission2.id)
-        {
-          @submission1.id => { by_attachment: { 123 => { ap1.id => [rep1] } } },
-          @submission2.id => { by_attachment: { 67 => { ap2.id => [rep2] } } }
-        }
-      end
-
-      json = SpeedGrader::Assignment.new(@assignment, @teacher).json
-      json = JSON.parse(json.to_json)
-
-      aps_json = json["lti_asset_processors"]
-      expect(aps_json).to match([
-                                  a_hash_including("id" => ap1.id.to_s, "title" => "ap 1", "tool_name" => ap1.context_external_tool.name),
-                                  a_hash_including("id" => ap2.id.to_s, "title" => "ap 2", "tool_name" => ap2.context_external_tool.name)
-                                ])
-
-      sub1 = json["submissions"].find { _1["id"] == @submission1.id.to_s }
-      sub2 = json["submissions"].find { _1["id"] == @submission2.id.to_s }
-      expect(sub1["lti_asset_reports"]).to eq({
-                                                "by_attachment" => { "123" => { ap1.id.to_s => [rep1] } }
-                                              })
-      expect(sub2["lti_asset_reports"]).to eq({
-                                                "by_attachment" => { "67" => { ap2.id.to_s => [rep2] } }
-                                              })
-    end
-
-    context "when info_for_display_by_submission returns no reports" do
-      it "doesn't not include lti_asset_reports or lti_asset_processors" do
-        expect(Lti::AssetReport).to receive(:info_for_display_by_submission).and_return({})
-        json = SpeedGrader::Assignment.new(@assignment, @teacher).json
-        expect(json).not_to have_key("lti_asset_reports")
-        expect(json["submissions"].first).not_to have_key("lti_asset_reports")
-        expect(json["submissions"].last).not_to have_key("lti_asset_reports")
-      end
     end
   end
 

@@ -52,23 +52,11 @@ const ActionPrompt = ({variant}: ActionPromptProps) => {
           {I18n.t('Log in or')}{' '}
           <Link
             data-testid="create-account-link"
+            forceButtonRole={false}
             href={ROUTES.REGISTER}
             onClick={handleNavigate(ROUTES.REGISTER)}
           >
             {I18n.t('create an account.')}
-          </Link>
-        </Text>
-      )
-    case 'signIn':
-      return (
-        <Text>
-          {I18n.t('Already have an account?')}{' '}
-          <Link
-            data-testid="log-in-link"
-            href={ROUTES.SIGN_IN}
-            onClick={handleNavigate(ROUTES.SIGN_IN)}
-          >
-            {I18n.t('Log in')}
           </Link>
         </Text>
       )
@@ -78,6 +66,7 @@ const ActionPrompt = ({variant}: ActionPromptProps) => {
           {I18n.t('Have a pairing code?')}{' '}
           <Link
             data-testid="create-parent-account-link"
+            forceButtonRole={false}
             href={ROUTES.REGISTER_PARENT}
             onClick={handleNavigate(ROUTES.REGISTER_PARENT)}
           >

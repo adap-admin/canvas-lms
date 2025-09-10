@@ -360,6 +360,38 @@ describe AuthenticationProvidersController do
         expect(ap.skip_internal_mfa).to be(false)
       end
     end
+
+    it "does not allow non-admins" do
+      user = user_with_pseudonym(active_all: true)
+      user_session(user)
+      post :create, params: { account_id: account.id, auth_type: "cas", auth_base: "http://example.com" }
+      expect(response).to be_unauthorized
+    end
+
+    it "allows admins" do
+      user = account_admin_user(account:)
+      user_session(user)
+      post :create, params: { account_id: account.id, auth_type: "cas", auth_base: "http://example.com" }
+      expect(response).to be_redirect
+    end
+  end
+
+  describe "PUT #update" do
+    let!(:auth_provider) { account.authentication_providers.create!(cas_hash) }
+
+    it "does not allow non-admins" do
+      user = user_with_pseudonym(active_all: true)
+      user_session(user)
+      put :update, params: { account_id: account.id, id: auth_provider.id, auth_base: "http://updated.example.com" }
+      expect(response).to be_unauthorized
+    end
+
+    it "allows admins" do
+      user = account_admin_user(account:)
+      user_session(user)
+      put :update, params: { account_id: account.id, id: auth_provider.id, auth_base: "http://updated.example.com" }
+      expect(response).to be_redirect
+    end
   end
 
   describe "PUT #restore" do
@@ -371,6 +403,36 @@ describe AuthenticationProvidersController do
       put "restore", params: { account_id: account.id, id: aac.id }
 
       expect(aac.reload).to be_active
+    end
+  end
+
+  describe "destroy_all" do
+    subject { delete :destroy_all, params: { account_id: account.id } }
+
+    context "with multiple authentication providers" do
+      before do
+        3.times do
+          account.authentication_providers.create!(auth_type: "google")
+        end
+      end
+
+      it "soft deletes all authentication providers in the account" do
+        expect { subject }.to change {
+          account.authentication_providers.active.count
+        }.from(4).to(1)
+
+        # Canvas re-create the Canvas auth provider unless non-Canvas
+        # providers are configured
+        expect(account.authentication_providers.active.first.auth_type).to eq "canvas"
+      end
+
+      context "when the current user root account management permissions" do
+        let(:non_admin) { user_model }
+
+        before { user_session(non_admin) }
+
+        it { is_expected.to be_unauthorized }
+      end
     end
   end
 end

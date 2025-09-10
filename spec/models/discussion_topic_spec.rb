@@ -52,6 +52,7 @@ describe DiscussionTopic do
       aggregate_failures do
         expect(topic).to be_a DiscussionTopic
         expect(topic.assignment.submission_types).to eq "discussion_topic"
+        expect(topic.graded?).to be true
       end
     end
 
@@ -241,6 +242,11 @@ describe DiscussionTopic do
         expect(discussion_topic.title).to eq(default_title)
       end
     end
+
+    it "set sort order default" do
+      d = DiscussionTopic.new
+      expect(d.sort_order).to eq DiscussionTopic::SortOrder::DEFAULT
+    end
   end
 
   it "santizes message" do
@@ -327,6 +333,7 @@ describe DiscussionTopic do
     expect(t.assignment).to be_nil
     a.reload
     expect(a).to be_deleted
+    expect(t.graded?).to be false
   end
 
   context "permissions" do
@@ -348,18 +355,18 @@ describe DiscussionTopic do
 
     it "does grant create permission with create_forum but no moderate_forum" do
       @course.account.role_overrides.create!(role: teacher_role, permission: "moderate_forum", enabled: false)
-      expect(@topic.reload.check_policy(@teacher2)).to eql %i[read read_replies reply create duplicate attach student_reporting create_assign_to]
+      expect(@topic.reload.check_policy(@teacher2)).to eql %i[read read_replies reply create duplicate attach student_reporting view_group_pages create_assign_to]
     end
 
     it "does grant create permission with moderate_forum but no create_forum" do
       @course.account.role_overrides.create!(role: teacher_role, permission: "create_forum", enabled: false)
-      expect(@topic.reload.check_policy(@teacher2)).to eql %i[read read_replies reply update delete create duplicate attach student_reporting read_as_admin moderate_forum manage_assign_to]
+      expect(@topic.reload.check_policy(@teacher2)).to eql %i[read read_replies reply update delete create duplicate attach student_reporting read_as_admin view_group_pages moderate_forum manage_assign_to]
     end
 
     it "does not grant create permission without moderate_forum and create_forum" do
       @course.account.role_overrides.create!(role: teacher_role, permission: "create_forum", enabled: false)
       @course.account.role_overrides.create!(role: teacher_role, permission: "moderate_forum", enabled: false)
-      expect(@topic.reload.check_policy(@teacher2)).to eql %i[read read_replies reply attach student_reporting]
+      expect(@topic.reload.check_policy(@teacher2)).to eql %i[read read_replies reply attach student_reporting view_group_pages]
     end
 
     it "does not grant moderate permissions without read permissions" do
@@ -446,6 +453,23 @@ describe DiscussionTopic do
           account_admin = account_admin_user(account: @course.root_account)
           expect(@topic.grants_right?(account_admin, :manage_assign_to)).to be true
         end
+      end
+    end
+
+    describe "view_group_pages" do
+      it "does grant permission with read_forum and view_group_pages but no moderate_forum" do
+        @course.account.role_overrides.create!(role: teacher_role, permission: "moderate_forum", enabled: false)
+        expect(@topic.reload.check_policy(@teacher2)).to eql %i[read read_replies reply create duplicate attach student_reporting view_group_pages create_assign_to]
+      end
+
+      it "does not grant permission with moderate_forum but no view_group_pages" do
+        @course.account.role_overrides.create!(role: teacher_role, permission: "view_group_pages", enabled: false)
+        expect(@topic.reload.check_policy(@teacher2)).to eql %i[read read_replies reply update delete create duplicate attach student_reporting read_as_admin moderate_forum manage_assign_to create_assign_to]
+      end
+
+      it "is granted to account admins" do
+        account_admin = account_admin_user(account: @course.root_account)
+        expect(@topic.grants_right?(account_admin, :view_group_pages)).to be true
       end
     end
   end
@@ -853,7 +877,7 @@ describe DiscussionTopic do
 
           expect(@topic.context).to eq(@group)
           expect((@topic.check_policy(@teacher) & @relevant_permissions).sort).to eq @relevant_permissions.sort
-          expect((@topic.check_policy(@student1) & @relevant_permissions)).to be_empty
+          expect(@topic.check_policy(@student1) & @relevant_permissions).to be_empty
         end
 
         it "works for subtopics for graded assignments" do
@@ -1190,7 +1214,7 @@ describe DiscussionTopic do
         @topic.refresh_subtopics
         subtopics = @topic.reload.child_topics
         subtopics.each do |st|
-          expect(st.discussion_type).to eq "not_threaded"
+          expect(st.discussion_type).to eq "threaded"
           expect(st.attachment_id).to be_nil
         end
 
@@ -3870,30 +3894,30 @@ describe DiscussionTopic do
       student_in_course(active_all: true)
     end
 
-    include_examples "expected_values_for_teacher_student", true, true
+    it_behaves_like "expected_values_for_teacher_student", true, true
 
     context "topic is locked" do
       let(:topic) { @course.discussion_topics.create!(title: "locked topic", unlock_at: 1.week.from_now) }
 
-      include_examples "expected_values_for_teacher_student", true, false
+      it_behaves_like "expected_values_for_teacher_student", true, false
 
       context "and was previously unlocked" do
         before { topic.update!(lock_at: 1.week.ago, unlock_at: 2.weeks.ago) }
 
-        include_examples "expected_values_for_teacher_student", true, true
+        it_behaves_like "expected_values_for_teacher_student", true, true
       end
     end
 
     context "topic is delayed" do
       let(:topic) { @course.discussion_topics.create!(title: "delayed topic", delayed_post_at: 1.week.from_now) }
 
-      include_examples "expected_values_for_teacher_student", true, false
+      it_behaves_like "expected_values_for_teacher_student", true, false
     end
 
     context "topic is unpublished" do
       let(:topic) { @course.discussion_topics.create!(title: "unpublished topic", workflow_state: "unpublished") }
 
-      include_examples "expected_values_for_teacher_student", true, false
+      it_behaves_like "expected_values_for_teacher_student", true, false
     end
 
     context "topic is deleted" do
@@ -3903,7 +3927,7 @@ describe DiscussionTopic do
         topic
       end
 
-      include_examples "expected_values_for_teacher_student", false, false
+      it_behaves_like "expected_values_for_teacher_student", false, false
     end
 
     context "topic is in a module" do
@@ -3923,14 +3947,14 @@ describe DiscussionTopic do
         @course.context_modules.destroy_all
       end
 
-      include_examples "expected_values_for_teacher_student", true, true
+      it_behaves_like "expected_values_for_teacher_student", true, true
 
       context "and the module is unpublished" do
         before do
           @context_module.unpublish!
         end
 
-        include_examples "expected_values_for_teacher_student", true, false
+        it_behaves_like "expected_values_for_teacher_student", true, false
       end
 
       context "and the module is locked" do
@@ -3938,7 +3962,7 @@ describe DiscussionTopic do
           @context_module.update!(unlock_at: 1.week.from_now)
         end
 
-        include_examples "expected_values_for_teacher_student", true, false
+        it_behaves_like "expected_values_for_teacher_student", true, false
       end
     end
   end
@@ -3963,7 +3987,6 @@ describe DiscussionTopic do
 
   describe "sort_order and expand" do
     before(:once) do
-      Account.site_admin.enable_feature! :discussion_default_sort
       @topic = @course.discussion_topics.create!(sort_order: "asc")
     end
 
@@ -3971,6 +3994,12 @@ describe DiscussionTopic do
       @topic.update!(sort_order: "asc", sort_order_locked: true)
       @topic.update_or_create_participant(current_user: @student, sort_order: "desc")
       expect(@topic.sort_order_for_user).to eq "asc"
+    end
+
+    it "should uses the default value by default" do
+      topic = @course.discussion_topics.create!
+      topic.save!
+      expect(topic.sort_order).to eq DiscussionTopic::SortOrder::DEFAULT
     end
 
     context "when the sort order is not locked" do
@@ -3989,15 +4018,6 @@ describe DiscussionTopic do
         @topic.sort_order = DiscussionTopic::SortOrder::DESC
         @topic.save!
         expect(@topic.sort_order_for_user(@student)).to eq DiscussionTopic::SortOrder::DESC
-      end
-    end
-
-    context "when no feature flag is enabled" do
-      it "does not consider the sort_order_locked flag" do
-        Account.site_admin.disable_feature! :discussion_default_sort
-        @topic.update!(sort_order_locked: true, sort_order: "asc")
-        @topic.update_or_create_participant(current_user: @student, sort_order: "desc")
-        expect(@topic.sort_order_for_user(@student)).to eq "desc"
       end
     end
 

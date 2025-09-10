@@ -93,7 +93,7 @@ describe "SpeedGrader" do
       expect(pg.submission_comments.map(&:comment)).to include "srsly"
     end
 
-    it "creates rubric assessments for the provisional grade" do
+    it "creates rubric assessments for the provisional grade", :ignore_js_errors do
       get "/courses/#{@course.id}/gradebook/speed_grader?assignment_id=#{@assignment.id}"
 
       comment = "some silly comment"
@@ -125,7 +125,7 @@ describe "SpeedGrader" do
       @is_moderator = true
     end
 
-    include_examples "moderated grading"
+    it_behaves_like "moderated grading"
   end
 
   context "as a provisional grader" do
@@ -134,7 +134,7 @@ describe "SpeedGrader" do
       @is_moderator = false
     end
 
-    include_examples "moderated grading"
+    it_behaves_like "moderated grading"
 
     it "does not lock a provisional grader out if graded by self" do
       @assignment.moderation_graders.create!(user: @ta, anonymous_id: "12345")

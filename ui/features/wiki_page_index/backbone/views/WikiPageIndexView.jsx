@@ -272,11 +272,6 @@ export default class WikiPageIndexView extends PaginatedCollectionView {
       ev.preventDefault()
     }
 
-    if (editor === 'canvas_content_builder') {
-      window.location.href = ENV.NEW_PAGE_URL
-      return
-    }
-
     this.$el.hide()
     $('body').removeClass('index')
     $('body').addClass('edit')
@@ -286,7 +281,7 @@ export default class WikiPageIndexView extends PaginatedCollectionView {
         editing_roles: this.default_editing_roles,
         editor,
         block_editor_attributes:
-          editor !== 'rce'
+          editor === 'block_editor'
             ? {
                 version: '0.2',
                 blocks: undefined,
@@ -454,9 +449,10 @@ export default class WikiPageIndexView extends PaginatedCollectionView {
 
     json.block_editor_is_preferred = window.ENV.text_editor_preference === 'block_editor'
     json.rce_is_preferred = window.ENV.text_editor_preference === 'rce'
-    json.no_preferred_editor = window.ENV.text_editor_preference === null
+    json.no_preferred_editor = !json.block_editor_is_preferred && !json.rce_is_preferred
 
-    json.block_editor = ENV.EDITOR_FEATURE === 'block_editor'
+    json.block_editor =
+      ENV.EDITOR_FEATURE === 'block_editor' || ENV.EDITOR_FEATURE === 'block_content_editor'
     return json
   }
 }

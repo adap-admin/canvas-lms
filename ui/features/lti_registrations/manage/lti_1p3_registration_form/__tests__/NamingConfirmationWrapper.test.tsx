@@ -16,7 +16,6 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-import React from 'react'
 import {render, screen} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {NamingConfirmationWrapper} from '../components/NamingConfirmationWrapper'
@@ -85,9 +84,9 @@ describe('NamingConfirmationWrapper', () => {
       expect(el).toBeInTheDocument()
       // Defaults to the configuration's launch setting's text
       expect(el).toHaveAttribute('placeholder', 'Default Title')
-      // eslint-disable-next-line no-await-in-loop
+
       await userEvent.clear(el)
-      // eslint-disable-next-line no-await-in-loop
+
       await userEvent.type(el, 'New Name')
       expect(el).toHaveValue('New Name')
     }

@@ -232,6 +232,7 @@ class AuthenticationProvidersController < ApplicationController
   include Api::V1::AuthenticationProvider
 
   include HorizonMode
+
   before_action :load_canvas_career, only: [:index]
 
   # @API List authentication providers
@@ -941,7 +942,7 @@ class AuthenticationProvidersController < ApplicationController
         account_authorization_config_id: config.id,
         ldap_login_test: config.test_ldap_login(params[:username], params[:password])
       }
-      results << h.merge({ errors: config.errors.map { |attr, msg| { attr => msg } } })
+      results << h.merge({ errors: config.errors.map { |error| { error.attribute => error.message } } })
     end
 
     if results.empty?
@@ -958,7 +959,7 @@ class AuthenticationProvidersController < ApplicationController
   end
 
   def destroy_all
-    @account.authentication_providers.active.each(&:destroy)
+    @account.authentication_providers.active.filter { |ap| ap.visible_to?(@current_user) }.each(&:destroy)
     redirect_to :account_authentication_providers
   end
 

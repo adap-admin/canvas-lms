@@ -20,8 +20,15 @@ import 'jquery-migrate'
 import fakeENV from '@canvas/test-utils/fakeENV'
 import SpeedGrader from '../speed_grader'
 import '@canvas/jquery/jquery.ajaxJSON'
+import {setupServer} from 'msw/node'
+import {http, HttpResponse} from 'msw'
+
+const server = setupServer()
 
 describe('SpeedGrader Discussion', () => {
+  beforeAll(() => server.listen())
+  afterEach(() => server.resetHandlers())
+  afterAll(() => server.close())
   const requiredDOMFixtures = `
     <div id="hide-assignment-grades-tray"></div>
     <div id="post-assignment-grades-tray"></div>
@@ -70,9 +77,21 @@ describe('SpeedGrader Discussion', () => {
       },
     })
 
-    jest.spyOn(window.$, 'ajaxJSON').mockImplementation(() => Promise.resolve({}))
-    jest.spyOn(window.$, 'getJSON').mockImplementation(() => Promise.resolve({}))
+    server.use(
+      http.get('*', () => {
+        return HttpResponse.json({})
+      }),
+      http.post('*', () => {
+        return HttpResponse.json({})
+      }),
+      http.put('*', () => {
+        return HttpResponse.json({})
+      }),
+    )
+    // No need to mock getJSON since we're already using MSW for all network requests
     jest.spyOn(SpeedGrader.EG, 'domReady').mockImplementation(() => {})
+    jest.spyOn(SpeedGrader.EG, 'jsonReady').mockImplementation(() => {})
+    jest.spyOn(SpeedGrader.EG, 'setInitiallyLoadedStudent').mockImplementation(() => {})
     $appendSpy = jest.spyOn(window.$.fn, 'append')
 
     window.INST = {
@@ -86,6 +105,12 @@ describe('SpeedGrader Discussion', () => {
       id: 27,
       GROUP_GRADING_MODE: false,
       points_possible: 10,
+      context: {
+        students: [],
+        enrollments: [],
+        active_course_sections: [],
+      },
+      submissions: [],
     }
 
     SpeedGrader.EG.currentStudent = {

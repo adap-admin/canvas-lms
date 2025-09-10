@@ -88,76 +88,36 @@ describe SubAccountsController do
       expect(json["parent_account_id"]).to eq sub_account.id
       expect(json["name"]).to eq "Sub Sub-Account"
     end
+
+    it "returns an error when account name is blank" do
+      post "create", params: { account_id: @root_account.id,
+                               account: { name: "" } }
+
+      expect(response).to have_http_status(:bad_request)
+      json = json_parse(response.body)
+      expect(json["message"]).to eq "Account name is required"
+    end
+
+    it "returns an error when account name is nil" do
+      post "create", params: { account_id: @root_account.id,
+                               account: { name: nil } }
+
+      expect(response).to have_http_status(:bad_request)
+      json = json_parse(response.body)
+      expect(json["message"]).to eq "Account name is required"
+    end
+
+    it "returns an error when account name is missing" do
+      post "create", params: { account_id: @root_account.id,
+                               account: { default_storage_quota_mb: 100 } }
+
+      expect(response).to have_http_status(:bad_request)
+      json = json_parse(response.body)
+      expect(json["message"]).to eq "Account name is required"
+    end
   end
 
   describe "GET 'index'" do
-    it "preloads all necessary information" do
-      root_account = Account.create(name: "new account")
-      account_admin_user(active_all: true, account: root_account)
-      user_session(@user)
-
-      # no sub accounts or courses
-      sub_account_1 = root_account.sub_accounts.create!
-
-      # 2 courses, 1 deleted
-      sub_account_2 = root_account.sub_accounts.create!
-      Course.create!(account: sub_account_2)
-      Course.create!(account: sub_account_2) { |c| c.workflow_state = "deleted" }
-
-      # 1 course, 2 sections
-      sub_account_3 = root_account.sub_accounts.create!
-      course = Course.create!(account: sub_account_3)
-      course.course_sections.create!
-      course.course_sections.create!
-
-      # deeply nested sub account; sub_sub_account won't be visible
-      sub_account_4 = root_account.sub_accounts.create!
-      sub_sub_account = sub_account_4.sub_accounts.create!
-      sub_sub_sub_account = sub_sub_account.sub_accounts.create!
-      # add one more, then delete it; the count should remain the same
-      sub_sub_account.sub_accounts.create! { |sa| sa.workflow_state = "deleted" }
-
-      # 150 sub_accounts; these sub_accounts won't be visible
-      sub_account_5 = root_account.sub_accounts.create!
-      150.times { sub_account_5.sub_accounts.create! }
-      # give one of them a course (which previously triggered a bug)
-      Course.create!(account: sub_account_5.sub_accounts.last)
-      # add one more, then delete it; count should remain unchanged
-      sub_account_5.sub_accounts.create! { |sa| sa.workflow_state = "deleted" }
-
-      other_account = Account.create!
-      other_course = other_account.courses.create!
-
-      section = course.course_sections.create!
-      section.crosslist_to_course(other_course)
-
-      get "index", params: { account_id: root_account.id }
-
-      @accounts = assigns[:accounts]
-      expect(@accounts[root_account.id][:sub_account_count]).to eq 5
-      expect(@accounts[root_account.id][:course_count]).to eq 0
-      expect(@accounts[root_account.id][:sub_account_ids].sort).to eq [sub_account_1.id, sub_account_2.id, sub_account_3.id, sub_account_4.id, sub_account_5.id].sort
-
-      expect(@accounts[sub_account_1.id][:sub_account_count]).to eq 0
-      expect(@accounts[sub_account_1.id][:course_count]).to eq 0
-      expect(@accounts[sub_account_1.id][:sub_account_ids]).to eq []
-
-      expect(@accounts[sub_account_2.id][:sub_account_count]).to eq 0
-      expect(@accounts[sub_account_2.id][:course_count]).to eq 1
-
-      expect(@accounts[sub_account_3.id][:sub_account_count]).to eq 0
-      expect(@accounts[sub_account_3.id][:course_count]).to eq 1
-
-      expect(@accounts[sub_account_4.id][:sub_account_count]).to eq 1
-      expect(@accounts[sub_account_4.id][:sub_account_ids]).to eq [sub_sub_account.id]
-      expect(@accounts[sub_sub_account.id][:sub_account_count]).to eq 1
-      expect(@accounts[sub_sub_account.id][:sub_account_ids]).to eq []
-      expect(@accounts[sub_sub_sub_account.id]).to be_nil
-
-      expect(@accounts[sub_account_5.id][:sub_account_count]).to eq 150
-      expect(@accounts[sub_account_2.id][:sub_account_ids]).to eq []
-    end
-
     it "includes a root account when searching if requested" do
       root_account = Account.create(name: "account")
       sub_account = root_account.sub_accounts.create!(name: "sub account")

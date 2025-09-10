@@ -18,14 +18,17 @@
 
 import React from 'react'
 import {render, screen} from '@testing-library/react'
+import '@canvas/files/mockFilesENV'
 import TopLevelButtons from '../TopLevelButtons'
 import {
   FileManagementProvider,
   FileManagementContextProps,
 } from '../../../contexts/FileManagementContext'
 import {createMockFileManagementContext} from '../../../__tests__/createMockContext'
+import {RowsProvider} from '../../../contexts/RowsContext'
 import {MockedQueryClientProvider} from '@canvas/test-utils/query'
 import {queryClient} from '@canvas/query'
+import {mockRowsContext} from '../../FileFolderTable/__tests__/testUtils'
 
 const defaultProps = {
   isUserContext: false,
@@ -38,13 +41,25 @@ const renderComponent = (props?: any, context: Partial<FileManagementContextProp
   return render(
     <MockedQueryClientProvider client={queryClient}>
       <FileManagementProvider value={contextValue}>
-        <TopLevelButtons {...defaultProps} {...props} />
+        <RowsProvider value={mockRowsContext}>
+          <TopLevelButtons {...defaultProps} {...props} />
+        </RowsProvider>
       </FileManagementProvider>
     </MockedQueryClientProvider>,
   )
 }
 
 describe('TopLevelButtons', () => {
+  let originalENV: typeof ENV
+
+  beforeEach(() => {
+    originalENV = {...window.ENV}
+  })
+
+  afterEach(() => {
+    Object.assign(ENV, originalENV)
+  })
+
   it('renders "All My Files" button when isUserContext is false', () => {
     renderComponent()
 
@@ -137,6 +152,24 @@ describe('TopLevelButtons', () => {
     expect(externalToolsButton).not.toBeInTheDocument()
   })
 
+  it('does not render upload buttons when student access is restricted', () => {
+    ENV.FEATURES = {restrict_student_access: true}
+    ENV.current_user_roles = ['student']
+
+    const fileIndexMenuTools = [
+      {id: '1', title: 'Tool 1', base_url: 'http://tool1.com', icon_url: 'http://someurl.com'},
+    ]
+    renderComponent({}, {fileIndexMenuTools})
+
+    const uploadButton = screen.queryByText(/Upload/i)
+    const createFolderButton = screen.queryByText(/Folder/i)
+    const externalToolsButton = screen.queryByText(/external tools menu/i)
+
+    expect(uploadButton).not.toBeInTheDocument()
+    expect(createFolderButton).toBeInTheDocument()
+    expect(externalToolsButton).toBeInTheDocument()
+  })
+
   it('does not render external tools button when no tools', () => {
     renderComponent()
 
@@ -146,6 +179,7 @@ describe('TopLevelButtons', () => {
 
   it('renders switch to Old Files button when toggle flag is on', () => {
     ENV.FEATURES.files_a11y_rewrite_toggle = true
+    ENV.current_user_id = '12345'
     renderComponent()
     const switchButton = screen.getByText(/Switch to Old Files Page/i)
     expect(switchButton).toBeInTheDocument()
@@ -153,6 +187,15 @@ describe('TopLevelButtons', () => {
 
   it('does not render switch to Old Files button when toggle flag is off', () => {
     ENV.FEATURES.files_a11y_rewrite_toggle = false
+    ENV.current_user_id = '12345'
+    renderComponent()
+    const switchButton = screen.queryByText(/Switch to Old Files Page/i)
+    expect(switchButton).not.toBeInTheDocument()
+  })
+
+  it('does not render switch to Old Files button when user is anonymous', () => {
+    ENV.FEATURES.files_a11y_rewrite_toggle = true
+    ENV.current_user_id = null
     renderComponent()
     const switchButton = screen.queryByText(/Switch to Old Files Page/i)
     expect(switchButton).not.toBeInTheDocument()

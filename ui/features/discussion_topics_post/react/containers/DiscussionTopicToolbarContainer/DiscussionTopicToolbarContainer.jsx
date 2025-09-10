@@ -46,10 +46,8 @@ import DiscussionTopicTitleContainer from '../DiscussionTopicTitleContainer/Disc
 const I18n = createI18nScope('discussion_topic')
 
 const instUINavEnabled = () => window.ENV?.FEATURES?.instui_nav
-const discDefaultSortEnabled = () => window.ENV?.FEATURES?.discussion_default_sort
-const discDefaultExpandEnabled = () => window.ENV?.FEATURES?.discussion_default_expand
 const DiscussionTopicToolbarContainer = props => {
-  const {searchTerm, filter, sort, setSearchTerm, setFilter, setSort} = useContext(SearchContext)
+  const {searchTerm, filter, setSearchTerm, setFilter} = useContext(SearchContext)
   const {showTranslationControl} = useContext(DiscussionManagerUtilityContext)
   const [currentSearchValue, setCurrentSearchValue] = useState(searchTerm || '')
 
@@ -74,19 +72,13 @@ const DiscussionTopicToolbarContainer = props => {
   }
 
   const onSortClick = () => {
-    let newOrder = null
-    if (sort === null) {
-      newOrder = props.discussionTopic.participant.sortOrder === 'asc' ? 'desc' : 'asc'
-    } else {
-      newOrder = sort === 'asc' ? 'desc' : 'asc'
-    }
+    const newOrder = props.discussionTopic.participant.sortOrder === 'asc' ? 'desc' : 'asc'
     updateDiscussionTopicParticipant({
       variables: {
         discussionTopicId: props.discussionTopic._id,
         sortOrder: newOrder,
       },
-    }).then(() => {
-      setSort(newOrder)
+      refetchQueries: ['GetDiscussionQuery'],
     })
   }
   const onExpandCollapseClick = bool => {
@@ -99,44 +91,12 @@ const DiscussionTopicToolbarContainer = props => {
   }
 
   const renderSort = () => {
-    if (discDefaultSortEnabled) {
-      return (
-        <SortOrderDropDown
-          isLocked={props.discussionTopic.sortOrderLocked}
-          selectedSortType={props.sortDirection}
-          onSortClick={props.onSortClick}
-        />
-      )
-    }
     return (
-      <Tooltip
-        renderTip={props.sortDirection === 'desc' ? I18n.t('Newest First') : I18n.t('Oldest First')}
-        width="78px"
-        data-testid="sortButtonTooltip"
-      >
-        <span className="discussions-sort-button">
-          <Button
-            style={{width: '100%'}}
-            display="block"
-            onClick={props.onSortClick}
-            renderIcon={
-              props.sortDirection === 'desc' ? (
-                <IconArrowDownLine data-testid="DownArrow" />
-              ) : (
-                <IconArrowUpLine data-testid="UpArrow" />
-              )
-            }
-            data-testid="sortButton"
-          >
-            {I18n.t('Sort')}
-            <ScreenReaderContent>
-              {props.sortDirection === 'asc'
-                ? I18n.t('Sorted by Ascending')
-                : I18n.t('Sorted by Descending')}
-            </ScreenReaderContent>
-          </Button>
-        </span>
-      </Tooltip>
+      <SortOrderDropDown
+        isLocked={props.discussionTopic.sortOrderLocked}
+        selectedSortType={props.sortDirection}
+        onSortClick={props.onSortClick}
+      />
     )
   }
 
@@ -176,7 +136,7 @@ const DiscussionTopicToolbarContainer = props => {
             </Flex.Item>
             <Flex.Item id="Main">
               <DiscussionPostButtonsToolbar
-                isAdmin={props.discussionTopic.permissions.readAsAdmin}
+                canViewGroupPages={props.discussionTopic.permissions.viewGroupPages}
                 canEdit={props.discussionTopic.permissions.update}
                 childTopics={getGroupsMenuTopics()}
                 selectedView={filter}
@@ -203,8 +163,6 @@ const DiscussionTopicToolbarContainer = props => {
                 breakpoints={props.breakpoints}
                 isSortOrderLocked={props.discussionTopic.sortOrderLocked}
                 isExpandedLocked={props.discussionTopic.expandedLocked}
-                discDefaultSortEnabled={discDefaultSortEnabled()}
-                discDefaultExpandEnabled={discDefaultExpandEnabled()}
                 showAssignTo={
                   !props.discussionTopic.isAnnouncement &&
                   props.discussionTopic.contextType === 'Course' &&
@@ -215,44 +173,33 @@ const DiscussionTopicToolbarContainer = props => {
               />
             </Flex.Item>
           </Flex>
-          {!window.ENV?.FEATURES?.discussion_default_sort ? (
-            !hideStudentNames && (
-              <DiscussionPostSearchTool
-                discussionAnonymousState={props.discussionTopic.anonymousState}
-                onSearchChange={value => setCurrentSearchValue(value)}
-                searchTerm={currentSearchValue}
-                breakpoints={props.breakpoints}
-              />
-            )
-          ) : (
-            <Flex
-              direction={props.breakpoints.mobileOnly ? 'column' : 'row'}
-              wrap="wrap"
-              gap={props.breakpoints.mobileOnly ? '0' : 'small'}
-              width="100%"
-              height="100%"
-              padding="xxx-small 0"
+          <Flex
+            direction={props.breakpoints.mobileOnly ? 'column' : 'row'}
+            wrap="wrap"
+            gap={props.breakpoints.mobileOnly ? '0' : 'small'}
+            width="100%"
+            height="100%"
+            padding="xxx-small 0"
+          >
+            <Flex.Item shouldGrow={true} shouldShrink={true}>
+              {!hideStudentNames && (
+                <DiscussionPostSearchTool
+                  discussionAnonymousState={props.discussionTopic.anonymousState}
+                  onSearchChange={value => setCurrentSearchValue(value)}
+                  searchTerm={currentSearchValue}
+                  breakpoints={props.breakpoints}
+                />
+              )}
+            </Flex.Item>
+            <Flex.Item
+              shouldGrow={false}
+              shouldShrink={true}
+              width={props.breakpoints.mobileOnly ? '100%' : 'fit-content'}
+              padding={props.breakpoints.mobileOnly ? 'xx-small' : 'xxx-small'}
             >
-              <Flex.Item shouldGrow={true} shouldShrink={true}>
-                {!hideStudentNames && (
-                  <DiscussionPostSearchTool
-                    discussionAnonymousState={props.discussionTopic.anonymousState}
-                    onSearchChange={value => setCurrentSearchValue(value)}
-                    searchTerm={currentSearchValue}
-                    breakpoints={props.breakpoints}
-                  />
-                )}
-              </Flex.Item>
-              <Flex.Item
-                shouldGrow={false}
-                shouldShrink={true}
-                width={props.breakpoints.mobileOnly ? '100%' : 'fit-content'}
-                padding={props.breakpoints.mobileOnly ? 'xx-small' : 'xxx-small'}
-              >
-                {renderSort()}
-              </Flex.Item>
-            </Flex>
-          )}
+              {renderSort()}
+            </Flex.Item>
+          </Flex>
         </>
       ) : (
         <>
@@ -260,7 +207,7 @@ const DiscussionTopicToolbarContainer = props => {
             <h1>{props.discussionTopic.title}</h1>
           </ScreenReaderContent>
           <DiscussionPostToolbar
-            isAdmin={props.discussionTopic.permissions.readAsAdmin}
+            canViewGroupPages={props.discussionTopic.permissions.viewGroupPages}
             canEdit={props.discussionTopic.permissions.update}
             childTopics={getGroupsMenuTopics()}
             selectedView={filter}
@@ -286,8 +233,6 @@ const DiscussionTopicToolbarContainer = props => {
             isCheckpointed={props?.discussionTopic?.assignment?.checkpoints?.length > 0}
             isSortOrderLocked={props.discussionTopic.sortOrderLocked}
             isExpandedLocked={props.discussionTopic.expandedLocked}
-            discDefaultSortEnabled={discDefaultSortEnabled()}
-            discDefaultExpandEnabled={discDefaultExpandEnabled()}
             isAnnouncement={props.discussionTopic.isAnnouncement}
             showAssignTo={
               !props.discussionTopic.isAnnouncement &&

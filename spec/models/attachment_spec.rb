@@ -115,6 +115,26 @@ describe Attachment do
         expect(get(attachment.public_url)).to be_routable
       end
     end
+
+    context "with the :disable_file_verifier_access flag off" do
+      before(:once) { @course.root_account.disable_feature!(:file_association_access) }
+
+      it "returns a URL with a uuid verifier" do
+        attachment = attachment_with_context(@course)
+        expect(attachment.public_url).to end_with("/files/#{attachment.id}/download?verifier=#{attachment.uuid}")
+      end
+    end
+
+    context "with the :disable_file_verifier_access flag on" do
+      before(:once) { @course.root_account.enable_feature!(:file_association_access) }
+
+      it "returns a URL with with a jwt verifier" do
+        attachment = attachment_with_context(@course)
+        md = attachment.public_url(user: @teacher).match(%r{/files/#{attachment.id}/download\?verifier=(.+)$})
+
+        expect(CanvasSecurity.decode_jwt(md[1])).to_not be_nil
+      end
+    end
   end
 
   context "public_url InstFS storage" do
@@ -176,6 +196,7 @@ describe Attachment do
 
   context "crocodoc" do
     include HmacHelper
+
     let_once(:user) { user_model }
     let_once(:course) { course_model }
     let_once(:student) do
@@ -345,7 +366,7 @@ describe Attachment do
       it "prefers crocodoc when annotation is requested and canvadocs can't annotate" do
         configure_crocodoc
         configure_canvadocs "annotations_supported" => false
-        stub_const("Canvadoc::DEFAULT_MIME_TYPES", (Canvadoc::DEFAULT_MIME_TYPES + ["application/blah"]))
+        stub_const("Canvadoc::DEFAULT_MIME_TYPES", Canvadoc::DEFAULT_MIME_TYPES + ["application/blah"])
 
         crocodocable = crocodocable_attachment_model
         canvadocable = canvadocable_attachment_model content_type: "application/blah"
@@ -846,7 +867,7 @@ describe Attachment do
         Attachment.class_variable_set :@@base_file_removed_uuids, nil if Attachment.class_variable_defined? :@@base_file_removed_uuids
       end
 
-      include_examples "destroy_content_and_replace"
+      it_behaves_like "destroy_content_and_replace"
 
       it "only uploads the replacement file to inst-fs once" do
         instfs_uuid = "1234-abcd"
@@ -922,14 +943,14 @@ describe Attachment do
     end
 
     context "s3 storage" do
-      include_examples "purgatory"
-      include_examples "destroy_content_and_replace"
+      it_behaves_like "purgatory"
+      it_behaves_like "destroy_content_and_replace"
       before { s3_storage! }
     end
 
     context "local storage" do
-      include_examples "purgatory"
-      include_examples "destroy_content_and_replace"
+      it_behaves_like "purgatory"
+      it_behaves_like "destroy_content_and_replace"
       before { local_storage! }
     end
   end
@@ -1871,7 +1892,8 @@ describe Attachment do
           id: 1,
           context: content_export,
           display_name: "attachment",
-          uuid: SecureRandom.uuid
+          uuid: SecureRandom.uuid,
+          root_account: @course.root_account
         )
       end
 
@@ -1884,7 +1906,8 @@ describe Attachment do
           id: 1,
           context: @course,
           display_name: "attachment",
-          uuid: SecureRandom.uuid
+          uuid: SecureRandom.uuid,
+          root_account: @course.root_account
         )
       end
 
@@ -2860,7 +2883,7 @@ describe Attachment do
           end
         end
 
-        include_examples "non-streaming integrity_check"
+        it_behaves_like "non-streaming integrity_check"
       end
     end
 
@@ -2874,7 +2897,7 @@ describe Attachment do
           allow(@attachment).to receive(:full_filename).and_return(file_fixture("good_data.txt").to_s)
         end
 
-        include_examples "non-streaming integrity_check"
+        it_behaves_like "non-streaming integrity_check"
       end
     end
   end
@@ -3522,6 +3545,57 @@ describe Attachment do
     it "returns soft-deleted media objects" do
       @media_object.destroy
       expect(@attachment.media_object_by_media_id).to eq @media_object
+    end
+  end
+
+  describe "used_in_submission_history?" do
+    before do
+      course_with_student
+      @assignment = assignment_model(course: @course)
+      @att = attachment_model(context: @user)
+    end
+
+    it "returns true when the attachment is submitted" do
+      @assignment.submit_homework(
+        @user,
+        attachments: [@att],
+        submission_type: "online_upload"
+      )
+
+      expect(@att.used_in_submission_history?(@course)).to be true
+    end
+
+    it "returns false when the attachment is not used in any submissions" do
+      other_attachment = attachment_model(context: @user)
+      @assignment.submit_homework(
+        @user,
+        attachments: [other_attachment],
+        submission_type: "online_upload"
+      )
+
+      expect(@att.used_in_submission_history?(@course)).to be false
+    end
+
+    it "returns false when there are no submissions" do
+      expect(@att.used_in_submission_history?(@course)).to be false
+    end
+
+    it "returns true if attachment is used in an earlier version but not current submission" do
+      other_attachment = attachment_model(context: @user)
+      Timecop.freeze(1.second.ago) do
+        @assignment.submit_homework(
+          @user,
+          attachments: [@att],
+          submission_type: "online_upload"
+        )
+      end
+      @assignment.submit_homework(
+        @user,
+        attachments: [other_attachment],
+        submission_type: "online_upload"
+      )
+
+      expect(@att.used_in_submission_history?(@course)).to be true
     end
   end
 end

@@ -30,6 +30,8 @@ import '@testing-library/jest-dom/extend-expect'
 
 const originalState = store.getState()
 
+window.ENV.SETTINGS = {}
+
 describe('Gradebook', () => {
   beforeEach(() => {
     fetchMock.mock('*', 200)
@@ -331,10 +333,9 @@ describe('ProgressBar for loading data', () => {
       />,
     )
 
-    expect(getByRole('progressbar')).toHaveAttribute(
-      'aria-valuetext',
-      'Loading Gradebook submissions 0 / 60000',
-    )
+    const progressBar = getByRole('progressbar')
+    expect(progressBar).toHaveAttribute('aria-label', 'Loading Gradebook submissions')
+    expect(progressBar).toHaveAttribute('aria-valuetext', '0 / 60000')
   })
 })
 

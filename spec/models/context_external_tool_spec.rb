@@ -65,6 +65,101 @@ describe ContextExternalTool do
     end
   end
 
+  describe "available_in_context?" do
+    let_once(:account) { account_model }
+    let_once(:registration) { lti_registration_with_tool(account:) }
+    let_once(:tool) { registration.new_external_tool(account) }
+
+    context "with the lti_registrations_next flag off" do
+      before do
+        account.disable_feature!(:lti_registrations_next)
+      end
+
+      it "returns true" do
+        expect(tool.available_in_context?(account)).to be true
+      end
+
+      it "returns true even if the tool is not set to available" do
+        tool.primary_context_control.update!(available: false)
+        expect(tool.available_in_context?(account)).to be true
+      end
+    end
+
+    it "returns true for 1.1 tools" do
+      lti_1_1_tool = external_tool_model(context: account)
+      expect(lti_1_1_tool.available_in_context?(account)).to be true
+    end
+
+    it "returns true if the tool is set to available" do
+      expect(tool.available_in_context?(account)).to be true
+    end
+
+    it "returns false if the tool is set to unavailable" do
+      tool.primary_context_control.update!(available: false)
+
+      expect(tool.available_in_context?(account)).to be false
+    end
+
+    it "ignores context controls associated with other tools from the same registration" do
+      duplicate_tool = registration.new_external_tool(account)
+      duplicate_tool.primary_context_control.update!(available: false)
+
+      expect(tool.available_in_context?(account)).to be true
+    end
+
+    it "sends an error to sentry if no context control is found" do
+      tool.context_controls.each do |control|
+        control.suspend_callbacks { control.destroy_permanently! }
+      end
+
+      sentry_scope = double(Sentry::Scope)
+      expect(Sentry).to receive(:with_scope).and_yield(sentry_scope)
+      expect(sentry_scope).to receive(:set_tags).with(context_id: account.global_id)
+      expect(sentry_scope).to receive(:set_tags).with(lti_registration_id: tool.lti_registration.global_id)
+      expect(sentry_scope).to receive(:set_context).with("tool", tool.global_id)
+
+      expect(tool.available_in_context?(account)).to be true
+    end
+  end
+
+  describe "#primary_context_control" do
+    subject { tool.primary_context_control }
+
+    let_once(:account) { account_model }
+    let_once(:registration) { lti_registration_with_tool(account:) }
+    let_once(:tool) { registration.deployments.first }
+
+    it { is_expected.to be_present }
+
+    it "returns the primary control for the tool" do
+      expect(subject).to be_present
+      expect(subject.account_id).to eq account.id
+    end
+
+    context "when the contexts are not in order" do
+      before do
+        primary_control = tool.primary_context_control.dup
+        Lti::ContextControl.suspend_callbacks do
+          tool.primary_context_control.destroy_permanently!
+        end
+
+        subaccount = account_model(parent_account: account)
+        Lti::ContextControl.create!(
+          account: subaccount,
+          registration:,
+          deployment: tool
+        )
+        primary_control.save!
+      end
+
+      it "returns the primary control for the tool" do
+        expect(subject).to be_present
+        expect(subject.account_id).to eq account.id
+        expect(subject.workflow_state).to eq "active"
+      end
+    end
+  end
+
   describe "#permission_given?" do
     subject { tool.permission_given?(launch_type, user, context) }
 
@@ -2398,27 +2493,34 @@ describe ContextExternalTool do
 
     describe "#feature_flag_enabled?" do
       let(:tool) do
-        analytics_2_tool_factory
+        admin_analytics_tool_factory
       end
 
-      it "returns true if the feature is enabled in context" do
+      it "returns true if the feature is enabled in course context" do
         @course.enable_feature!(:analytics_2)
         expect(tool.feature_flag_enabled?(@course)).to be true
       end
 
-      it "returns true if the feature is enabled in higher context" do
-        Account.default.enable_feature!(:analytics_2)
-        expect(tool.feature_flag_enabled?(@course)).to be true
+      it "returns true if the feature is enabled in account context" do
+        @account = account_model
+        @account.enable_feature!(:admin_analytics)
+        expect(tool.feature_flag_enabled?(@account)).to be true
+      end
+
+      it "returns false if the feature is disabled in course context" do
+        expect(tool.feature_flag_enabled?(@course)).to be false
+      end
+
+      it "returns false if the feature is disabled in account context" do
+        @account = account_model
+        expect(tool.feature_flag_enabled?(@account)).to be false
       end
 
       it "checks the feature flag in the tool context if none provided" do
-        Account.default.enable_feature!(:analytics_2)
+        @account = account_model
+        @account.enable_feature!(:admin_analytics)
+        tool.update!(context: @account)
         expect(tool.feature_flag_enabled?).to be true
-      end
-
-      it "returns false if the feature is disabled" do
-        expect(tool.feature_flag_enabled?(@course)).to be false
-        expect(tool.feature_flag_enabled?).to be false
       end
 
       it "returns true if called on tools that aren't mapped to feature flags" do
@@ -3254,7 +3356,7 @@ describe ContextExternalTool do
       end
     end
 
-    context "when the tool is already existing" do
+    context "when the tool already exists" do
       before do
         subject.save
         run_jobs
@@ -3309,6 +3411,86 @@ describe ContextExternalTool do
     end
   end
 
+  describe "#destroy" do
+    subject { deployment.destroy }
+
+    let_once(:registration) { lti_registration_with_tool(account:) }
+    let_once(:account) { account_model }
+    let_once(:deployment) do
+      registration.deployments.first
+    end
+
+    it "soft-deletes the tool and it's context controls" do
+      expect { subject }.to change { deployment.reload.workflow_state }.to("deleted")
+      expect(deployment.context_controls.reload.pluck(:workflow_state))
+        .to all(eq("deleted"))
+    end
+
+    context "when the tool has lti_asset_processor_eula_acceptances" do
+      before(:once) do
+        lti_asset_processor_eula_model(context_external_tool: deployment)
+      end
+
+      it "soft-deletes the tool and its lti_asset_processor_eula_acceptances" do
+        expect { subject }.to change { deployment.reload.workflow_state }.to("deleted")
+        expect(deployment.lti_asset_processor_eula_acceptances.reload.pluck(:workflow_state))
+          .to all(eq("deleted"))
+      end
+    end
+
+    context "when the tool has lti_notice_handlers" do
+      before(:once) do
+        lti_notice_handler_model(context_external_tool: deployment)
+      end
+
+      it "soft-deletes the tool and its lti_notice_handlers" do
+        expect { subject }.to change { deployment.reload.workflow_state }.to("deleted")
+        expect(deployment.lti_notice_handlers.reload.pluck(:workflow_state))
+          .to all(eq("deleted"))
+      end
+    end
+
+    context "when the tool has lti_asset_processors" do
+      before(:once) do
+        course = course_model(account:)
+        lti_asset_processor_model(context_external_tool: deployment, assignment_opts: { context: course })
+      end
+
+      it "soft-deletes the tool and its lti_asset_processors" do
+        expect { subject }.to change { deployment.reload.workflow_state }.to("deleted")
+        expect(deployment.lti_asset_processors.reload.pluck(:workflow_state))
+          .to all(eq("deleted"))
+      end
+    end
+
+    context "when the tool has lots of controls" do
+      let_once(:subaccount1) { account_model(parent_account: account) }
+      let_once(:subaccount2) { account_model(parent_account: account) }
+      let_once(:subcourse) { course_model(account: subaccount1) }
+
+      before(:once) do
+        Lti::ContextControl.create!(account: subaccount1,
+                                    registration:,
+                                    deployment:,
+                                    workflow_state: "active")
+        Lti::ContextControl.create!(account: subaccount2,
+                                    registration:,
+                                    deployment:,
+                                    workflow_state: "active")
+        Lti::ContextControl.create!(course: subcourse,
+                                    registration:,
+                                    deployment:,
+                                    workflow_state: "active")
+      end
+
+      it "soft-deletes all controls" do
+        subject
+        expect(deployment.context_controls.reload.pluck(:workflow_state))
+          .to all(eq("deleted"))
+      end
+    end
+  end
+
   describe "#can_access_content_tag?" do
     it "returns true for a 1.1 content tag with the same tool" do
       tool = external_tool_model
@@ -3354,6 +3536,42 @@ describe ContextExternalTool do
     it "returns the correct EULA URL for the tool" do
       expected_url = "http://#{tool.context.root_account.environment_specific_domain}/api/lti/asset_processor_eulas/#{tool.id}"
       expect(tool.asset_processor_eula_url).to eq(expected_url)
+    end
+  end
+
+  describe "eula fields" do
+    let(:tool) do
+      ContextExternalTool.create!(
+        context: @root_account,
+        name: "EULA Tool",
+        consumer_key: "key",
+        shared_secret: "secret",
+        url: "http://www.tool.com/main_launch",
+        settings: {
+          ActivityAssetProcessor: { enabled: true, eula: }.compact
+        }
+      )
+    end
+    let(:eula) { nil }
+
+    context "when the eula object is not present" do
+      it { expect(tool.eula_enabled?).to be false }
+      it { expect(tool.eula_launch_url).to eq "http://www.tool.com/main_launch" }
+      it { expect(tool.eula_custom_fields).to eq({}) }
+    end
+
+    context "when eula fields are present" do
+      let(:eula) do
+        {
+          enabled: true,
+          target_link_uri: "http://www.tool.com/eula_launch",
+          custom_fields: { "field1" => "value1" }
+        }
+      end
+
+      it { expect(tool.eula_enabled?).to be true }
+      it { expect(tool.eula_launch_url).to eq "http://www.tool.com/eula_launch" }
+      it { expect(tool.eula_custom_fields).to eq({ "field1" => "value1" }) }
     end
   end
 end

@@ -25,6 +25,7 @@ import Criterion from './Criterion'
 import {getSavedComments} from './helpers'
 import {roundIfWhole} from './Points'
 import {rubricAssessmentShape, rubricAssociationShape, rubricShape} from './types'
+import AiUsageButton from './components/AiUsageButton'
 
 const I18n = createI18nScope('edit_rubricRubric')
 
@@ -50,18 +51,17 @@ const totalAssessingString = (score, possible) =>
 const HiddenTableRow = ({children}) => <tr style={{visibility: 'collapse'}}>{children}</tr>
 HiddenTableRow.displayName = 'Row'
 
-const Rubric = props => {
-  const {
-    allowExtraCredit,
-    customRatings,
-    onAssessmentChange,
-    rubric,
-    rubricAssessment,
-    rubricAssociation,
-    isSummary,
-    flexWidth,
-  } = props
-
+const Rubric = ({
+  allowExtraCredit = false,
+  customRatings = [],
+  onAssessmentChange = null,
+  rubric,
+  rubricAssessment = null,
+  rubricAssociation = {},
+  isAiEvaluated = false,
+  isSummary = false,
+  flexWidth = false,
+}) => {
   const tableRef = useRef()
   const [narrowColWidths, setNarrowColWidths] = useState(undefined)
 
@@ -195,7 +195,10 @@ const Rubric = props => {
           <HiddenTableRow>{headingCells}</HiddenTableRow>
           <Table.Row>
             <Table.ColHeader id="rubric-title" colSpan={numColumns}>
-              {rubric.title}
+              <Flex justifyItems="space-between" alignItems="center" padding="0">
+                {rubric.title}
+                {isAiEvaluated && <AiUsageButton />}
+              </Flex>
             </Table.ColHeader>
           </Table.Row>
           <Table.Row>{headingCells}</Table.Row>
@@ -232,16 +235,6 @@ Rubric.propTypes = {
   rubricAssociation: PropTypes.shape(rubricAssociationShape),
   isSummary: PropTypes.bool,
   flexWidth: PropTypes.bool,
-}
-
-Rubric.defaultProps = {
-  allowExtraCredit: false,
-  customRatings: [],
-  onAssessmentChange: null,
-  rubricAssessment: null,
-  rubricAssociation: {},
-  isSummary: false,
-  flexWidth: false,
 }
 
 export default Rubric

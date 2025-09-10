@@ -19,8 +19,6 @@
 #
 
 class User < ActiveRecord::Base
-  self.ignored_columns += ["last_user_note", "page_views_count"]
-
   GRAVATAR_PATTERN = %r{^https?://[a-zA-Z0-9.-]+\.gravatar\.com/}
   MAX_ROOT_ACCOUNT_ID_SYNC_ATTEMPTS = 5
   MINIMAL_COLUMNS_TO_SAVE = %i[avatar_image_source
@@ -69,6 +67,7 @@ class User < ActiveRecord::Base
 
   serialize :preferences
   include TimeZoneHelper
+
   time_zone_attribute :time_zone
   include Workflow
   include UserPreferenceValue::UserMethods # include after other callbacks are defined
@@ -160,12 +159,14 @@ class User < ActiveRecord::Base
   has_many :notification_endpoints, -> { merge(AccessToken.active) }, through: :access_tokens, multishard: true
   has_many :context_external_tools, -> { order(:name) }, as: :context, inverse_of: :context, dependent: :destroy
   has_many :lti_results, inverse_of: :user, class_name: "Lti::Result", dependent: :destroy
+  has_many :lti_registration_history_entries, inverse_of: :created_by, class_name: "Lti::RegistrationHistoryEntry", foreign_key: "created_by_id"
 
   has_many :student_enrollments
   has_many :ta_enrollments
   has_many :teacher_enrollments, -> { where(enrollments: { type: "TeacherEnrollment" }) }, class_name: "TeacherEnrollment"
   has_many :all_submissions, -> { preload(:assignment, :submission_comments).order(updated_at: :desc) }, class_name: "Submission", dependent: :destroy
   has_many :submissions, -> { active.preload(:assignment, :submission_comments, :grading_period).order(updated_at: :desc) }
+  has_many :group_submissions, inverse_of: :real_submitter, class_name: "Submission", foreign_key: :real_submitter_id, dependent: :nullify
   has_many :pseudonyms, -> { ordered }, dependent: :destroy
   has_many :active_pseudonyms, -> { where("pseudonyms.workflow_state<>'deleted'") }, class_name: "Pseudonym"
   has_many :pseudonym_accounts, source: :account, through: :pseudonyms
@@ -177,6 +178,7 @@ class User < ActiveRecord::Base
   has_many :discussion_entries
   has_many :discussion_entry_drafts, inverse_of: :user
   has_many :discussion_entry_versions, inverse_of: :user
+  has_many :discussion_topic_participants, dependent: :destroy
   has_many :all_attachments, as: "context", class_name: "Attachment"
   has_many :folders, -> { order("folders.name") }, as: :context, inverse_of: :context
   has_many :submissions_folders, -> { where.not(folders: { submission_context_code: nil }) }, as: :context, inverse_of: :context, class_name: "Folder"
@@ -184,8 +186,8 @@ class User < ActiveRecord::Base
   has_many :calendar_events, -> { preload(:parent_event) }, as: :context, inverse_of: :context, dependent: :destroy
   has_many :eportfolios, dependent: :destroy
   has_many :quiz_submissions, dependent: :destroy, class_name: "Quizzes::QuizSubmission"
-  has_many :dashboard_messages, -> { where(to: "dashboard", workflow_state: "dashboard").order("created_at DESC") }, class_name: "Message", dependent: :destroy
-  has_many :user_services, -> { order("created_at") }, dependent: :destroy
+  has_many :dashboard_messages, -> { where(to: "dashboard", workflow_state: "dashboard").order(created_at: :desc) }, class_name: "Message", dependent: :destroy
+  has_many :user_services, -> { order(:created_at) }, dependent: :destroy
   has_many :rubric_associations, -> { preload(:rubric).order(created_at: :desc) }, as: :context, inverse_of: :context
   has_many :rubrics
   has_many :context_rubrics, as: :context, inverse_of: :context, class_name: "Rubric"
@@ -275,22 +277,35 @@ class User < ActiveRecord::Base
   has_many :quiz_migration_alerts, dependent: :destroy
   has_many :custom_data, class_name: "CustomData"
 
+  has_many :assessor_allocation_rules,
+           class_name: "AllocationRule",
+           foreign_key: "assessor_id",
+           dependent: :destroy,
+           inverse_of: :assessor
+
+  has_many :assessee_allocation_rules,
+           class_name: "AllocationRule",
+           foreign_key: "assessee_id",
+           dependent: :destroy,
+           inverse_of: :assessee
+
   belongs_to :otp_communication_channel, class_name: "CommunicationChannel"
 
   belongs_to :merged_into_user, class_name: "User"
 
   include StickySisFields
+
   are_sis_sticky :name, :sortable_name, :short_name, :pronouns
 
   include FeatureFlags
 
   def conversations
     # i.e. exclude any where the user has deleted all the messages
-    all_conversations.visible.order("last_message_at DESC, conversation_id DESC")
+    all_conversations.visible.order(last_message_at: :desc, conversation_id: :desc)
   end
 
   def starred_conversations
-    all_conversations.order("updated_at DESC, conversation_id DESC").starred
+    all_conversations.order(updated_at: :desc, conversation_id: :desc).starred
   end
 
   def page_views(options = {})
@@ -450,7 +465,7 @@ class User < ActiveRecord::Base
     end
     scope.select("MIN(#{Enrollment.type_rank_sql(:student)}) AS enrollment_rank")
          .group(User.connection.group_by(User))
-         .order("enrollment_rank")
+         .order(:enrollment_rank)
          .order_by_sortable_name
   end
 
@@ -493,6 +508,7 @@ class User < ActiveRecord::Base
                 :require_self_enrollment_code,
                 :self_enrollment_code,
                 :self_enrollment_course,
+                :self_enrollment_section,
                 :validation_root_account,
                 :sortable_name_explicitly_set
   attr_reader :self_enrollment
@@ -1535,7 +1551,8 @@ class User < ActiveRecord::Base
   end
 
   def allows_user_to_remove_from_account?(account, other_user)
-    check_pseudonym = pseudonym
+    check_pseudonym = pseudonyms_visible_to(other_user).min_by { |p| [p.position, p.id] }
+
     check_pseudonym ||= Pseudonym.new(account:, user: self) if associated_accounts.exists?
     check_pseudonym&.grants_right?(other_user, :delete) &&
       (check_pseudonym&.grants_right?(other_user, :manage_sis) ||
@@ -1697,13 +1714,56 @@ class User < ActiveRecord::Base
     avatar_setting ||= "enabled"
     fallback = use_fallback ? self.class.avatar_fallback_url(fallback, request) : nil
     if avatar_setting == "enabled" || (avatar_setting == "enabled_pending" && avatar_approved?) || (avatar_setting == "sis_only")
-      @avatar_url ||= avatar_image_url
+      @avatar_url ||= avatar_location(avatar_image_url)
     end
     @avatar_url ||= fallback if avatar_image_source == "no_pic"
     if (avatar_setting == "enabled") && (avatar_image_source == "gravatar")
       @avatar_url ||= gravatar_url(size, fallback, request)
     end
     @avatar_url ||= fallback
+  end
+
+  def avatar_location(image_url)
+    url = image_url
+    if associated_root_accounts.any? { |a| a.feature_enabled?(:file_association_access) } &&
+       %w[attachment external].include?(avatar_image_source)
+      uri = URI.parse(image_url)
+      attachment_id = get_attachment_id_from_known_avatar_paths(uri.path)
+      if attachment_id
+        params = URI.decode_www_form(uri.query || "")
+        params << ["location", "avatar_#{id}"]
+        uri.query = URI.encode_www_form(params)
+        url = uri.to_s
+      end
+    end
+    url
+  end
+
+  # returns the attachment id specified in the path, or nil if there is no match
+  def get_attachment_id_from_known_avatar_paths(uri_path)
+    md = %r{/images/thumbnails/(\d+(?:~\d+)?)$}.match(uri_path)
+    md ||= %r{/files/(\d+(?:~\d+)?)/download$}.match(uri_path)
+    Shard.integral_id_for(md[1]) if md
+  end
+  private :get_attachment_id_from_known_avatar_paths
+
+  def allow_avatar_access?(attachment)
+    return false unless attachment
+    return false unless %w[attachment external].include?(avatar_image_source)
+
+    avatar_attachment == attachment && avatar_attachment.grants_any_right?(self, :read, :download)
+  end
+
+  # Returns the Attachment record for the file in user's avatar, or nil if the user does not have an avatar. It does no
+  # permission checking, it just goes and finds the attachment.
+  def avatar_attachment
+    return nil unless %w[attachment external].include?(avatar_image_source) && avatar_image_url
+
+    uri = URI.parse(avatar_image_url)
+    attachment_id = get_attachment_id_from_known_avatar_paths(uri.path)
+    return nil unless attachment_id
+
+    Attachment.find_by(id: attachment_id)
   end
 
   def avatar_path
@@ -1756,7 +1816,7 @@ class User < ActiveRecord::Base
   end
 
   scope :with_avatar_state, lambda { |state|
-    scope = where.not(avatar_image_url: nil).order("avatar_image_updated_at DESC")
+    scope = where.not(avatar_image_url: nil).order(avatar_image_updated_at: :desc)
     if state == "any"
       scope.where("avatar_state IS NOT NULL AND avatar_state<>'none'")
     else
@@ -1947,13 +2007,17 @@ class User < ActiveRecord::Base
   def can_see_dyslexic_font_feature_flag?(session)
     can_read_site_admin = Account.site_admin.grants_right?(@current_user, session, :read)
 
-    !!lookup_feature_flag(
+    ff = lookup_feature_flag(
       "use_dyslexic_font",
       override_hidden: can_read_site_admin,
       include_shadowed: can_read_site_admin,
-      skip_cache: false,
-      hide_inherited_enabled: true
+      skip_cache: false
     )
+
+    return false unless ff
+    return false if ff.enabled? && ff.locked?(self)
+
+    true
   end
 
   def auto_show_cc?
@@ -2070,7 +2134,9 @@ class User < ActiveRecord::Base
     return if @self_enrolling # avoid infinite recursion when enrolling across shards (pseudonym creation + shard association stuff)
 
     @self_enrolling = true
-    @self_enrollment = @self_enrollment_course.self_enroll_student(self, skip_pseudonym: @just_created, skip_touch_user: true)
+    enrollment_options = { skip_pseudonym: @just_created, skip_touch_user: true }
+    enrollment_options[:section] = @self_enrollment_section if @self_enrollment_section
+    @self_enrollment = @self_enrollment_course.self_enroll_student(self, enrollment_options)
     @self_enrolling = false
   end
 
@@ -2320,6 +2386,15 @@ class User < ActiveRecord::Base
     end
   end
 
+  def teacher_enrollment?
+    return @_teacher_enrollment if defined?(@_teacher_enrollment)
+
+    @_teacher_enrollment = Rails.cache.fetch_with_batched_keys(["has_teacher_enrollment", ApplicationController.region].cache_key, batch_object: self, batched_keys: :enrollments) do
+      enrollments.shard(in_region_associated_shards).where(type: %w[TeacherEnrollment])
+                 .where.not(workflow_state: %w[rejected inactive deleted]).exists?
+    end
+  end
+
   def non_student_enrollment?
     # We should be able to remove this method when the planner works for teachers/other course roles
     return @_non_student_enrollment if defined?(@_non_student_enrollment)
@@ -2401,6 +2476,59 @@ class User < ActiveRecord::Base
   end
   private :cached_course_ids
 
+  # Returns courses the user can read via Canvas permissions:
+  # public courses, institution-public courses, enrolled courses, or admin access.
+  # All courses must be published to be accessible.
+  def accessible_courses_by_ids(course_ids, opts = {})
+    return [] if course_ids.blank?
+
+    @accessible_courses_by_ids ||= {}
+    cache_key = course_ids.sort.join(",")
+
+    courses = @accessible_courses_by_ids[cache_key] ||= shard.activate do
+      Rails.cache.fetch_with_batched_keys(
+        ["accessible_courses", cache_key].cache_key,
+        batch_object: self,
+        batched_keys: [:enrollments, :account_users],
+        expires_in: 1.hour
+      ) do
+        courses = Course.where(id: course_ids)
+        courses.select { |course| course.grants_right?(self, :read) }
+      end
+    end
+
+    if opts[:preload_courses]
+      ActiveRecord::Associations.preload(courses, :enrollment_term)
+    end
+
+    courses
+  end
+
+  def accessible_courses_by_sis_ids(sis_ids, opts = {})
+    return [] if sis_ids.blank?
+
+    @accessible_courses_by_sis_ids ||= {}
+    cache_key = sis_ids.sort.join(",")
+
+    courses = @accessible_courses_by_sis_ids[cache_key] ||= shard.activate do
+      Rails.cache.fetch_with_batched_keys(
+        ["accessible_courses_by_sis", cache_key].cache_key,
+        batch_object: self,
+        batched_keys: [:enrollments, :account_users],
+        expires_in: 1.hour
+      ) do
+        courses = Course.where(sis_source_id: sis_ids).to_a
+        courses.select { |course| course.grants_right?(self, :read) }
+      end
+    end
+
+    if opts[:preload_courses]
+      ActiveRecord::Associations.preload(courses, :enrollment_term)
+    end
+
+    courses
+  end
+
   def participating_enrollments
     @participating_enrollments ||= shard.activate do
       Rails.cache.fetch_with_batched_keys([self, "participating_enrollments2", ApplicationController.region].cache_key, batch_object: self, batched_keys: :enrollments) do
@@ -2431,7 +2559,7 @@ class User < ActiveRecord::Base
                                    .joins(:assignment, assignment: [:post_policy])
                                    .where(assignments: { workflow_state: "published" })
                                    .where("last_comment_at > ?", start_at)
-                                   .limit(limit).order("last_comment_at").to_a
+                                   .limit(limit).order(:last_comment_at).to_a
 
           submissions = submissions.sort_by { |t| t.last_comment_at || t.created_at }.reverse
           submissions = submissions.uniq
@@ -2624,8 +2752,8 @@ class User < ActiveRecord::Base
 
     sorted_events = events.sort_by do |e|
       due_date = e.start_at
-      if e.respond_to? :formatted_dates_hash_visible_to
-        e.formatted_dates_hash_visible_to(self).any? do |due_hash|
+      if e.respond_to? :dates_hash_visible_to
+        e.dates_hash_visible_to(self).any? do |due_hash|
           due_date = due_hash[:due_at] if due_hash[:due_at]
         end
       end
@@ -2657,7 +2785,7 @@ class User < ActiveRecord::Base
     time = opts[:time] || Time.zone.now
     assignments.select do |a|
       if a.context.grants_any_right?(self, *RoleOverride::GRANULAR_MANAGE_ASSIGNMENT_PERMISSIONS)
-        a.formatted_dates_hash_visible_to(self).any? do |due_hash|
+        a.dates_hash_visible_to(self).any? do |due_hash|
           due_hash[:due_at] && due_hash[:due_at] >= time && due_hash[:due_at] <= opts[:end_at]
         end
       else
@@ -2895,6 +3023,10 @@ class User < ActiveRecord::Base
 
   def flamegraphs_folder
     initialize_default_folder(Folder::FLAMEGRAPHS_FOLDER_NAME)
+  end
+
+  def n_plus_one_detection_folder
+    initialize_default_folder(Folder::N_PLUS_ONE_DETECTION_FOLDER_NAME)
   end
 
   def initialize_default_folder(name)

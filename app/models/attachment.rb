@@ -70,6 +70,7 @@ class Attachment < ActiveRecord::Base
   include SearchTermHelper
   include MasterCourses::Restrictor
   include DatesOverridable
+
   restrict_columns :content, %i[display_name uploaded_data media_track_content]
   restrict_columns :settings, %i[folder_id locked lock_at unlock_at usage_rights_id]
   restrict_columns :state, [:locked, :file_state]
@@ -133,7 +134,7 @@ class Attachment < ActiveRecord::Base
   has_one :estimated_duration, dependent: :destroy, inverse_of: :attachment
   has_many :lti_assets, class_name: "Lti::Asset", inverse_of: :attachment, dependent: :destroy
 
-  before_save :set_root_account
+  before_validation :set_root_account
   before_save :infer_display_name
   before_save :truncate_display_name
   before_save :default_values
@@ -1007,8 +1008,13 @@ class Attachment < ActiveRecord::Base
       (content_type == "text/css" && size < CSS_MAX_PROXY_SIZE)
   end
 
-  def local_storage_path
-    "#{HostUrl.context_host(context)}#{context_path_prefix_for(context:)}/files/#{id}/download?verifier=#{uuid}"
+  def local_storage_path(user: nil, ttl: nil, location: nil)
+    verifier_string = if root_account.feature_enabled?(:file_association_access)
+                        Attachments::Verification.new(self).verifier_for_user(user, expires: ttl || 1.hour.from_now)
+                      else
+                        uuid
+                      end
+    "#{HostUrl.context_host(context)}#{context_path_prefix_for(context:)}/files/#{id}/download?verifier=#{verifier_string}"
   end
 
   def context_path_prefix_for(context:)
@@ -1116,7 +1122,7 @@ class Attachment < ActiveRecord::Base
     geometry = options[:size]
     if thumbnail || geometry.present?
       to_use = thumbnail_for_size(geometry) || thumbnail
-      to_use.cached_s3_url
+      to_use.cached_s3_url(options: { location: options[:location] })
     elsif media_object&.media_id
       CanvasKaltura::ClientV3.new.thumbnail_url(media_object.media_id,
                                                 width: options[:width] || 140,
@@ -1129,8 +1135,12 @@ class Attachment < ActiveRecord::Base
 
   def thumbnail_for_size(geometry)
     if self.class.allows_thumbnails_of_size?(geometry)
-      to_use = thumbnails.loaded? ? thumbnails.detect { |t| t.thumbnail == geometry } : thumbnails.where(thumbnail: geometry).first
-      to_use || create_dynamic_thumbnail(geometry)
+      if association(:thumbnails).loaded?
+        thumbnails.detect { |t| t.thumbnail == geometry }
+      else
+        to_use = thumbnails.where(thumbnail: geometry).first
+        to_use || create_dynamic_thumbnail(geometry)
+      end
     end
   end
 
@@ -1275,7 +1285,15 @@ class Attachment < ActiveRecord::Base
   end
 
   def thumbnail
-    super || root_attachment.try(:thumbnail)
+    # Use preloaded thumbnails when available to avoid N+1 queries in GraphQL
+    if association(:thumbnails).loaded?
+      # Find the thumb in the preloaded association
+      # If thumbnails are preloaded, trust that data completely and avoid calling
+      # super or root_attachment.thumbnail as both can trigger N+1 queries
+      thumbnails.detect { |t| t.thumbnail == "thumb" }
+    else
+      super || root_attachment.try(:thumbnail)
+    end
   end
 
   def content_directory
@@ -1391,6 +1409,18 @@ class Attachment < ActiveRecord::Base
 
   def associated_with_submission?
     @associated_with_submission ||= assignment_submissions.exists?
+  end
+
+  def used_in_submission_history?(course)
+    return true if associated_with_submission?
+
+    att_user = context.is_a?(User) ? context : user
+    submission_histories = att_user.submissions.where(course_id: course.id).map(&:submission_history).flatten
+    submission_histories.any? do |s|
+      attachment_ids = (s.attachment_ids || "").split(",").map(&:to_i)
+      attachment_ids << s.attachment_id if s.attachment_id
+      attachment_ids.include?(id)
+    end
   end
 
   def can_read_through_assignment?(user, session)
@@ -1717,10 +1747,13 @@ class Attachment < ActiveRecord::Base
     reload
   end
 
-  def self.batch_destroy(attachments)
+  def self.not_deleted_content_tags_for_attachments(attachments)
     ContentTag.not_deleted.where(content_type: "Attachment", content_id: attachments)
               .union(ContentTag.not_deleted.where(context_type: "Attachment", context_id: attachments))
-              .find_each(&:destroy)
+  end
+
+  def self.batch_destroy(attachments)
+    not_deleted_content_tags_for_attachments(attachments).find_each(&:destroy)
     while MediaObject.where(attachment_id: attachments).limit(1000).update_all(attachment_id: nil, updated_at: Time.now.utc) > 0 do end
     Lti::Asset.where(attachment_id: attachments).in_batches(of: 1000).destroy_all
     # if the attachment being deleted belongs to a user and the uuid (hash of file) matches the avatar_image_url
@@ -1835,18 +1868,12 @@ class Attachment < ActiveRecord::Base
     end
   end
 
-  # after replacing this file's instfs_uuid, delete the old file if it's not being used by any other Attachments
-  def safe_delete_overwritten_instfs_uuid(instfs_uuid)
-    raise ArgumentError, "instfs_uuid not overwritten" if self.instfs_uuid == instfs_uuid
-
-    if cloned_item_id.present?
-      # we can't delete the old file since it's used by other attachments;
-      # however, this one isn't using it anymore so we should detach from the clone group
-      update!(cloned_item_id: nil)
-      return
-    end
+  # if we reused this Attachment when an identical file was re-uploaded, delete the unused instfs_uuid
+  def safe_delete_unused_instfs_uuid(instfs_uuid)
+    raise ArgumentError, "instfs_uuid in use" if self.instfs_uuid == instfs_uuid
 
     shard.activate do
+      # double-check that no other attachments are using this instfs_uuid
       InstFS.delete_file(instfs_uuid) unless Attachment.where(instfs_uuid:).exists?
     end
   end
@@ -2274,7 +2301,7 @@ class Attachment < ActiveRecord::Base
     random_backup_name = "#{dir}#{basename}-#{SecureRandom.uuid}#{extname}"
     return random_backup_name if attempts >= 8
 
-    until block.call((new_name = "#{dir}#{basename}-#{addition}#{extname}"))
+    until block.call(new_name = "#{dir}#{basename}-#{addition}#{extname}")
       addition += 1
       return random_backup_name if addition >= 8
     end
@@ -2336,7 +2363,7 @@ class Attachment < ActiveRecord::Base
       second_dot = uri.host.rindex(".", first_dot - 1) if first_dot
       return ["file_download", uri.host] unless second_dot
 
-      ["file_download", uri.host[second_dot + 1..]]
+      ["file_download", uri.host[(second_dot + 1)..]]
     end
   end
 
@@ -2453,7 +2480,7 @@ class Attachment < ActiveRecord::Base
   def self.copy_attachments_to_submissions_folder(assignment_context, attachments)
     attachments.map do |attachment|
       if attachment.folder&.for_submissions? &&
-         !attachment.associated_with_submission?
+         !attachment.used_in_submission_history?(assignment_context)
         # if it's already in a submissions folder and has not been submitted previously, we can leave it there
         attachment
       elsif attachment.context.respond_to?(:submissions_folder)
@@ -2492,45 +2519,47 @@ class Attachment < ActiveRecord::Base
   def self.clone_url_as_attachment(url, opts = {})
     _, uri = CanvasHttp.validate_url(url, check_host: true)
 
-    CanvasHttp.get(url) do |http_response|
-      if http_response.code.to_i == 200
-        tmpfile = CanvasHttp.tempfile_for_uri(uri)
-        # net/http doesn't make this very obvious, but read_body can take any
-        # object that responds to << as the destination of the body, and it'll
-        # stream in chunks rather than reading the whole body into memory (as
-        # long as you use the block form of http.request, which
-        # CanvasHttp.get does)
-        http_response.read_body(tmpfile)
-        tmpfile.rewind
-        attachment = opts[:attachment] || Attachment.new(filename: File.basename(uri.path))
-        attachment.filename ||= File.basename(uri.path)
-        Attachments::Storage.store_for_attachment(attachment, tmpfile)
-        if attachment.content_type.blank? || attachment.content_type == "unknown/unknown"
-          # uploaded_data= clobbers the content_type set in preflight; if it was given, prefer it to the HTTP response
-          attachment.content_type = if attachment.content_type_was.present? && attachment.content_type_was != "unknown/unknown"
-                                      attachment.content_type_was
-                                    else
-                                      http_response.content_type
-                                    end
-        end
-        return attachment
-      else
-        # Grab the first part of the body for error reporting
-        # Just read the first chunk of the body in case it's huge
-        body_head = nil
-
-        begin
-          http_response.read_body do |chunk|
-            body_head = "#{chunk}..." if chunk.present?
-            break
+    InstrumentTLSCiphers.without_tls_metrics do
+      CanvasHttp.get(url) do |http_response|
+        if http_response.code.to_i == 200
+          tmpfile = CanvasHttp.tempfile_for_uri(uri)
+          # net/http doesn't make this very obvious, but read_body can take any
+          # object that responds to << as the destination of the body, and it'll
+          # stream in chunks rather than reading the whole body into memory (as
+          # long as you use the block form of http.request, which
+          # CanvasHttp.get does)
+          http_response.read_body(tmpfile)
+          tmpfile.rewind
+          attachment = opts[:attachment] || Attachment.new(filename: File.basename(uri.path))
+          attachment.filename ||= File.basename(uri.path)
+          Attachments::Storage.store_for_attachment(attachment, tmpfile)
+          if attachment.content_type.blank? || attachment.content_type == "unknown/unknown"
+            # uploaded_data= clobbers the content_type set in preflight; if it was given, prefer it to the HTTP response
+            attachment.content_type = if attachment.content_type_was.present? && attachment.content_type_was != "unknown/unknown"
+                                        attachment.content_type_was
+                                      else
+                                        http_response.content_type
+                                      end
           end
-        rescue
-          # If an error occured reading the body, don't worry
-          # about attempting to report it
+          return attachment
+        else
+          # Grab the first part of the body for error reporting
+          # Just read the first chunk of the body in case it's huge
           body_head = nil
-        end
 
-        raise CanvasHttp::InvalidResponseCodeError.new(http_response.code.to_i, body_head)
+          begin
+            http_response.read_body do |chunk|
+              body_head = "#{chunk}..." if chunk.present?
+              break
+            end
+          rescue
+            # If an error occured reading the body, don't worry
+            # about attempting to report it
+            body_head = nil
+          end
+
+          raise CanvasHttp::InvalidResponseCodeError.new(http_response.code.to_i, body_head)
+        end
       end
     end
   end

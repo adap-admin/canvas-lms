@@ -17,17 +17,29 @@
  */
 
 import React, {useCallback} from 'react'
+
 import {Flex} from '@instructure/ui-flex'
 import {Heading} from '@instructure/ui-heading'
-import {IconButton} from '@instructure/ui-buttons'
+import {IconButton, Button} from '@instructure/ui-buttons'
 import {IconArrowOpenDownLine, IconArrowOpenUpLine} from '@instructure/ui-icons'
 import {View} from '@instructure/ui-view'
 import {Text} from '@instructure/ui-text'
-import ModuleHeaderStatusIcon from './ModuleHeaderStatusIcon'
-import {ModuleProgression, CompletionRequirement, ModuleStatistics} from '../utils/types'
+import {
+  ModuleProgression,
+  CompletionRequirement,
+  ModuleStatistics,
+  Prerequisite,
+} from '../utils/types'
 import {useScope as createI18nScope} from '@canvas/i18n'
 import ModuleProgressionStatusBar from './ModuleProgressionStatusBar'
 import {ModuleHeaderSupplementalInfoStudent} from './ModuleHeaderSupplementalInfoStudent'
+import {ModuleHeaderCompletionRequirement} from './ModuleHeaderCompletionRequirement'
+import {ModuleHeaderMissingCount} from './ModuleHeaderMissingCount'
+import {Pill} from '@instructure/ui-pill'
+import ModuleHeaderUnlockAt from '../components/ModuleHeaderUnlockAt'
+import {isModuleUnlockAtDateInTheFuture} from '../utils/utils'
+import {useContextModule} from '../hooks/useModuleContext'
+import {useModules} from '../hooks/queries/useModules'
 
 const I18n = createI18nScope('context_modules_v2')
 
@@ -38,8 +50,13 @@ export interface ModuleHeaderStudentProps {
   onToggleExpand: (id: string) => void
   progression?: ModuleProgression
   completionRequirements?: CompletionRequirement[]
+  prerequisites?: Prerequisite[]
   requirementCount?: number
+  unlockAt: string | null
   submissionStatistics?: ModuleStatistics
+  smallScreen?: boolean
+  showAll?: boolean
+  onToggleShowAll?: () => void
 }
 
 const ModuleHeaderStudent: React.FC<ModuleHeaderStudentProps> = ({
@@ -49,51 +66,101 @@ const ModuleHeaderStudent: React.FC<ModuleHeaderStudentProps> = ({
   onToggleExpand,
   progression,
   completionRequirements,
+  prerequisites,
   requirementCount,
+  unlockAt,
   submissionStatistics,
+  smallScreen = false,
+  showAll = false,
+  onToggleShowAll,
 }) => {
   const onToggleExpandRef = useCallback(() => {
     onToggleExpand(id)
   }, [onToggleExpand, id])
 
+  const {courseId, modulesArePaginated, pageSize} = useContextModule()
+  const {getModuleItemsTotalCount} = useModules(courseId, 'student')
+  const totalCount = getModuleItemsTotalCount(id) || 0
+  const missingCount = submissionStatistics?.missingAssignmentCount || 0
+
+  const hasCompletionRequirements = completionRequirements && completionRequirements.length > 0
+
+  const showMissingCount =
+    missingCount > 0 && (!progression?.completed || !hasCompletionRequirements)
+
+  const screenReaderLabel = expanded
+    ? I18n.t('Collapse "%{name}"', {name})
+    : I18n.t('Expand "%{name}"', {name})
+
+  const shouldShowToggle = (totalCount || 0) > pageSize
+
   return (
-    <View
-      as="div"
-      background="secondary"
-      borderWidth="0 0 small 0"
-      borderRadius="small"
-      overflowX="hidden"
-    >
-      <Flex padding="small" justifyItems="space-between" direction="row" wrap="wrap">
-        <Flex.Item>
-          <IconButton
-            data-testid="module-header-expand-toggle"
-            size="small"
-            withBorder={false}
-            screenReaderLabel={expanded ? I18n.t('Collapse module') : I18n.t('Expand module')}
-            renderIcon={expanded ? IconArrowOpenUpLine : IconArrowOpenDownLine}
-            withBackground={false}
-            onClick={onToggleExpandRef}
-          />
-        </Flex.Item>
-        <Flex.Item shouldGrow overflowX="hidden" overflowY="hidden" margin="0 0 0 small">
+    <View as="div" background="transparent">
+      <Flex padding="small" justifyItems="space-between" direction="row">
+        <Flex.Item shouldGrow shouldShrink margin="0 0 0 small">
           <Flex justifyItems="space-between" direction="column">
-            <Flex.Item shouldGrow>
-              <Flex gap="small" alignItems="center">
-                <Flex.Item>
-                  <Heading level="h3">
-                    <Text size="medium">{name}</Text>
+            <Flex.Item padding="xxx-small 0 xxx-small 0">
+              <Flex
+                gap="small"
+                alignItems={smallScreen ? 'start' : 'center'}
+                justifyItems="end"
+                direction={smallScreen ? 'column' : 'row'}
+              >
+                <Flex.Item shouldShrink>
+                  <Heading level="h2">
+                    <Text size="large" weight="bold" wrap="break-word">
+                      {name}
+                    </Text>
                   </Heading>
+                </Flex.Item>
+                <Flex.Item shouldGrow margin="0 medium 0 0">
+                  <Flex justifyItems="end" gap="small" direction={smallScreen ? 'column' : 'row'}>
+                    {progression && progression.locked && (
+                      <Flex.Item>
+                        <Text size="x-small" color="danger">
+                          <Pill data-testid="module-header-status-icon-lock">
+                            {I18n.t('Locked')}
+                          </Pill>
+                        </Text>
+                      </Flex.Item>
+                    )}
+                    {showMissingCount && (
+                      <Flex.Item>
+                        <ModuleHeaderMissingCount submissionStatistics={submissionStatistics} />
+                      </Flex.Item>
+                    )}
+                    {hasCompletionRequirements && (
+                      <Flex.Item>
+                        <ModuleHeaderCompletionRequirement
+                          completed={progression?.completed}
+                          requirementCount={requirementCount}
+                        />
+                      </Flex.Item>
+                    )}
+                    {expanded && modulesArePaginated && shouldShowToggle && onToggleShowAll && (
+                      <Flex.Item>
+                        <Button
+                          size="small"
+                          display="inline-block"
+                          onClick={onToggleShowAll}
+                          data-testid="show-all-toggle"
+                          color="secondary"
+                          themeOverride={{
+                            borderWidth: '0',
+                          }}
+                        >
+                          {showAll
+                            ? I18n.t('Show Less')
+                            : I18n.t('Show All (%{count})', {count: totalCount || 0})}
+                        </Button>
+                      </Flex.Item>
+                    )}
+                  </Flex>
                 </Flex.Item>
               </Flex>
             </Flex.Item>
-            <Flex.Item overflowX="hidden" overflowY="hidden">
-              <ModuleHeaderSupplementalInfoStudent
-                completionRequirements={completionRequirements || []}
-                requirementCount={requirementCount}
-                submissionStatistics={submissionStatistics}
-                moduleCompleted={progression?.completed}
-              />
+            <Flex.Item overflowX="hidden" overflowY="hidden" margin="small 0 0 0">
+              <ModuleHeaderSupplementalInfoStudent submissionStatistics={submissionStatistics} />
             </Flex.Item>
             {completionRequirements?.length && (
               <Flex.Item>
@@ -101,15 +168,60 @@ const ModuleHeaderStudent: React.FC<ModuleHeaderStudentProps> = ({
                   requirementCount={requirementCount}
                   completionRequirements={completionRequirements}
                   progression={progression}
+                  smallScreen={smallScreen}
                 />
               </Flex.Item>
             )}
+            <Flex.Item margin="none">
+              <Flex gap="xx-small" alignItems="center" wrap="wrap">
+                {unlockAt && isModuleUnlockAtDateInTheFuture(unlockAt) && (
+                  <Flex.Item>
+                    <ModuleHeaderUnlockAt unlockAt={unlockAt} />
+                  </Flex.Item>
+                )}
+                {unlockAt && isModuleUnlockAtDateInTheFuture(unlockAt) && prerequisites?.length && (
+                  <Flex.Item>
+                    <Text size="x-small" color="secondary" as="span">
+                      |
+                    </Text>
+                  </Flex.Item>
+                )}
+                {prerequisites?.length && (
+                  <Flex.Item>
+                    <Text
+                      size="x-small"
+                      color="secondary"
+                      data-testid="module-header-prerequisites"
+                    >
+                      {I18n.t(
+                        {
+                          one: 'Prerequisite: %{prerequisiteName}',
+                          other: 'Prerequisites: %{prerequisiteName}',
+                        },
+                        {
+                          count: prerequisites.length,
+                          prerequisiteName: prerequisites.map(p => p.name).join(', '),
+                        },
+                      )}
+                    </Text>
+                  </Flex.Item>
+                )}
+              </Flex>
+            </Flex.Item>
           </Flex>
         </Flex.Item>
-        <Flex.Item margin="0 0 0 medium">
-          {progression && (completionRequirements?.length || progression.locked) ? (
-            <ModuleHeaderStatusIcon progression={progression} />
-          ) : null}
+        <Flex.Item>
+          <IconButton
+            data-testid="module-header-expand-toggle"
+            id={`module-header-expand-toggle-${id}`}
+            size="small"
+            withBorder={false}
+            screenReaderLabel={screenReaderLabel}
+            renderIcon={expanded ? IconArrowOpenDownLine : IconArrowOpenUpLine}
+            withBackground={false}
+            onClick={onToggleExpandRef}
+            aria-expanded={expanded}
+          />
         </Flex.Item>
       </Flex>
     </View>

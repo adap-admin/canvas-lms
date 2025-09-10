@@ -147,6 +147,8 @@ module ConversationsHelper
       params[:recipients] = recipients if defined?(params)
     end
 
+    recipients = convert_uuid_recipients_to_regular_recipients(recipients)
+
     # unrecognized context codes are ignored
     if AddressBook.valid_context?(context_code)
       context = AddressBook.load_context(context_code)
@@ -187,31 +189,31 @@ module ConversationsHelper
     @recipients
   end
 
+  def convert_uuid_recipients_to_regular_recipients(recipients)
+    uuids = uuids_for(recipients)
+    return recipients if uuids.empty?
+
+    uuid_to_id = User.where(uuid: uuids).pluck(:uuid, :id).to_h
+    recipients.map do |r|
+      if r.is_a?(String) && r.start_with?("uuid:")
+        uuid = r.sub("uuid:", "")
+        uuid_to_id[uuid] || r
+      else
+        r
+      end
+    end
+  end
+
+  def uuids_for(recipients)
+    recipients
+      .filter_map { |r| (r.is_a?(String) && r.start_with?("uuid:")) ? r.sub("uuid:", "") : nil }
+  end
+
   def get_invalid_recipients(context, recipients, current_user)
     if context.is_a?(Course) && context.available? && !recipients.nil? && context.user_is_student?(current_user) && !context.user_is_instructor?(current_user) && !context.user_is_admin?(current_user)
       valid_student_recipients = context.current_users.pluck(:id, :name)
       recipients.map { |recipient| [recipient.id, recipient.name] } - valid_student_recipients
     end
-  end
-
-  def all_recipients_are_instructors?(context, recipients)
-    if context.is_a?(Course)
-      return recipients.inject(true) do |all_recipients_are_instructors, recipient|
-        all_recipients_are_instructors && context.user_is_instructor?(recipient)
-      end
-    end
-    false
-  end
-
-  def observer_to_linked_students(recipients)
-    observee_ids = @current_user.enrollments.where(type: "ObserverEnrollment").distinct.pluck(:associated_user_id)
-    return false if observee_ids.empty?
-
-    recipients.each do |recipient|
-      return false if observee_ids.exclude?(recipient.id)
-    end
-
-    true
   end
 
   def valid_context?(context)
@@ -318,11 +320,8 @@ module ConversationsHelper
   end
 
   def validate_context(context, recipients)
-    recipients_are_instructors = all_recipients_are_instructors?(context, recipients)
-
     if context.is_a?(Course) &&
-       !recipients_are_instructors &&
-       !observer_to_linked_students(recipients) &&
+       missing_right_to_send_any_recipient(recipients, context) &&
        !context.grants_right?(@current_user, session, :send_messages)
 
       raise InvalidContextPermissionsError
@@ -381,7 +380,7 @@ module ConversationsHelper
                                       author_id: ooo_message_author.id,
                                       user_id: ooo_message_recipient.id,
                                       root_account_ids: root_account_ids.map(&:to_s),
-                                      start: settings.out_of_office_first_date).order("created_at DESC").first
+                                      start: settings.out_of_office_first_date).order(created_at: :desc).first
 
       should_send = should_send_auto_response?(ooo_message_author, last_sent_ooo_response)
       next unless should_send
@@ -442,6 +441,22 @@ module ConversationsHelper
     # - User with active Teacher, TA or Designer Enrollments
     # - Admin user without active Student, StudentView or Observer Enrollments
     !(active_non_student || (admin_user && !active_student))
+  end
+
+  private
+
+  def missing_right_to_send_any_recipient(recipients, context)
+    recipients.find do |recipient|
+      !context.user_is_instructor?(recipient) && !recipient_is_observed_by_user(recipient)
+    end
+  end
+
+  def recipient_is_observed_by_user(recipient)
+    observee_ids_for_current_user.include?(recipient.id)
+  end
+
+  def observee_ids_for_current_user
+    @observee_ids_for_current_user ||= @current_user.enrollments.where(type: "ObserverEnrollment").distinct.pluck(:associated_user_id)
   end
 
   class Error < StandardError

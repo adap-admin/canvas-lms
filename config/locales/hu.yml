@@ -2271,6 +2271,7 @@ hu:
   adds_an_account_course_setting_for_a_default_due_t_9903738a: "Fiók-/kurzusbeállítás hozzáadása az új feladatok alapértelmezett esedékességi idejéhez"
   adds_an_emoji_picker_that_allows_students_and_teac_cf517b1b: "Hangulatjelválasztó hozzáadása, amely lehetővé teszi a hangulatjelek használatát a hallgatók és oktatók számára a megjegyzések hozzáadásánál"
   adds_analytics_link_on_the_user_settings_menu_3a048816: "Analitika hivatkozás hozzáadása a felhasználói beállítások menübe"
+  adds_analytics_to_a_student_s_context_card_43560ed9: "Analitika hozzáadása a hallgató tartalmi kártyájához"
   adds_analytics_to_a_student_s_context_card_d4c1e3a3: "Analitika hozzáadása a hallgató tartalmi kártyájához"
   adds_granular_permissions_for_adding_and_removing__e1e484a3: "Részletes engedélyeket ad hozzá az egyes szerepkörök hozzáadásához és eltávolításához, valamint külön engedélyt az egyéb kurzusadminisztrátori műveletekhez"
   adds_menu_option_for_accessing_alignments_at_the_o_6d3bce6: "Hozzáad egy menüpontot az eredményszintű összehangolások eléréséhez a Javított eredménykezeléssel."
@@ -2572,6 +2573,7 @@ hu:
   allows_the_scheduling_of_recurring_calendar_events_aac71007: "Ismétlődő naptári események ütemezésének engedélyezése"
   allows_user_access_to_lti_sub_navigation_tool_sele_2bdf577: "Engedélyezi a felhasználó számára a hozzáférést az LTI al-navigációs eszköz kiválasztásához a hozzárendelési tananyag konfigurációjához."
   allows_user_to_access_a_user_s_settings_menu_and_u_235d8fd8: "Engedélyezi a felhasználó számára, hogy hozzáférjen a felhasználói beállítások menüjéhez és a felhasználói adatokhoz."
+  allows_user_to_access_a_user_s_settings_menu_and_u_37f4692e: "Engedélyezi a felhasználó számára, hogy hozzáférjen a felhasználói beállítások menüjéhez és a felhasználói adatokhoz."
   allows_user_to_access_and_edit_the_admin_settings__e45da9d7: "Engedélyezi a felhasználónak a Commons rendszergazdai beállításainak elérését és szerkesztését."
   allows_user_to_access_and_manage_canvas_data_servi_ee75e004: "Engedélyezi a felhasználó számára a Canvas Data Services elérését és kezelését."
   allows_user_to_access_gradebook_history_9d599681: "Engedélyezi a felhasználó számára, hogy hozzáférjen az Osztálynapló előzményekhez."
@@ -2609,6 +2611,7 @@ hu:
   allows_user_to_add_edit_delete_and_publish_and_unp_5b1059b: "Engedélyezi a felhasználó számára feladatok hozzáadását, szerkesztését, törlését, valamint közzétételét és közzétételének visszavonását."
   allows_user_to_add_edit_delete_and_publish_and_unp_5f5b97aa: "Engedélyezi a felhasználók számára kvízek hozzáadását, szerkesztését, törlését, közzétételét és közzétételének visszavonását."
   allows_user_to_add_events_to_calendar_list_view_da_1d15328d: " Engedélyezi a felhasználó számára, hogy eseményeket adjon hozzá a Naptárlista nézet vezérlőpultjához a Hozzáadás a hallgatói teendőkhöz jelölőnégyzet segítségével. "
+  allows_user_to_add_events_to_calendar_list_view_da_c78d0c41: " Engedélyezi a felhasználó számára, hogy eseményeket adjon hozzá a Naptárlista nézet vezérlőpultjához a Hozzáadás a hallgatói teendőkhöz jelölőnégyzet segítségével. "
   allows_user_to_add_events_to_list_view_dashboard_v_1339e29e: "Engedélyezi a felhasználónak, hogy eseményeket adjon hozzá az irányítópult listanézetéhez a Hozzáadás a hallgatói feladatokhoz jelölőnégyzet segítségével."
   allows_user_to_add_events_to_list_view_dashboard_v_2ad5de25: "Engedélyezi a felhasználónak, hogy eseményeket adjon hozzá a Listanézet vezérlőpultjához a Hozzáadás a tanulói feladatokhoz jelölőnégyzet segítségével."
   allows_user_to_add_external_app_icons_to_the_rich__27174e71: "Engedélyezi a felhasználó számára, hogy külső alkalmazásikonokat adjon hozzá a Rich Content Editor eszköztárához."
@@ -2685,6 +2688,7 @@ hu:
   allows_user_to_duplicate_assignments_in_a_course_a3bf4f54: "Engedélyezi a felhasználók számára, hogy megkettőzzenek egy kurzuson belüli feladatokat."
   allows_user_to_duplicate_quizzes_in_a_course_1d3437f2: "Engedélyezi a felhasználó számára a kvízek megkettőzését egy kurzusban."
   allows_user_to_edit_a_list_of_assignment_blackout__9c734bf0: "Engedélyezi a felhasználó számára a hozzárendelési tilalmi időpontok listájának szerkesztését."
+  allows_user_to_edit_a_user_s_section_or_role_if_no_bc979122: "Engedélyezi a felhasználó számára egy felhasználói szekció vagy szerepkör szerkesztését (ha nem  a SIS-en keresztül adták hozzá)."
   allows_user_to_edit_a_user_s_section_or_role_if_no_cf272262: "Engedélyezi a felhasználó számára egy felhasználói szekció vagy szerepkör szerkesztését (ha nem  a SIS-en keresztül adták hozzá)."
   allows_user_to_edit_account_and_course_groups_259139c0: "Engedélyezi a felhasználó számára a fiók- és kurzuscsoportok szerkesztését."
   allows_user_to_edit_and_publish_a_course_pace_via__1ccb27ef: |-
@@ -2757,6 +2761,7 @@ hu:
   allows_user_to_randomly_assign_users_to_a_course_g_e866fc4: "Engedélyezi a felhasználó számára, hogy véletlenszerűen hozzárendeljen felhasználókat egy kurzuscsoporthoz."
   allows_user_to_randomly_assign_users_to_an_account_f6f24e8b: "Engedélyezi a felhasználó számára, hogy véletlenszerűen hozzárendeljen felhasználókat egy fiókhoz vagy kurzuscsoporthoz."
   allows_user_to_remove_a_course_as_a_course_templat_15e653d3: "Engedélyezi a felhasználó számára, hogy kurzussablonként eltávolítson egy kurzust a kurzusbeállításokban."
+  allows_user_to_remove_a_student_s_section_enrollme_38018d99: "Engedélyezi a felhasználó számára, hogy eltávolítsa egy tanuló szekcióba való beiratkozását vagy szerepkörét."
   allows_user_to_remove_a_student_s_section_enrollme_78d1916e: "Engedélyezi a felhasználó számára, hogy eltávolítsa egy tanuló szekcióba való beiratkozását vagy szerepkörét."
   allows_user_to_remove_and_merge_users_in_an_accoun_b7e1aec7: "Engedélyezi a felhasználók számára, hogy eltávolítsák és egyesítsék a felhasználókat egy fiókban."
   allows_user_to_remove_assignment_blackout_dates_804b1d6d: "Engedélyezi a felhasználó számára a hozzárendelési tilalmi időpontok eltávolítását."
@@ -2788,7 +2793,9 @@ hu:
   allows_user_to_select_final_grade_for_moderated_as_c5e28a9c: "Engedélyezi a felhasználó számára, hogy végső osztályzatot válasszon ki a moderált feladatokhoz."
   allows_user_to_send_a_message_in_conversations_wit_d48abf1a: "Engedélyezi a felhasználó számára, hogy kurzus kiválasztása nélkül küldjön üzenetet a Beszélgetésekben."
   allows_user_to_send_a_message_to_all_in_course_nam_4f41b5a2: "Engedélyezi a felhasználó számára, hogy üzenetet küldjön a „Minden itt: [kurzus neve]” vagy „Minden a [kurzuscsoportban]” címre."
+  allows_user_to_send_a_message_to_all_in_course_nam_7340c066: "Engedélyezi a felhasználó számára, hogy üzenetet küldjön a „Minden itt: [kurzus neve]” vagy „Minden a [kurzuscsoportban]” címre."
   allows_user_to_send_a_message_to_all_in_course_nam_992e425: "Engedélyezi a felhasználó számára, hogy üzenetet küldjön a „Minden itt: [kurzus neve]” vagy „Minden a [kurzuscsoportban]” címre."
+  allows_user_to_send_a_message_to_all_in_course_nam_ab3f18d0: "Engedélyezi a felhasználó számára, hogy üzenetet küldjön a „Minden itt: [kurzus neve]” vagy „Minden a [kurzuscsoportban]” címre."
   allows_user_to_send_messages_to_individual_course__9347e1e2: "Engedélyezi a felhasználó számára, hogy üzeneteket küldjön a kurzus egyes tagjainak."
   allows_user_to_set_a_template_for_an_account_34fe3695: "Engedélyezi a felhasználó számára, hogy sablont állítson be egy fiókhoz."
   allows_user_to_set_an_account_to_not_use_a_templat_d34fe23c: "Engedélyezi a felhasználó számára, hogy úgy állítsa be fiókját, hogy ne használjon sablont."
@@ -2799,9 +2806,11 @@ hu:
   allows_user_to_start_conferences_they_created_281b03ea: "Engedélyezi a felhasználó számára az általa létrehozott konferenciák elindítását."
   allows_user_to_sync_blueprint_courses_db4fcc03: "Engedélyezi a felhasználó számára a Blueprint kurzusok szinkronizálását."
   allows_user_to_update_a_student_s_section_enrollme_80420ac9: "Engedélyezi a felhasználó számára, hogy frissítse a tanuló szekcióba való beiratkozását vagy szerepkörét."
+  allows_user_to_update_a_student_s_section_enrollme_be9a15e8: "Engedélyezi a felhasználó számára, hogy frissítse a tanuló szekcióba való beiratkozását vagy szerepkörét."
   allows_user_to_update_modules_edit_module_settings_3a2636b: "Engedélyezi a felhasználó számára a modulok frissítését (modulbeállítások szerkesztése,közzététel, közzététel megszüntetése, kötegelt szerkesztés, modulok hozzárendelése).                        "
   allows_user_to_view_a_content_migration_content_li_6906f889: "Engedélyezi a felhasználó számára a tartalom áttelepítésének tartalomjegyzékének típusonkénti megtekintését."
   allows_user_to_view_a_content_migration_notice_to__f4759b8a: "Engedélyezi a felhasználó számára, hogy megtekinthesse a \"folyamatban lévő importálás\" tartalmi migrációs értesítését."
+  allows_user_to_view_a_course_s_sis_id_2a342763: "Engedélyezi a felhasználó számára a kurzus SIS azonosítójának megtekintését."
   allows_user_to_view_a_course_s_sis_id_5c4a4c50: "Engedélyezi a felhasználó számára a kurzus SIS azonosítójának megtekintését."
   allows_user_to_view_a_link_to_speedgrader_from_ass_8ed9b342: "Engedélyezi a felhasználó számára a Gyorsértékelőre mutató hivatkozások megtekintését a feladatokból."
   allows_user_to_view_a_link_to_the_faculty_journal__61d71a94: "Engedélyezi a felhasználónak, hogy megtekintsen egy hivatkozást az intézményi naplóra a Felhasználó adatai oldal oldalsávjában."
@@ -2814,6 +2823,7 @@ hu:
   allows_user_to_view_and_add_users_in_a_collaborati_9ec3c68b: "Engedélyezi a felhasználók számára, hogy megtekintsenek és hozzáadjanak felhasználókat egy együttműködésben."
   allows_user_to_view_and_configure_reports_in_accou_d3cee49f: "Engedélyezi a felhasználó számára a jelentések megtekintését és konfigurálását a Fiókbeállításokban."
   allows_user_to_view_and_edit_the_sis_id_and_integr_af6dc3f3: "Engedélyezi a felhasználónak a SIS-azonosító és az integrációs azonosító megtekintését és szerkesztését a felhasználó bejelentkezési adatai között."
+  allows_user_to_view_and_edit_the_sis_id_and_integr_c68a90fb: "Engedélyezi a felhasználónak a SIS-azonosító és az integrációs azonosító megtekintését és szerkesztését a felhasználó bejelentkezési adatai között."
   allows_user_to_view_and_initiate_course_link_valid_982986c9: "Engedélyezi a felhasználó számára, hogy megtekintse és kezdeményezze a kurzus linkek érvényesítését.\n\
       \x20       "
   allows_user_to_view_and_insert_data_in_the_sis_id__921967c: "Engedélyezi a felhasználó számára, hogy adatokat tekintsen meg és szúrjon be a SIS ID mezőbe."
@@ -2902,6 +2912,7 @@ hu:
   allows_user_to_view_the_reset_course_content_butto_75c8c410: "Engedélyezi a felhasználó számára a Kurzustartalom visszaállítása gomb megtekintését."
   allows_user_to_view_the_rubrics_link_in_course_nav_41052c80: "Engedélyezi a felhasználó számára az Értékelőtáblák hivatkozás megtekintését a kurzusnavigációban."
   allows_user_to_view_the_sis_id_in_a_user_s_login_d_71e0922b: "Engedélyezi a felhasználónak, hogy megtekintse a SIS-azonosítót a felhasználó bejelentkezési adatai között."
+  allows_user_to_view_the_sis_id_in_a_user_s_login_d_ff770220: "Engedélyezi a felhasználónak, hogy megtekintse a SIS-azonosítót a felhasználó bejelentkezési adatai között."
   allows_user_to_view_the_user_sis_id_column_in_the__265cb234: "Engedélyezi a felhasználónak, hogy megtekintse a felhasználói SIS-azonosító oszlopot a kvízelemzési CSV-fájlban."
   allows_user_to_view_user_details_for_course_users_ec1b6218: "Engedélyezi a felhasználó számára, hogy megtekintse a kurzus felhasználóinak felhasználói adatait."
   allows_user_to_view_user_sis_ids_68a9d218: "Engedélyezi a felhasználó számára a felhasználói SIS-azonosítók megtekintését."
@@ -2928,6 +2939,7 @@ hu:
   already_have_a_canvas_account_c4368ac9: "Már van Canvas-fiókja?"
   also_note_that_microsoft_teams_is_unable_to_suppor_5b3c65e1: "Vegye figyelembe azt is, hogy a Microsoft Teams nem tudja támogatni azokat a kurzusokat, amelyeknél több mint %{max_enrollments} vagy több mint %{max_owners} tulajdonos. Ha a kurzus túllépi ezeket a határokat, a szinkronizálás valószínűleg megszakad."
   alt_text_611fb322: "Alternatív szöveg"
+  alt_text_c12d1c1c: "Alternatív szöveg"
   alumno_88c80e37: Alumnus
   always_3a59e701: Mindig
   always_include_dates_1ae2935e: "Mindig tartalmazza a dátumokat"
@@ -5255,6 +5267,7 @@ hu:
   cancel_rename_aa60a881: "Az átnevezés megszakítása"
   cancel_submitting_comment_2666e98b: "Hozzászólás küldésének visszavonása"
   cancel_updating_comment_6816d855: "Hozzászólás frissítésének visszavonása"
+  canceled_5a6e0ec8: Megszakítva
   canceling_this_attempt_will_permanently_delete_any_21ce850c: "A kísérlet megszakítása véglegesen törli a kísérlet során végrehajtott összes munkát. Szeretné folytatni és törölni a munkáját?"
   cannot_access_group_in_concluded_course_90a8db52: "Lezárult kurzushoz tartozó csoporthoz nem lehet hozzáférni."
   cannot_add_a_temporary_enrollment_to_a_concluded_c_459a44fa: "Nem lehet ideiglenes beiratkozást hozzáadni egy lezárt kurzushoz."
@@ -5353,6 +5366,9 @@ hu:
   canvas_alert_submission_user_name_assignment_title_4503ccf: "Canvas értesítés - Beadás: %{user_name}, %{assignment_title}"
   canvas_attribute_eaa7e31a: "Canvas tulajdonságai"
   canvas_by_instructure_1490381: "Canvas az Instructure-től"
+  canvas_can_t_bind_login_to_your_ldap_server_2642aef1: "Canvas nem tud bind-olni (belépni) az LDAP szerverre"
+  canvas_can_t_connect_to_your_ldap_server_ca901b43: "A Canvas nem tud csatlakozni az LDAP szerveréhez"
+  canvas_can_t_search_your_ldap_instance_7f5f53c3: "A Canvas nem tud keresni az LDAP példányban"
   canvas_cartridge_description: "Ez lehetővé teszi egy canvas export közbenső json formátumra történő átalakítását az importáláshoz"
   canvas_cartridge_display: "Canvas Common Cartridge"
   canvas_cartridge_file_description: "Canvas Kurzus Exportálás Csomag"
@@ -5387,6 +5403,7 @@ hu:
   canvas_id_f42f6ad: "Canvas ID"
   canvas_instructor_guide_7cf106cb: "Canvas oktatói útmutató"
   canvas_introduction_video_2d81f3ad: "Canvas bemutató videó"
+  canvas_is_connecting_to_ips_9af7da93: "A Canvas csatlakozik ehhez: %{ips}"
   canvas_is_not_configured_to_receive_logins_from_is_502a4491: "A Canvas a jelenlegi beállítások mellett nem tud bejelentkezést fogadni a következőtől: %{issuer}."
   canvas_lms_6ce68514: "Canvas LMS"
   canvas_login_failure_message_4c922f2f: "Canvas sikertelen belépési üzenet"
@@ -5462,6 +5479,7 @@ hu:
   certificate_fingerprint_b376df90: "Tanúsítvány ujjlenyomata"
   certificate_is_expired_or_not_yet_valid_4a3bb8f1: "A tanúsítvány lejárt vagy még nem érvényes"
   certificate_is_not_a_ca_9ec5d574: "A tanúsítvány nem hitelesítésszolgáltató"
+  change_alt_text_92654906: "Az alternatív szöveg módosítása"
   change_applied_89d1aa5a: "Módosítás alkalmazva"
   change_beginning_date_to_39dbd06e: "Kezdődátum mósosítása"
   change_c5a551eb: "Változás:"
@@ -5474,6 +5492,7 @@ hu:
   change_existing_group_2c91a32b: "Meglévő csoport módosítása"
   change_gradebook_view_d2d9a101: "Osztálynapló nézet módosítása"
   change_groups_4e2ab6c3: "Csoportok megváltoztatása"
+  change_image_d56c695f: "Kép megváltoztatása"
   change_mastery_f4d43c07: "Jártassági szint változtatása"
   change_mastery_points_c4f68a36: "Jártassági szint pontok változtatása"
   change_name_c8cce76c: "Név megváltoztatása"
@@ -5487,6 +5506,7 @@ hu:
       update_assignment_points: "Feladat pontjainak módosítása az értékelőtáblához illeszkedően? "
   change_section_to_sectionname_6e947e90: "Szekció módosítása erre: %{sectionName}"
   change_sis_ids_3a47154d: "SIS ID-k megváltoztatása"
+  change_text_color_1aecb912: "Módosítsa a szöveg színét"
   change_to_b757d327: "módosítás erre:"
   change_visibility_of_account_calendars_fd03fbb8: "A fióknaptárak láthatóságának módosítása"
   changed_item_1d16a85f: "Módosított elem"
@@ -5508,6 +5528,7 @@ hu:
   chart_of_the_student_s_grades_on_each_assignment_a1fb1908: "A hallgató feladataihoz tartozó értékelések táblázata "
   chat_2153c6b7: Csevegés
   chcp_student_activity_report_5611dd39: "CHCP hallgatói tevékenységi jelentés"
+  check_accessibility_3c78211c: "Ellenőrizze a Kisegítő lehetőségeket"
   check_back_later_c4234dbc: "Nézzen vissza később"
   check_back_later_to_view_feedback_b937200a: "Nézzen vissza később a visszajelzések megtekintéséhez."
   check_permissions_when_masquerading_as_course_admi_ded7106c: "Ellenőrizze a jogosultságokat, amikor kurzus adminisztrátornak álcázza magát"
@@ -5516,6 +5537,7 @@ hu:
   check_to_add_a_user_for_loginid_6cd25597: "Jelölje be felhasználó hozzáadásához a %{loginid} számára"
   check_to_select_all_98e484f1: "Jelölje be az összes kiválasztásához"
   check_to_skip_adding_a_user_for_loginid_5fa643da: "Jelölje be felhasználó hozzáadásához a %{loginid} számára"
+  check_your_firewall_settings_are_all_canvas_ip_add_cbd119c5: "Ellenőrizze a tűzfalának a beállításait. Minden Canvas IP cím hozzáférhet a szerveréhez?"
   check_your_spelling_or_try_fewer_letters_70769a90: "Ellenőrizze a helyesírást, vagy próbáljon meg kevesebb betűt írni."
   checked_883b93fd: ellenőrizve
   checking_add_to_calendar_will_invite_all_course_me_6779c8df: "A Hozzáadás a naptárhoz jelölőnégyzet bejelölésével a kurzus összes tagja meghívható."
@@ -5867,6 +5889,7 @@ hu:
   color_overlay_fb5ecce7: "Színes réteg"
   columbia_college_chicago_custom_canvas_usage_repor_b6e2ee88: "Columbia College - Chicago Egyedi Canvas használati jelentés"
   column_e1ae5c64: Oszlop
+  column_group_1c062368: Oszlopcsoport
   columns_464bd055: Oszlopok
   come_back_later_5eab7dba: "Jöjjön vissza később!"
   coming_soon_79d46687: HAMAROSAN
@@ -6322,6 +6345,7 @@ hu:
       home_page: Főoldal
   content_item_title_96079d16: "Tartalomelem címe"
   content_items_with_errors_a9438fdb: "Hibás tartalomelemek"
+  content_licensing_help_3d15e649: "Segítség a tartalom licenceléshez"
   content_link_error_assignment_name_course_name_b8be789a: "Tartalom Hivatkozás Hiba - %{assignment_name}, %{course_name}"
   content_locks: 
     buttons: 
@@ -6819,6 +6843,7 @@ hu:
       add: "Modul hozzáadása"
       add_item: "Elem hozzáadása ide: %{module}"
       add_prerequisite: "Előfeltétel hozzáadása ehhez: %{module}"
+      course_modules: Modulok
       edit: "Modulbeállítások szerkesztése"
       edit_item: "Elem részleteinek szerkesztése"
     tool_sequence_footer: 
@@ -7191,6 +7216,7 @@ hu:
     other: "%{count} órával ezelőtt"
   count_images_found_for_term_a93635ed: "%{count} kép található a következőhöz: %{term}"
   count_issues_baf25342: "%{count} kérdés"
+  count_issues_bd5e5674: "%{count} Problémák"
   count_items_deleted_successfully_a287aa53: "%{count} elem sikeresen törölve."
   count_items_found_224f86d3: 
     one: "Egy elem található"
@@ -7295,6 +7321,7 @@ hu:
   count_results_9926447c: 
     one: "1 eredmény"
     other: "%{count} eredmény"
+    zero: "Nincsenek eredmények"
   count_results_displayed_ed39a0f0: 
     one: "1 megjelenített találat"
     other: "%{count} megjelenített találat"
@@ -7796,6 +7823,7 @@ hu:
       headings: 
         confirm_unenroll: "Kiiratkozás jóváhagyása"
       links: 
+        course_check_accessibility: "Ellenőrizze a Kisegítő lehetőségeket"
         course_setup: "Kurzusbeállítási ellenőrzőlista"
         drop_course: "Kiiratkozás a kurzusból"
         import: "Meglévő tartalom importálása"
@@ -7845,6 +7873,8 @@ hu:
     link_validator: 
       link_validator: Kurzushivatkozás-ellenőrző
       page_title: Kurzushivatkozás-ellenőrző
+    links: 
+      student_progress: "Előrehaladás megtekintése"
     master_course_restrictions: 
       labels: 
         availability_dates: "Elérhetőségi dátumok"
@@ -8014,6 +8044,7 @@ hu:
         course_visibility: Láthatóság
         custom_course_visibility: Testreszabás
         default_due_time: "Alapértelmezett határidő"
+        disable_csp: "Tartalombiztonsági szabályzat letiltása"
         enable_course_paces: "Kurzus ütemezés engedélyezése"
         enrollment_term_id: Félév
         enrollments_from_homeroom: Beiratkozások
@@ -8360,6 +8391,7 @@ hu:
     grading_settings: Osztályzás
     grading_standards: Osztályzás
     groups: Csoportok
+    item_banks: "Item Bankok"
     jobs: Jobok
     jobs_v2: "Jobok v2"
     media: Média
@@ -8735,7 +8767,9 @@ hu:
   decaying_average_8bf6a0dd: "Súlyozott átlag"
   decaying_average_recentint_remainderint_ab0636cc: "Csökkenő átlag - %{recentInt}%/%{remainderInt}%"
   december_acc47508: December
+  decline_7eeb5ff4: "Visszautasít "
   decorative_image_3c28aa7d: "Dekoratív kép"
+  decorative_image_fde98579: "Dekorációs célú kép"
   decrease_indent_d9cf469d: "Behúzás csökkentése"
   decrease_indent_de6343ab: "Behúzás csökkentése"
   deduction_interval_e18bd51: "Levonási intervallum"
@@ -9516,6 +9550,7 @@ hu:
       A DocViewer biztonságosabban fog elindulni (JWT-t használva JTI-követeléssel a token
                 újrafelhasználásának megakadályozása érdekében).
   does_not_meet_expectations_b0736d20: "Nem teljesíti az elvárásokat"
+  does_the_username_require_more_scoping_information_40d51df: "Szükség van több hatókör információra a felhasználónév esetén? (pl. 'cn=Canvas,ou=people,dc=example,dc=com')."
   domain_3b54c511: Tartomány
   domain_69fe564b: "Tartomány:"
   domain_editing_is_disabled_when_security_settings__3feb6da0: "A domain szerkesztése le van tiltva, ha a biztonsági beállításokat a szülőfióktól örökölték."
@@ -10010,6 +10045,10 @@ hu:
   english_united_kingdom_a613f831: "English (United Kingdom)"
   enhance_color_contrast_of_content_685ddd49: "A tartalom színkontrasztjának javítása"
   enhance_password_options_efbf3e48: "Jelszóopciók bővítése"
+  enhanced-rubrics-assignment-container: 
+    discussion_points_possible: 
+      one: "%{count} elérhető pont"
+      other: "elérhető pont: %{count} "
   enhanced_docviewer_url_security_72e9baa9: "Továbbfejlesztett DocViewer URL biztonság"
   enhanced_gradebook_filters_a3be5e7d: "Továbbfejlesztett osztálynapló szűrők"
   enhanced_gradebook_filters_description: "Ez a funkció javítja a Canvas-élményt a Fórumokon és a Hirdetményeken belül. Ha ez a jelző engedélyezve van, minden kiadáskor automatikusan megjelenik a folyamatban lévő fejlesztésekhez való korai hozzáférés. A részletekért tekintse meg a Canvas közösség *Gradebook Filters User Group felhasználói csoportját*."
@@ -11180,6 +11219,7 @@ hu:
   first_9685680a: első
   first_last_name_9820d256: "Keresztnév, családnév"
   first_name_d5c12500: Keresztnév
+  fix_heading_hierarchy_f60884c4: "Javítsa ki a címsor hierarchiáját"
   fix_missing_policy_applicator_gradebook_history_f3e62bc1: "Hiányzó Policy Applicator osztálynapló előzményeinek javítása"
   fixes_the_missing_policy_applicator_to_insert_reco_dedabe12: |-
       Javítja a hiányzó szabályzat alkalmazóját, hogy minden egyes hiányzónak jelölt beadványhoz beillessze a
@@ -12670,6 +12710,7 @@ hu:
   if_an_attribute_is_marked_as_provisioning_only_the_6545b46f: "Ha egy paraméter nem véglegesként van megjelölve, akkor csak akkor lesz használva, amikor a Just in Time Provisioning egy új felhasználót hoz létre, és nem minden bejelentkezés alkalmával. "
   if_an_enrollment_is_created_via_sis_only_admins_ca_729493d3: "Ha a beiratkozás a SIS-en keresztül jön létre, csak az adminisztrátorok távolíthatják el a jelentkezést a kurzusról."
   if_blueprint_courses_add_edit_associate_delete_and_9ebd192d: "Ha a Blueprint kurzusok - hozzáadása / szerkesztése / társítása / törlése és a Kurzusok - kezelése engedélyezve van, de a Feladatok és kvízek - szerkesztés nincs engedélyezve, akkor a feladat blueprint zárolási beállításai a feladat részleteit tartalmazó oldalon kezelhetők."
+  if_blueprint_courses_add_edit_associate_delete_and_b1135b2: "Ha a Blueprint kurzusok - hozzáadása / szerkesztése / társítása / törlése és a Kurzusok - kezelése engedélyezve van, de a Feladatok és kvízek - szerkesztés nincs engedélyezve, akkor a feladat blueprint zárolási beállításai a feladat részleteit tartalmazó oldalon kezelhetők."
   if_both_grades_edit_and_grades_view_all_grades_are_ed522d43: "Ha az érdemjegyek – szerkesztés és érdemjegyek – az összes érdemjegy megtekintése is le van tiltva, az Osztálynapló el lesz rejtve a kurzusnavigáció elől."
   if_checkpoints_are_defined_forcheckpoints_true_mus_865a0b5b: "Ha ellenőrzési pontok vannak definiálva, forCheckpoints:igazat kell beállítani a fórumtéma feladathoz.\n\
       \x20       "
@@ -13015,6 +13056,7 @@ hu:
   info_8f47054a: Infó
   info_panel_displayed_51d481cc: "Infopanel megjelenítve"
   info_panel_hidden_bf7c3b7b: "Infopanel elrejtve"
+  information_7f11072: Információ
   information_816d9fa5: információ
   information_icon_8a514faa: Információikon
   inherit_content_security_policy_94aff861: "Tartalombiztonsági házirend öröklése"
@@ -13586,6 +13628,7 @@ hu:
   last_post_at_date_bf77652f: "Utolsó bejegyzés ideje %{date}"
   last_pushed_update_last_export_at_9f634f7c: "Utolsó ráküldött frissítés: %{last_export_at}"
   last_reply_lastreplyatdisplay_7a4af30: "Utolsó válasz %{lastReplyAtDisplay}"
+  last_run_c6eedd69: "Utolsó futtatás"
   last_submission_activity_64ada9d0: "Utolsó Beadási tevékenység"
   last_sync_5aac1ff1: "Utolsó szinkronizálás:"
   last_synced_datetime_1c3e0295: "Utoljára szinkronizálva:%{datetime}"
@@ -13662,6 +13705,7 @@ hu:
   learn_how_to_use_microsoft_teams_in_canvas_8b79dde: "A Microsoft Teams Canvasban történő használatának megtanulása"
   learn_more_about_collaborations_2978f66d: "Bővebben az együttműködésről"
   learn_more_about_quiz_statistics_315a378: "Tudjon meg többet a kvízstatisztikákról."
+  learn_more_about_table_headers_5f5ee13: "További információ a táblázat fejléceiről"
   learn_more_about_the_differences_a1217479: "Tudjon meg többet a különbségekről."
   learn_more_about_this_feature_in_the_course_pacing_687ceb39: "Tudjon meg többet erről a funkcióról a *kurzus ütemezés felhasználói csoportban*."
   learn_more_about_using_alt_text_for_images_5698df9a: "További információ az alternatív szövegek képekhez való használatáról"
@@ -14554,6 +14598,7 @@ hu:
   menu_for_outcome_title_1d93378d: "Menü ehhez az eredményhez: %{title}"
   menu_option_for_outcome_details_page_2dcd13d6: "Menü opció az eredmény részleteket tartalmazó oldalhoz"
   menu_options_9b6b0b5c: Menüpontok
+  merge_links_2478df96: "Hivatkozások egyesítése"
   merge_user_accounts_a49e8fb1: "Felhasználói fiókok egybevonása"
   mesa_public_course_syllabus_52282dd3: "Mesa nyilvános kurzus tanmenet"
   mesa_public_user_inactivity_report_a6792ccf: "Mesa nyilvános felhasználói inaktivitási jelentés"
@@ -16296,6 +16341,7 @@ hu:
         subject: "Webkonferencia felvétele kész: %{name}"
       twitter: 
         tweet: "Canvas-figyelmeztetés - Felvétel kész: %{title}, %{name}"
+  messages_64e7435f: Üzenetek
   messages_archived_58eb202f: 
     one: "Üzenet archiválva!"
     other: "Üzenetek archiválva!"
@@ -16349,6 +16395,7 @@ hu:
     grading_standard_type: "Értékelési szabvány"
     group_type: Csoport
     learning_outcome_type: "Tanulási eredmény"
+    module_item_type: Modulelem
     module_type: Modul
     quiz_question_type: Kvízkérdés
     quiz_type: Kvíz
@@ -16905,6 +16952,7 @@ hu:
   new_student_group_e31b7cb5: "Új hallgatói csoport"
   new_tab_ab7629d2: "Új fül"
   new_topic_for_course_3d98222a: "Új téma ebben a kurzusban: %{course}"
+  new_user_bd194843: "Új felhasználó"
   new_user_s_name_909b6267: "Új felhasználó neve"
   new_user_tutorial_cdd3a446: "Új felhasználói útmutató"
   new_video_conference_17817456: "Új videokonferencia"
@@ -17204,8 +17252,10 @@ hu:
   notice_the_grading_period_is_closed_for_this_stude_6c3ce0f9: "Megjegyzés: Az osztályzási időszak ehhez a hallgatóhoz lezárva"
   notification: 
     account_notification_description: "Intézményszintű hirdetmények (a Vezérlőpult oldalakon is megjelennek)"
+    account_notification_description_legend: "Intézményszintű hirdetmények (a Vezérlőpult oldalakon is megjelennek)"
     account_notification_display: "Globális hirdetmények"
     added_to_conversation_description: "Önt hozzáadták egy üzenetváltáshoz"
+    added_to_conversation_description_legend: "Önt hozzáadták egy üzenetváltáshoz"
     added_to_conversation_display: "Hozzáadva az üzenetváltáshoz"
     all_submissions_description: |-
         *Csak oktató és admin:*
@@ -17215,13 +17265,19 @@ hu:
     announcement_created_by_you_description: |-
         * Hirdetmények, amelyeket Ön hozott létre
         * Válaszok a hirdetményekre, amelyeket Ön hozott létre
+    announcement_created_by_you_description_legend: |-
+        * Hirdetmények, amelyeket Ön hozott létre
+        * Válaszok a hirdetményekre, amelyeket Ön hozott létre
     announcement_created_by_you_display: "Ön által létrehozott hirdetmények"
     announcement_description: "Új hirdetmények a kurzusában"
+    announcement_description_legend: "Új hirdetmények a kurzusában"
     announcement_display: Hirdetmény
     appointment_availability_display: "Megbeszélés elérhetősége"
     appointment_cancelations_description: "Megbeszélés lemondása"
+    appointment_cancelations_description_legend: "Megbeszélés lemondása"
     appointment_cancelations_display: "Megbeszélés lemondások"
     appointment_signups_description: "Új megbeszélés az Ön naptárában"
+    appointment_signups_description_legend: "Új megbeszélés az Ön naptárában"
     appointment_signups_display: "Megbeszélés feliratkozások"
     blueprint_description: |-
         *Csak oktató és admin:*
@@ -17229,6 +17285,7 @@ hu:
         Tartalom szinkronizálva egy tervrajz kurzusból a hozzárendelt kurzusokba
     blueprint_display: "Blueprint Sync"
     calendar_description: "Új és módosított elemek az Ön kurzus naptárában"
+    calendar_description_legend: "Új és módosított elemek az Ön kurzus naptárában"
     calendar_display: Naptár
     categories: 
       account_notification: Fiókértesítés
@@ -17264,8 +17321,10 @@ hu:
         Hely és tartalom egy hibás hivatkozáshoz, amivel egy hallgató kapcsolatba került
     content_link_error_display: "Tartalom Hivatkozás Hiba"
     conversation_created_description: "Létrehozott egy üzenetváltást"
+    conversation_created_description_legend: "Létrehozott egy üzenetváltást"
     conversation_created_display: "Általam létrehozott üzenetváltások"
     conversation_message_description: "Új bejövő üzenetek"
+    conversation_message_description_legend: "Új bejövő üzenetek"
     conversation_message_display: "Üzenetváltási üzenet"
     course_content_description: |-
         Váltás a kurzus tartalomra:
@@ -17273,8 +17332,15 @@ hu:
         * Oldal tartalom
         * Kvíz tartalom
         * Feladat tartalom
+    course_content_description_legend: |-
+        Váltás a kurzus tartalomra:
+        
+        * Oldal tartalom
+        * Kvíz tartalom
+        * Feladat tartalom
     course_content_display: Kurzustartalom
     discussion_description: "Új Fórum a kurzusában"
+    discussion_description_legend: "Új Fórum a kurzusában"
     discussion_display: "Új téma"
     discussion_mention_description: |-
         Új megemlítés egy Fórumban.
@@ -17284,20 +17350,36 @@ hu:
         amelyeknél a Fórumok/Hirdetmények Újratervezés
         funkció be van kapcsolva.*
     discussion_post_description: "Új válasz egy feliratkozott témára"
+    discussion_post_description_legend: "Új válasz egy feliratkozott témára"
     discussion_post_display: "Új válasz"
     due_date_description: "A feladat határideje módosult"
+    due_date_description_legend: "A feladat határideje módosult"
     due_date_display: Határidő
     files_description: "Új fájl hozzáadva a kurzusához"
+    files_description_legend: "Új fájl hozzáadva a kurzusához"
     files_display: Fájlok
     grading_description: |-
         Tartalmazza:
         
         * Feladat/feladat leadási osztályzat megadása/megváltoztatása
         * A jegy súlya megváltozott
+    grading_description_legend: |-
+        Tartalmazza:
+        
+        * Feladat/feladat leadási osztályzat megadása/megváltoztatása
+        * A jegy súlya megváltozott
     grading_display: Értékelés
     grading_policies_description: "A kurzusértékelési rendszer megváltozott"
+    grading_policies_description_legend: "A kurzusértékelési rendszer megváltozott"
     grading_policies_display: "Értékelési irányelvek"
     invitation_description: |-
+        Meghívás erre:
+        
+        * Webkonferencia
+        * Csoport
+        * Együttműködés
+        * Társértékelés és emlékeztető
+    invitation_description_legend: |-
         Meghívás erre:
         
         * Webkonferencia
@@ -17317,6 +17399,7 @@ hu:
         * elfogadva/elutasítva
     membership_update_display: "Tagság frissítése"
     missing_description_description: "%{category} értesítések "
+    missing_description_description_legend: "%{category} értesítések "
     missing_display_display: "%{category} értesítések "
     names: 
       account_notification: Fiókértesítés
@@ -17411,14 +17494,17 @@ hu:
     recording_ready_display: "A felvétel elkészült"
     reminder_display: Emlékeztető
     reported_reply_description: "Új jelentett válasz egy Fórumban"
+    reported_reply_description_legend: "Új jelentett válasz egy Fórumban"
     student_appointment_description: |-
         *Csak oktató és admin számára:*
         
         Hallgatói megbeszélés feliratkozás
     student_appointment_display: "Hallgatói megbeszélés-feliratkozások"
     submission_comment_description: "Feladatbeadási megjegyzés"
+    submission_comment_description_legend: "Feladatbeadási megjegyzés"
     submission_comment_display: "Beadási megjegyzés"
     web_conference_recording_ready: "Egy konferencia felvétele kész"
+    web_conference_recording_ready_legend: "Egy konferencia felvétele kész"
   notification_policies_requires_the_communication_c_2e7ded08: |-
       Az értesítési irányelvek a kommunikációs csatorna azonosítóját, az értesítési kategóriát és a frissítési
                 gyakoriságot igényli.
@@ -18045,6 +18131,7 @@ hu:
   page_not_found_2b0d05f5: "Az oldal nem található"
   page_page_59070cd8: "Oldal %{page}"
   page_pagenum_20dbfeb8: "%{pageNum}. oldal"
+  page_title_106304bb: "Oldal címe"
   page_title_ascending_b5df950c: "Oldal címe: Növekvő"
   page_title_d1a22bbf: "Oldal címe"
   page_title_descending_70c1483d: "Oldal címe: csökkenő"
@@ -18341,6 +18428,7 @@ hu:
   plagiarism_review_tool_is_missing_submission_event_75273069: "A plágium ellenőrző eszköz hiányolja a beadás esemény szolgáltatást"
   plagiarism_review_tool_live_event_subscription_err_9094579d: "Plágium felülvizsgálati eszköz élő esemény előfizetési hiba"
   plagiarism_review_tool_submission_event_service_is_b023b4c7: "A plágium ellenőrző eszköz beadás esemény szolgáltatása hiányolja a végpontot"
+  plain_text_43999c94: "Egyszerű szöveg"
   plain_text_e3ab33aa: "Egyszerű szöveg"
   plain_text_view_7640af4c: "Egyszerű szövegnézet"
   planner_7fd46783: Tervező
@@ -18915,6 +19003,7 @@ hu:
   points_should_be_strictly_decreasing_l_r_18f26f87: "A pontoknak szigorúan csökkenőnek kell lenni: %{l} <= %{r}"
   points_to_endofrangepoints_pts_aad207f0: "%{points} - >%{endOfRangePoints} pont"
   points_total_pts_5b4cbd77: "%{points} / %{total} pont"
+  pointspossible_points_possible_964c8592: "%{pointsPossible} elérhető pont"
   pointspossible_pts_624a6733: "%{pointsPossible} pont"
   poland_48_e77cc14d: "Lengyelország (+48)"
   polish_4cf2ecaf: Lengyel
@@ -20446,6 +20535,7 @@ hu:
           score_for_quiz: "Ezen kvíz eredménye"
           score_for_survey: "Ezen felmérés eredménye"
           survey_score: "Felmérés eredménye"
+          warning_icon: Figyelmeztetés
         links: 
           click_to_view_results: "Kattintson ide az eredmény megtekintéséhez!"
         questions_not_graded: "Néhány kérdés még nem lett értékelve"
@@ -21094,6 +21184,7 @@ hu:
   remove_grading_scheme_title_d3942a08: "Osztályzási rendszer eltávolítása: %{title}"
   remove_group_5d2f2f2d: "csoport eltávolítása"
   remove_group_981d6a02: "Eltávolítja a csoportot?"
+  remove_heading_style_5fdc8855: "Címsorstílus eltávolítása"
   remove_icon_a4646413: "ikon eltávolítása"
   remove_image_341340b3: "Kép eltávolítása"
   remove_label_11d96b8f: "%{label}eltávolítása"
@@ -21240,6 +21331,7 @@ hu:
   require_completion_by_end_date_was_turned_on_and_s_756fc89c: "A Befejezés végdátumig történő befejezés megkövetelése be lett kapcsolva, és %{date}értékre lett beállítva."
   require_group_members_to_be_in_the_same_section_7f6c36af: "A csoporttagoknak azonos szekcióban kell lenniük"
   require_number_characters_0_9_82a543cc: "Szám karakterek szükségesek (0...9)"
+  require_peer_reviews_9b5199d4: "Társértékelést igényel"
   require_respondus_lockdown_browser_31425b3a: "A Respondus LockDown böngésző használata kötelező"
   require_symbol_characters_ie_usd_5bf9ffcc: "Szimbólum karakterek szükségesek (pl.: ! @ # $ %)"
   require_usage_rights_for_uploaded_files_4507865b: "A felhasználási jogok szükségesek a feltöltött fájlokhoz"
@@ -21531,6 +21623,7 @@ hu:
     filter_no_users_found: "Egy egyező felhasználó sincs"
     filter_one_user_found: "1 talált felhasználó."
   row_fc0944a7: Sor
+  row_group_979f5528: Sorcsoport
   row_row_message_e369e49e: "Sor %{row}: %{message}"
   rsa_sha1_c457d751: RSA-SHA1
   rsa_sha256_3d41d605: RSA-SHA256
@@ -22297,6 +22390,7 @@ hu:
   send_a_message_to_name_43eec865: "Üzenet küldése neki: %{name}"
   send_a_message_to_student_b2e72576: "Üzenet küldése neki: %{student}"
   send_a_message_to_the_teacher_1ae115b6: "Üzenet küldése az oktatónak"
+  send_a_reply_message_81d0600e: "Válasz küldése"
   send_an_individual_message_to_each_recipient_e9ddaeb8: "Egyedi üzenet küldése minden résztvevőnek"
   send_assignment_name_to_another_user_e2ca494d: "Feladat %{name} küldése egy másik felhasználónak"
   send_automatic_replies_to_incoming_mail_c18da8eb: "Automatikus válaszok küldése a bejövő levelekre."
@@ -22376,6 +22470,7 @@ hu:
   set_email_address_as_default_954d284: "Beállítás alapértelmezett e-mail címként"
   set_email_as_default_5b4a28e: "Beállítás alapértelmezett e-mail címként"
   set_first_student_to_join_as_group_leader_5cfc206f: "Az első csatlakozó hallgató legyen a csoportvezető"
+  set_header_scope_8c548f40: "Fejléc hatókör beállítása"
   set_last_attended_date_8fb30092: "Utolsó részvételi dátum beállítása"
   set_name_as_leader_591c8009: "%{name} beállítása vezetőként"
   set_name_d14182d7: "Név beállítása..."
@@ -22493,6 +22588,7 @@ hu:
       nonfavorited_tooltip: "Kattintson a kurzus menüjébe való hozzáadáshoz."
       published_course: Igen
       published_course_tooltip: "A kurzus publikálva lett."
+      unknown: Ismeretlen
       unpublished_course: Nem
       unpublished_course_tooltip: "A kurzus még nincs publikálva. A hallgatóknak a hozzáféréshez fel kell venniük a kapcsolatot a kurzus oktatójával. "
     dashboard_invitation: 
@@ -23160,6 +23256,7 @@ hu:
   showing_all_announcements_36ff0cec: "Minden hirdetmény megjelenítése"
   showing_all_discussions_7e09f4b7: "Minden fórum megjelenítése"
   showing_all_sets_of_grading_periods_6c160874: "Mutassa az összes osztályzási időszakot."
+  showing_cceab2d9: Mutat
   showing_count_account_calendars_e8266ae6: 
     one: "1 fióknaptár megjelenítése"
     other: "%{count} fiók naptár megjelenítése."
@@ -24132,6 +24229,7 @@ hu:
   summary_statistics_f74852a5: "Összegzés statisztikák"
   sun_298d7c8b: Vas
   sunday_50a31adb: Vasárnap
+  supply_a_valid_ldap_username_password_to_test_logi_5685760b: "Adjon meg egy érvényes LDAP felhasználónév/jelszót a kapcsolódás ellenőrzéséhez:"
   support: 
     array: 
       last_word_connector: " és "
@@ -24452,6 +24550,9 @@ hu:
   terms_of_service_f183ff7f: "Felhasználási feltételek"
   test_cluster_only_70e61c19: "Csak a tesztklaszter"
   test_feature_flag_980151e0: "Tesztfunkció zászló"
+  test_ldap_authentication_446cce4f: "LDAP hitelesítés tesztelése"
+  test_ldap_settings_c387f136: "LDAP beállítások tesztelése"
+  test_login_3dc3c119: "Belépés tesztelése"
   testing_state_effd4a82: "Állapot ellenőrzése"
   text_7b9bd49c: "%{text}"
   text_7f4593da: Szöveg
@@ -24463,7 +24564,10 @@ hu:
   text_file_73d8d08c: "Szöveges fájl"
   text_header_48fa9c37: "Szöveges fejléc"
   text_input_d3480b8c: "Szöveges bemenet"
+  text_is_difficult_to_read_without_sufficient_contr_69e62bd6: "A szöveg nehezen olvasható, ha nincs elegendő kontraszt a szöveg és a háttér között, különösen a gyengénlátók számára."
+  text_larger_than_18pt_or_bold_14pt_should_display__5c364db6: "A 18 pt-nél nagyobb (vagy félkövér 14 pt-nél nagyobb) szövegnek legalább 3:1 kontrasztarányt kell megjelenítenie."
   text_no_question_has_moved_to_a_stimulus_please_ad_aab69d0e: "A szöveg No Question átkerült egy Stimulusba; kérjük, adjon hozzá egy kérdést, hogy megjelenhessen a kvízben."
+  text_smaller_than_18pt_or_bold_14pt_should_display_aaffb22b: "A 18 pt-nél kisebb (vagy félkövér 14 pt-nél) szövegek kontrasztaránya legalább 4,5:1 legyen."
   text_sms_4e2d82a7: "Szöveg (SMS)"
   thai_8f9bc548: Thai
   thailand_66_5b3ef324: "Thaiföld (+66)"
@@ -24518,6 +24622,7 @@ hu:
   the_chat_tool_must_be_enabled_by_your_canvas_admin_e3b26123: "A Chat eszközt a Canvas adminisztrátornak kell engedélyeznie."
   the_chosen_date_and_time_is_invalid_a7c96651: "A kiválasztott dátum és időpont érvénytelen."
   the_client_id_clientid_is_disabled_b4a02cb1: "Az ügyfél azonosítója %{clientId} le van tiltva"
+  the_connection_either_timed_out_or_was_refused_thi_570177f7: "A kapcsolat túllépte az időkorlátot vagy vissza lett utasítva. Megfontolandó dolgok:"
   the_content_security_policy_allows_you_to_restrict_eaa7c0d6: |-
       A Tartalombiztonsági házirend lehetővé teszi az egyéni
       JavaScriptet, amely a Canvas példányában fut. Kézzel is hozzáadhat
@@ -24714,6 +24819,7 @@ hu:
   the_roles_held_by_the_reporting_user_student_teach_8fa5a269: "A jelentést beadó felhasználó szerepköre (hallgató, oktató, admin, stb.)"
   the_salesforce_account_id_if_it_exists_e7949706: "A Salesforce Account ID (ha létezik)"
   the_scheduler_tool_lets_you_set_up_time_slots_that_233345b1: "Az ütemező eszköz lehetővé teszi, hogy a hallgatók (vagy hallgatói csoportok) időpontokra jelentkezzenek be. A kezdéshez kattintson az alábbi gombra."
+  the_search_either_failed_or_returned_0_results_thi_b3a0e261: "A keresés sikertelen volt vagy 0 találatot eredményezett. Megfontolandó dolgok:"
   the_search_returned_no_results_c2e4d13c: "A keresés nem hozott eredményt."
   the_section_to_report_on_11e3757b: "A következő szekcióról szóló jelentés"
   the_selected_calculation_method_is_no_longer_avail_e42ee80d: "A kiválasztott számítási módszer már nem elérhető"
@@ -24896,6 +25002,7 @@ hu:
   there_was_an_error_saving_your_blackout_dates_1efee334: "Hiba történt a tilalmi dátumok mentése során"
   there_was_an_error_saving_your_changes_bfaf3d79: "Hiba történt a módosítások mentése során."
   there_was_an_error_sending_the_message_791127d9: "Hiba történt az üzenet küldésében"
+  there_was_an_error_sending_your_email_please_reloa_44a5b0db: "Hiba történt az e-mail küldése során. Kérjük, frissítse az oldalt, és próbálja újra!"
   there_was_an_error_setting_usage_rights_53739e1d: "Hiba történt a felhasználási jogok beállítása közben."
   there_was_an_error_starting_the_save_assignment_da_22ffb6a8: "Hiba történt a hozzárendelési dátumok mentése feladat indításakor"
   there_was_an_error_submitting_to_the_similarity_de_eb6a261: "Hiba történt a hasonlóság érzékelő szolgáltatásba való beküldés közben. Kérjük, próbálja meg beküldeni a fájlt újra, mielőtt kapcsolatba lépne a támogatással!"
@@ -25178,6 +25285,7 @@ hu:
   this_panel_lists_the_users_ready_to_be_added_to_th_79efad22: "Ez a panel felsorolja a kurzushoz hozzáadható felhasználókat."
   this_permission_must_be_disabled_for_users_to_only_451cfcc5: "Ezt a jogosultságot le kell tiltani ahhoz, hogy a felhasználók csak az általuk létrehozott, egy másik felhasználó által megosztott vagy közvetve, az oktatóként beiratkozott kurzuson keresztül megosztott itembankokat tekinthessék meg."
   this_permission_only_affects_course_announcements__6bc2b0a5: "Ez a jogosultság csak a kurzushirdetésekre vonatkozik; a globális hirdetések kezeléséhez engedélyezni kell a Globális hirdetések - hozzáadás / szerkesztés / törlés opciót."
+  this_permission_only_affects_course_announcements__897b8de8: "Ez a jogosultság csak a kurzushirdetésekre vonatkozik; a globális hirdetések kezeléséhez engedélyezni kell a Globális hirdetések - hozzáadás / szerkesztés / törlés opciót."
   this_permission_requires_the_account_and_course_le_618da734: "Ehhez az engedélyhez a Fiók- és kurzusspecifikus eredmények mesterfokú skálái funkció opcióra van szükség, amelyet az ügyfélsiker-menedzsernek kell engedélyeznie."
   this_permission_requires_the_account_and_course_le_bdeefd51: |-
       Ehhez az engedélyhez szükséges a Fiók- és kurzusszintű kimenetel-mesterségi skálák funkció opció, amely
@@ -25277,6 +25385,7 @@ hu:
   this_user_is_currently_not_able_to_access_the_cour_b17d5df1: "\"Ez a felhasználó jelenleg nem fér hozzá a kurzushoz\""
   this_user_s_last_activity_in_the_course_was_dateti_74d3ac3b: "Ennek a felhasználónak az utolsó tevékenysége a kurzusban %{datetime} volt."
   this_user_will_be_created_in_3b2a2b52: "Ez a felhasználó létrejön itt:"
+  this_was_only_a_connection_test_ssl_certificates_w_79ec9c54: "Ez csupán egy kapcsolat teszt volt. Az SSL tanúsítványok nem lettek ellenőrizve."
   this_will_allow_the_user_to_manage_their_labels_ad_a8870396: |-
       Ez lehetővé teszi a felhasználó számára, hogy kezelje a címkéket, címkéket adjon hozzá beszélgetésekhez
       és
@@ -25706,10 +25815,14 @@ hu:
   to_do_time_a7e17623: "Teendő idő"
   to_edit_a_discussion_discussions_moderate_must_als_bd4c60f7: "Egy fórum szerkesztéséhez a Fórumok - moderálás funkciót is engedélyezni kell."
   to_edit_a_student_s_section_conversations_send_to__12a2623f: "Egy hallgató szekciójának szerkesztéséhez a Beszélgetések - küldés az egyes kurzustagoknak opciót is engedélyezni kell."
+  to_edit_a_student_s_section_conversations_send_to__c8c81493: "Egy hallgató szekciójának szerkesztéséhez a Beszélgetések - küldés az egyes kurzustagoknak opciót is engedélyezni kell."
+  to_edit_a_user_s_section_conversations_send_to_ind_3f9df116: "Egy felhasználó szekciójának szerkesztéséhez engedélyezni kell a Beszélgetések - küldés az egyes kurzustagoknak opciót."
   to_edit_a_user_s_section_conversations_send_to_ind_a54de83d: "Egy felhasználó szekciójának szerkesztéséhez engedélyezni kell a Beszélgetések - küldés az egyes kurzustagoknak opciót."
   to_edit_a_user_s_section_the_appropriate_users_per_31b7a90d: "Egy felhasználó szekciójának szerkesztéséhez engedélyezni kell a megfelelő Felhasználók engedélyt (pl. Felhasználók - Tanárok), a Felhasználók - Adminisztratív műveletek   engedélyezése a kurzusokban és a Beszélgetések - Küldés az egyes kurzustagoknak engedélyt is."
+  to_edit_a_user_s_section_the_appropriate_users_per_4c6dd7de: "Egy felhasználó szekciójának szerkesztéséhez engedélyezni kell a megfelelő Felhasználók engedélyt (pl. Felhasználók - Tanárok), a Felhasználók - Adminisztratív műveletek   engedélyezése a kurzusokban és a Beszélgetések - Küldés az egyes kurzustagoknak engedélyt is."
   to_edit_a_user_s_section_users_allow_administrativ_69b3cdaa: " Egy felhasználó szekciójának szerkesztéséhez a Felhasználók - Adminisztrációs műveletek engedélyezése a kurzusokban és a Felhasználók - lista megtekintése opciót is engedélyezni kell. "
   to_edit_a_user_s_section_users_allow_administrativ_966b3fcc: "Egy felhasználó szekciójának szerkesztéséhez a Felhasználók - Adminisztrációs műveletek engedélyezése a kurzusokban és a Felhasználók - lista megtekintése opciót is engedélyezni kell."
+  to_edit_a_user_s_section_users_allow_administrativ_9c445151: "Egy felhasználó szekciójának szerkesztéséhez a Felhasználók - Adminisztrációs műveletek engedélyezése a kurzusokban és a Felhasználók - lista megtekintése opciót is engedélyezni kell."
   to_edit_assignment_details_on_individual_discussio_99f718a7: "Az egyes fórumokok feladatainak szerkesztéséhez a Fórumok - kezelése funkciót is engedélyezni kell.        "
   to_edit_blueprint_lock_settings_from_the_discussio_66c1f4d3: "A Blueprint zárolási beállításainak szerkesztéséhez a Fórumok index oldalon Fórumok – moderálás lehetőséget is engedélyezni kell."
   to_edit_course_grading_schemes_courses_manage_must_b6de9dbc: "A kurzusok osztályozási sémáinak szerkesztéséhez a Kurzusok - kezelése funkciót is engedélyezni kell."
@@ -25758,6 +25871,7 @@ hu:
       A kapcsolódó kurzusok kezeléséhez a Kurzusok - lista megtekintése és a Kurzusok -
                                     hozzáadás funkciót is engedélyezni kell.
   to_manage_associated_courses_courses_view_list_and_e0ec8c09: "A társított kurzusok kezeléséhez engedélyezni kell a Kurzusok - lista megtekintése és a Kurzusok - kezelés/frissítés lehetőséget is."
+  to_manage_course_announcements_discussions_moderat_498f3d80: "A kurzushirdetmények kezeléséhez a Fórumok - moderálás funkciót is engedélyezni kell."
   to_manage_course_announcements_discussions_moderat_5f02f46e: "A kurzushirdetmények kezeléséhez a Fórumok - moderálás funkciót is engedélyezni kell."
   to_manage_course_content_courses_manage_and_course_c7a49f42: "A kurzus tartalom kezeléséhez engedélyezni kell a kurzusok - kezelése és a kurzus  tartalom - hozzáadás / szerkesztés / törlés funkciót."
   to_manage_discussions_discussions_moderate_must_al_834a8b9: "A fórumokok kezeléséhez a Fórumok - moderálás funkciót is engedélyezni kell."
@@ -25817,9 +25931,12 @@ hu:
   to_share_a_discussion_to_commons_discussions_view__ef6c015a: "Ahhoz, hogy megoszthasson egy Fórumot a Commonsban, a Megviták - nézet opciót is engedélyezni kell."
   to_toggle_microsoft_teams_sync_you_need_to_input_a_d32476b0: "A Microsoft Teams szinkronizálás bekapcsolásához be kell adnia egy bérlői tartományt.                        "
   to_upload_some_submissions_for_this_assignment_cli_22368328: "A feladathoz tartozó beadandók feltöltéséhez kattintson a fenti \"Vissza a feladathoz\" gombra."
+  to_view_a_user_s_integration_id_sis_data_manage_mu_6cac8ec9: "A felhasználó integrációs azonosítójának megtekintéséhez a SIS Data - manage funkciót is engedélyezni kell."
   to_view_a_user_s_integration_id_sis_data_manage_mu_99438830: "A felhasználó integrációs azonosítójának megtekintéséhez a SIS Data - manage funkciót is engedélyezni kell."
   to_view_a_user_s_login_details_users_view_list_and_6d42118b: "A felhasználók bejelentkezési adatainak megtekintéséhez a Felhasználók - lista megtekintése és a Felhasználók bejelentkezési adatainak módosítása is engedélyezve kell lennie."
+  to_view_a_user_s_login_details_users_view_list_and_faa21c46: "A felhasználók bejelentkezési adatainak megtekintéséhez a Felhasználók - lista megtekintése és a Felhasználók bejelentkezési adatainak módosítása is engedélyezve kell lennie."
   to_view_a_user_s_sis_id_sis_data_manage_or_sis_dat_1f603502: "A felhasználó SIS-azonosítójának megtekintéséhez a SIS-adatok kezelése vagy a SIS-adatok olvasása funkciót is engedélyezni kell.                        "
+  to_view_a_user_s_sis_id_sis_data_manage_or_sis_dat_c673090a: "A felhasználó SIS-azonosítójának megtekintéséhez a SIS-adatok kezelése vagy a SIS-adatok olvasása funkciót is engedélyezni kell.                        "
   to_view_account_level_groups_groups_manage_must_al_ca16b035: "A fiókszintű csoportok megtekintéséhez a Csoportok - kezelése funkciót is engedélyezni kell."
   to_view_account_level_groups_users_view_list_must__3e933ddf: "A fiókszintű csoportok megtekintéséhez a Felhasználók - lista megtekintése opciót is engedélyezni kell."
   to_view_all_notifications_sent_to_a_canvas_user_se_6172daa: "Egy Canvas-felhasználónak küldött összes értesítés megtekintéséhez válassza ki a felhasználót és a keresés dátumtartományát."
@@ -25842,6 +25959,10 @@ hu:
       A felhasználó SIS-azonosítójának vagy integrációs azonosítójának megtekintéséhez vagy
                                     szerkesztéséhez a Felhasználók - lista megtekintése és a Felhasználók - bejelentkezési
                                     adatok kezelése funkciót is engedélyezni kell.
+  to_view_or_edit_a_user_s_sis_id_or_integration_id__9a8aef8b: |-
+      A felhasználó SIS-azonosítójának vagy integrációs azonosítójának megtekintéséhez vagy
+                                    szerkesztéséhez a Felhasználók - lista megtekintése és a Felhasználók - bejelentkezési
+                                    adatok kezelése funkciót is engedélyezni kell.
   to_view_recent_announcements_on_the_home_page_cour_5a91447e: "Ahhoz, hogy a legutóbbi hirdetmények a kezdőlapon megjelenjenek, a kurzus tartalma - nézetnek engedélyezve kell lennie, és a kurzus beállításai között be kell jelölni a Legutóbbi hirdetmények megjelenítése a kurzus kezdőlapján jelölőnégyzetet."
   to_view_recent_announcements_on_the_home_page_the__fbd8d115: "Ahhoz, hogy a legutóbbi hirdetmények a kezdőlapon megjelenjenek, a kurzus beállításaiban be kell jelölni a Legutóbbi hirdetmények                              megjelenítése a kurzus kezdőlapján jelölőnégyzetet."
   to_view_sis_ids_sis_data_read_must_be_enabled_12edce68: "A SIS-azonosítók megtekintéséhez engedélyezni kell a SIS-adatok olvasását."
@@ -25856,6 +25977,9 @@ hu:
   to_view_student_analytics_users_view_list_and_anal_41d32ecb: |-
       A Hallgatói analitika megtekintéséhez a Felhasználók - lista megtekintése és az
                                     Analitika - megtekintés funkciót is engedélyezni kell.
+  to_view_student_analytics_users_view_list_and_grad_44aa0d9d: "A Hallgatói elemzések megtekintéséhez a Felhasználók - lista megtekintése és az\n\
+      \x20                             Érettségi osztályzatok - összes osztályzat megtekintése funkciót is engedélyezni kell.\n\
+      \x20                       "
   to_view_student_analytics_users_view_list_and_grad_59d0da3e: "A Hallgatói elemzések megtekintéséhez a Felhasználók - lista megtekintése és az\n\
       \x20                             Érettségi osztályzatok - összes osztályzat megtekintése funkciót is engedélyezni kell.\n\
       \x20                       "
@@ -25900,6 +26024,7 @@ hu:
                                     Felhasználók - lista megtekintése opciót.
   today_76e10f9c: Ma
   today_at_date_214c7a60: "Ma ekkor: %{date}"
+  today_b7202098: ma
   toggle_alignment_details_for_title_944f605: "A %{title} igazítás részleteinek váltása"
   toggle_course_card_color_overlays_b5b8137a: "A kurzuskártya színének átkapcsolása"
   toggle_debugging_info_a0c6babd: "Hibakeresési információk kapcsolása"
@@ -26123,6 +26248,7 @@ hu:
   unassigned_permissions_6a38ca95: "Hozzá nem rendelt engedélyek"
   unassigned_roles_cb9e95ec: "Hozzá nem rendelt szerepek"
   unauthorized: "nem engedélyezve"
+  unauthorized_5094f75c: "Nem engedélyezve"
   unauthorized_message: "Helytelen JWT aláírás"
   unauthorized_to_delete_this_file_a1271224: "Ön nem jogosult törölni ezt a fájlt."
   unauthorized_unable_to_add_messages_to_conversatio_d8b9558c: "Nem jogosult, nem tud üzeneteket hozzáadni a beszélgetéshez"
@@ -26171,6 +26297,7 @@ hu:
   unknown_881e8eb9: ismeretlen
   unknown_account_74d30b82: "Ismeretlen fiók"
   unknown_answers_9688a2bc: "Ismeretlen válaszok"
+  unknown_author_40d64455: "Ismeretlen szerző"
   unknown_compression_method_b6a850b5: "ismeretlen tömörítési mód"
   unknown_conference_c4f13ad0: "Ismeretlen konferencia"
   unknown_content_type_ae6d08e8: "Ismeretlen tartalomtípusok"
@@ -26446,6 +26573,7 @@ hu:
   use_webcam_1ed0bf6b: "Webkamera használata"
   use_window_parent_in_deep_linking_response_8fe5f845: "A window.parent használata a Deep Linking válaszban"
   used_by_permission_314a78dd: "Használat engedéllyel"
+  used_by_screen_readers_to_describe_the_content_of__b1e76d9e: "Képernyőolvasók által egy kép tartalmának leírásához használt szöveg"
   user: 
     default_user_name: Felhasználó
     errors: 
@@ -26908,6 +27036,7 @@ hu:
   users_allow_administrative_actions_in_courses_97a2eb19: "Felhasználók - engedélyezze az adminisztrációs műveleteket a kurzusokban"
   users_allowed_to_edit_this_page_d6d316d0: "Az oldal szerkesztéséhez engedélyezett felhasználók"
   users_and_terms_are_located_at_the_account_so_the__8f3258e6: "A felhasználók és a feltételek a fiókban találhatók, így a SIS végpont mindig megerősíti  a felhasználó jogosultságait a fióknak megfelelően."
+  users_and_terms_are_located_at_the_account_so_the__a4a7dc27: "A felhasználók és a feltételek a fiókban találhatók, így a SIS végpont mindig megerősíti  a felhasználó jogosultságait a fióknak megfelelően."
   users_can_access_and_create_but_not_edit_individua_59bcb8dd: "A felhasználók a Feladatokon keresztül hozzáférhetnek és létrehozhatnak (de nem szerkeszthetnek) egyéni feladat értékelőtáblákat, ha a Feladatok és tesztek - hozzáadás engedélyezve van."
   users_can_access_and_create_but_not_edit_individua_a0b26adf: "A felhasználók a Feladatokon keresztül hozzáférhetnek és létrehozhatnak (de nem szerkeszthetnek) egyéni feladat értékelőtáblákat, ha a kurzus tartalom - megtekintés és a Feladatok és tesztek - hozzáadás engedélyezve van."
   users_can_add_this_calendar_to_their_other_calenda_69daaa69: "A felhasználók hozzáadhatják ezt a naptárat az \"Egyéb naptárak\" listához."
@@ -26978,6 +27107,9 @@ hu:
   verification_code_5acd64ef: Ellenőrzőkód
   verify_3dd8f159: Ellenőrzés
   verify_ldap_tls_certificates_70241d8e: "LDAP TLS tanúsítványok ellenőrzése"
+  verify_that_the_user_object_in_ldap_has_search_pri_159f5647: "Ellenőrizze, hogy az LDAP-beli felhasználó objektumnak vannak-e kereső jogosultágai a megadott keresés kezdetéhez."
+  verify_the_provided_filter_string_i_e_samaccountna_e496a81c: "Ellenőrizze a megadott szűrő stringet (pl. '(sAMAccountName={{login}})')."
+  verify_the_provided_search_base_i_e_ou_people_dc_e_23c08588: "Ellenőrizze a megadott keresés kezdetét (pl. 'ou=people,dc=example,dc=com')."
   verify_tls_certificate_9cfa26d1: "TLS tanúsítvány ellenőrzése"
   verify_tls_certificates_presented_by_ldap_authenti_946337a3: "Az LDAP-hitelesítési szolgáltatók által bemutatott TLS-tanúsítványok ellenőrzése.\n\
       \x20                       "
@@ -27883,6 +28015,7 @@ hu:
   your_email_address_844297ea: "Az Ön e-mail címe"
   your_email_address_f881e583: "Az Ön e-mail címe"
   your_email_b5364bee: "Az Ön e-mailje"
+  your_email_is_being_delivered_8a1d77b8: "Az e-mail kézbesítése folyamatban van"
   your_grade_has_been_updated_f1cd8f06: "Az osztályzatodat frissítettük"
   your_gradebook_export_has_been_cancelled_c1b99ca1: "Az osztálynapló exportálása megszakításra került"
   your_grading_schemes_b785: "Az Ön osztályozási rendszerei"
@@ -27897,6 +28030,7 @@ hu:
       Az Ön oktatója módosított a jegyén és megjegyzéseket írt ehhez: %{title}. Ezek a módosítások már elérhetőek.
       Itt tekintheti meg:
       %{url}
+  your_ldap_server_rejected_the_bind_attempt_things__9d986660: "Az LDAP szerver visszautasította a bind műveletet. Megfontolandó dolgok:"
   your_media_has_been_uploaded_and_will_appear_here__8546af57: "A médiát feltöltöttük, és feldolgozás után itt fog megjelenni."
   your_message_has_been_sent_thank_you_e0284316: "Üzenetét elküldtük! Köszönjük!"
   your_message_was_sent_977f6583: "Üzenetét elküldtük!"

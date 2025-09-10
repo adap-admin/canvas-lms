@@ -33,7 +33,7 @@ module UsersHelper
     last_login = pseudonyms.flat_map do |p2|
       [[p2.current_login_at, p2.current_login_ip],
        [p2.last_login_at, p2.last_login_ip]]
-    end.reject { _1.first.nil? }.sort_by(&:first)[-2]
+    end.reject { it.first.nil? }.sort_by(&:first)[-2]
 
     p.last_login_at = last_login&.first
     p.last_login_ip = last_login&.last
@@ -44,7 +44,7 @@ module UsersHelper
     return false unless pseudonym
 
     partial = "shared/svg/svg_icon_#{pseudonym.authentication_provider&.auth_type}"
-    lookup_context.exists?( # rubocop:disable Rails/WhereExists
+    lookup_context.exists?(
       partial,
       [],
       true,

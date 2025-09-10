@@ -55,13 +55,21 @@ const TestComponent = () => {
       <span data-testid="forgotPasswordUrl">{context.forgotPasswordUrl || ''}</span>
       <span data-testid="invalidLoginFaqUrl">{context.invalidLoginFaqUrl || ''}</span>
       <span data-testid="helpLink">{JSON.stringify(context.helpLink) || ''}</span>
+      <span data-testid="requireAup">{context.requireAup || ''}</span>
     </div>
   )
 }
 
 describe('NewLoginDataContext', () => {
+  let originalConsoleError: typeof console.error
+
   beforeEach(() => {
     jest.clearAllMocks()
+    originalConsoleError = console.error
+  })
+
+  afterEach(() => {
+    console.error = originalConsoleError
   })
 
   it('ensures NewLoginDataContext stays in sync with useFetchNewLoginData', () => {
@@ -85,6 +93,7 @@ describe('NewLoginDataContext', () => {
       'forgotPasswordUrl',
       'invalidLoginFaqUrl',
       'helpLink',
+      'requireAup',
     ]
     mockUseFetchNewLoginData.mockReturnValue({
       isDataLoading: false,
@@ -136,6 +145,7 @@ describe('NewLoginDataContext', () => {
         forgotPasswordUrl: 'https://example.com/password-reset',
         invalidLoginFaqUrl: 'https://example.com/faq',
         helpLink: {url: 'https://example.com/help', label: 'Need Help?'},
+        requireAup: 'true',
       },
     })
     render(
@@ -168,6 +178,7 @@ describe('NewLoginDataContext', () => {
     expect(screen.getByTestId('helpLink')).toHaveTextContent(
       JSON.stringify({url: 'https://example.com/help', label: 'Need Help?'}),
     )
+    expect(screen.getByTestId('requireAup')).toHaveTextContent('true')
   })
 
   it('handles undefined optional values gracefully', () => {
@@ -198,14 +209,13 @@ describe('NewLoginDataContext', () => {
     expect(screen.getByTestId('forgotPasswordUrl')).toBeEmptyDOMElement()
     expect(screen.getByTestId('invalidLoginFaqUrl')).toBeEmptyDOMElement()
     expect(screen.getByTestId('helpLink')).toBeEmptyDOMElement()
+    expect(screen.getByTestId('requireAup')).toBeEmptyDOMElement()
   })
 
   it('throws an error if useNewLoginData is used outside NewLoginDataProvider', () => {
-    const OriginalConsoleError = console.error
-    console.error = jest.fn()
-    expect(() => {
-      render(<TestComponent />)
-    }).toThrow('useNewLoginData must be used within a NewLoginDataProvider')
-    console.error = OriginalConsoleError
+    const {result} = renderHook(() => useNewLoginData())
+    expect(result.error).toEqual(
+      new Error('useNewLoginData must be used within a NewLoginDataProvider'),
+    )
   })
 })

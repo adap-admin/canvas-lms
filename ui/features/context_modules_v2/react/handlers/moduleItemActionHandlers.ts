@@ -22,8 +22,15 @@ import {useScope as createI18nScope} from '@canvas/i18n'
 import {getItemType, renderItemAssignToManager} from '../utils/assignToUtils'
 import type {GlobalEnv} from '@canvas/global/env/GlobalEnv'
 import {QueryClient} from '@tanstack/react-query'
-import type {ModuleItemContent, MasteryPathsData, ModuleAction} from '../utils/types'
+import type {
+  ModuleItemContent,
+  ModuleAction,
+  PerModuleState,
+  MenuItemActionState,
+} from '../utils/types'
 import React from 'react'
+import {MODULE_ITEMS, MODULES, MOVE_MODULE_ITEM} from '../utils/constants'
+import {dispatchCommandEvent} from './dispatchCommandEvent'
 
 const I18n = createI18nScope('context_modules_v2')
 
@@ -32,14 +39,15 @@ const ENV = window.ENV as GlobalEnv
 export const handlePublishToggle = async (
   moduleId: string,
   itemId: string,
-  content: ModuleItemContent | null,
+  title: string,
   canBeUnpublished: boolean,
   queryClient: QueryClient,
   courseId: string,
+  published?: boolean,
 ) => {
   if (!canBeUnpublished) return
 
-  const newPublishedState = !content?.published
+  const newPublishedState = !published
 
   try {
     await doFetchApi({
@@ -52,24 +60,25 @@ export const handlePublishToggle = async (
 
     showFlashSuccess(
       I18n.t('%{title} has been %{publishState}', {
-        title: content?.title,
+        title: title,
         publishState: newPublishedState ? I18n.t('published') : I18n.t('unpublished'),
       }),
-    )
+    )()
 
-    queryClient.invalidateQueries({queryKey: ['moduleItems', moduleId || '']})
+    queryClient.invalidateQueries({queryKey: [MODULE_ITEMS, moduleId || '']})
+    queryClient.invalidateQueries({queryKey: ['MODULE_ITEMS_ALL', moduleId || '']})
   } catch (error) {
     showFlashError(
       I18n.t('Failed to change published state for %{title}', {
-        title: content?.title,
+        title: title,
       }),
-    )
+    )()
     console.error('Error updating published state:', error)
   }
 }
 
-export const handleEdit = (setIsEditItemOpen: (isOpen: boolean) => void) => {
-  setIsEditItemOpen(true)
+export const handleEdit = (courseId: string, itemId: string) => {
+  dispatchCommandEvent({action: 'edit', courseId, moduleItemId: itemId})
 }
 
 export const handleSpeedGrader = (
@@ -79,8 +88,7 @@ export const handleSpeedGrader = (
 ) => {
   if (
     content?.type?.toLowerCase().includes('assignment') ||
-    content?.type?.toLowerCase().includes('quiz') ||
-    content?.type?.toLowerCase().includes('discussion')
+    content?.type?.toLowerCase().includes('quiz')
   ) {
     window.location.href = `/courses/${courseId}/gradebook/speed_grader?assignment_id=${content._id}`
   }
@@ -92,19 +100,30 @@ export const handleSpeedGrader = (
 export const handleAssignTo = (
   content: ModuleItemContent | null,
   courseId: string,
+  title: string,
   setIsMenuOpen?: (isOpen: boolean) => void,
+  moduleId?: string,
 ) => {
   if (!courseId) {
     showFlashError(I18n.t('Course ID is required for assign to functionality'))
     return
   }
 
+  const isCheckpointed = !!(
+    content?.type === 'Discussion' &&
+    content?.checkpoints &&
+    content.checkpoints.length > 0
+  )
+
   renderItemAssignToManager(true, document.activeElement as HTMLElement, {
     courseId,
-    moduleItemName: content?.title || 'Untitled Item',
+    moduleItemName: title || 'Untitled Item',
     moduleItemType: getItemType(content?.type),
     moduleItemContentId: content?._id,
     pointsPossible: content?.pointsPossible,
+    moduleId,
+    isCheckpointed,
+    isGraded: !!content?.graded,
   })
   if (setIsMenuOpen) {
     setIsMenuOpen(false)
@@ -116,19 +135,28 @@ export const handleDuplicate = (
   itemId: string,
   queryClient: QueryClient,
   courseId: string,
+  setMenuItemLoadingState: React.Dispatch<
+    React.SetStateAction<PerModuleState<MenuItemActionState>>
+  >,
   setIsMenuOpen?: (isOpen: boolean) => void,
 ) => {
+  setMenuItemLoadingState(prev => ({...prev, [id]: {type: 'duplicate', state: true}}))
+
   doFetchApi({
     path: `/api/v1/courses/${courseId}/modules/items/${itemId}/duplicate`,
     method: 'POST',
   })
     .then(() => {
       showFlashSuccess(I18n.t('Item duplicated successfully'))
-      queryClient.invalidateQueries({queryKey: ['moduleItems', id]})
+      queryClient.invalidateQueries({queryKey: [MODULE_ITEMS, id]})
+      queryClient.invalidateQueries({queryKey: ['MODULE_ITEMS_ALL', id]})
+      queryClient.invalidateQueries({queryKey: [MODULES, courseId]})
     })
     .catch(() => {
       showFlashError(I18n.t('Failed to duplicate item'))
     })
+    .finally(() => setMenuItemLoadingState(({[id]: _, ...rest}) => rest))
+
   if (setIsMenuOpen) {
     setIsMenuOpen(false)
   }
@@ -138,6 +166,7 @@ export const handleMoveTo = (
   moduleId: string,
   moduleTitle: string,
   itemId: string,
+  title: string,
   content: ModuleItemContent | null,
   setModuleAction: React.Dispatch<React.SetStateAction<ModuleAction | null>>,
   setSelectedModuleItem: (item: {id: string; title: string} | null) => void,
@@ -149,12 +178,12 @@ export const handleMoveTo = (
     setIsMenuOpen(false)
   }
 
-  setModuleAction('move_module_item')
+  setModuleAction(MOVE_MODULE_ITEM)
 
   if (content && itemId) {
     setSelectedModuleItem({
       id: itemId,
-      title: content.title || '',
+      title: title || '',
     })
   }
 
@@ -190,7 +219,8 @@ export const updateIndent = async (
 
     showFlashSuccess(I18n.t('Item indentation updated'))
 
-    queryClient.invalidateQueries({queryKey: ['moduleItems', moduleId || '']})
+    queryClient.invalidateQueries({queryKey: [MODULE_ITEMS, moduleId || '']})
+    queryClient.invalidateQueries({queryKey: ['MODULE_ITEMS_ALL', moduleId || '']})
   } catch (error) {
     showFlashError(I18n.t('Failed to update item indentation'))
     console.error('Error updating indent:', error)
@@ -200,15 +230,10 @@ export const updateIndent = async (
 export const handleDecreaseIndent = async (
   itemId: string,
   moduleId: string,
-  indent: number,
   courseId: string,
-  queryClient: QueryClient,
   setIsMenuOpen?: (isOpen: boolean) => void,
 ) => {
-  if (indent > 0) {
-    const newIndent = Math.max(indent - 1, 0)
-    await updateIndent(itemId, moduleId, newIndent, courseId, queryClient)
-  }
+  dispatchCommandEvent({action: 'outdent', courseId, moduleId, moduleItemId: itemId})
   if (setIsMenuOpen) {
     setIsMenuOpen(false)
   }
@@ -217,15 +242,10 @@ export const handleDecreaseIndent = async (
 export const handleIncreaseIndent = async (
   itemId: string,
   moduleId: string,
-  indent: number,
   courseId: string,
-  queryClient: QueryClient,
   setIsMenuOpen?: (isOpen: boolean) => void,
 ) => {
-  if (indent < 5) {
-    const newIndent = Math.min(indent + 1, 5)
-    await updateIndent(itemId, moduleId, newIndent, courseId, queryClient)
-  }
+  dispatchCommandEvent({action: 'indent', courseId, moduleId, moduleItemId: itemId})
   if (setIsMenuOpen) {
     setIsMenuOpen(false)
   }
@@ -254,10 +274,11 @@ export const handleCopyTo = (
 export const handleRemove = (
   moduleId: string,
   itemId: string,
-  content: ModuleItemContent | null,
+  title: string,
   queryClient: QueryClient,
   courseId: string,
   setIsMenuOpen?: (isOpen: boolean) => void,
+  onAfterSuccess?: () => void,
 ) => {
   if (window.confirm(I18n.t('Are you sure you want to remove this item from the module?'))) {
     doFetchApi({
@@ -267,10 +288,15 @@ export const handleRemove = (
       .then(() => {
         showFlashSuccess(
           I18n.t('%{title} was successfully removed.', {
-            title: content?.title,
+            title: title,
           }),
         )
-        queryClient.invalidateQueries({queryKey: ['moduleItems', moduleId || '']})
+        queryClient.invalidateQueries({queryKey: [MODULE_ITEMS, moduleId || '']})
+        queryClient.invalidateQueries({queryKey: ['MODULE_ITEMS_ALL', moduleId || '']})
+        queryClient.invalidateQueries({queryKey: [MODULES, courseId]})
+      })
+      .then(() => {
+        if (onAfterSuccess) onAfterSuccess()
       })
       .catch(() => {
         showFlashError(I18n.t('Failed to remove item'))
@@ -281,14 +307,8 @@ export const handleRemove = (
   }
 }
 
-export const handleMasteryPaths = (
-  masteryPathsData: MasteryPathsData | null,
-  _id: string,
-  setIsMenuOpen?: (isOpen: boolean) => void,
-) => {
-  if (masteryPathsData?.isTrigger && _id) {
-    window.location.href = `${ENV.CONTEXT_URL_ROOT}/modules/items/${_id}/edit_mastery_paths`
-  }
+export const handleMasteryPaths = (_id: string, setIsMenuOpen?: (isOpen: boolean) => void) => {
+  window.location.href = `${ENV.CONTEXT_URL_ROOT}/modules/items/${_id}/edit_mastery_paths`
   if (setIsMenuOpen) {
     setIsMenuOpen(false)
   }

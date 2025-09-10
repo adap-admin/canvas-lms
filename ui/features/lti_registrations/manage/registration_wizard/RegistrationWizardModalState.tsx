@@ -49,6 +49,18 @@ export type RegistrationWizardModalState = {
   lti_version: '1p3' | '1p1'
   method: InstallMethod
   dynamicRegistrationUrl: string
+  isInstructureTool: boolean
+  /**
+   * True if we want to show a message telling the user that they
+   * should contact either the tool provider or their CSM for info
+   * about how to install the tool, since we don't have known
+   * configuration info for the tool from LearnPlatform.
+   *
+   * This should not be true if they're just opening the registration
+   * wizard for the dynamic registration process. This is only for
+   * when they've clicked something from LP on the Discover tab.
+   */
+  showBlankConfigurationMessage: boolean
   /**
    * Contains the state of the URL input for the JSON Url method
    */
@@ -73,12 +85,6 @@ export type RegistrationWizardModalState = {
    * JSON methods
    */
   jsonFetch: JsonFetchStatus
-  /**
-   * Controls whether the modal should close when the user
-   * clicks "cancel" Should be true when the modal is
-   * launched from the Product Detail page
-   */
-  exitOnCancel: boolean
   onSuccessfulInstallation?: () => void
 }
 
@@ -93,7 +99,6 @@ export type RegistrationWizardModalStateActions = {
   updateJsonCode: (url: string) => void
   updateJsonFetchStatus: (status: JsonFetchStatus) => void
   register: () => void
-  unregister: () => void
   close: () => void
 }
 
@@ -111,7 +116,8 @@ export const useRegistrationModalWizardState = create<
   manualAppName: '',
   unifiedToolId: undefined,
   registering: false,
-  exitOnCancel: false,
+  isInstructureTool: false,
+  showBlankConfigurationMessage: false,
   jsonFetch: {_tag: 'initial'},
   updateLtiVersion: version => set({lti_version: version}),
   updateMethod: method => set({method, jsonFetch: {_tag: 'initial'}}),
@@ -120,22 +126,6 @@ export const useRegistrationModalWizardState = create<
   updateManualAppName: name => set({manualAppName: name}),
   updateJsonCode: code => set({jsonCode: code, jsonFetch: {_tag: 'initial'}}),
   register: () => set({registering: true}),
-  unregister: () => {
-    // todo: if we've already returned from the tool,
-    // we need to delete the registration we created
-    set(prev => {
-      if (prev.exitOnCancel) {
-        return {
-          open: false,
-        }
-      } else {
-        return {
-          ltiImsRegistrationId: undefined,
-          registering: false,
-        }
-      }
-    })
-  },
   updateJsonFetchStatus: status => {
     if (status._tag === 'loaded') {
       set({jsonFetch: status, registering: isSuccessful(status.result)})
@@ -185,7 +175,6 @@ export const openJsonRegistrationWizard = (
         },
       },
       unifiedToolId,
-      exitOnCancel: true,
       registering: true,
       onSuccessfulInstallation,
     }
@@ -213,7 +202,6 @@ export const openJsonUrlRegistrationWizard = (
       },
       unifiedToolId,
       registering: true,
-      exitOnCancel: true,
       onSuccessfulInstallation,
     }
   })
@@ -233,7 +221,6 @@ export const openDynamicRegistrationWizard = (
   openRegistrationWizard({
     dynamicRegistrationUrl,
     registering: true,
-    exitOnCancel: true,
     onSuccessfulInstallation,
     unifiedToolId,
   })
@@ -254,7 +241,6 @@ export const openEditDynamicRegistrationWizard = (
   openRegistrationWizard({
     existingRegistrationId,
     registering: true,
-    exitOnCancel: true,
     onSuccessfulInstallation,
   })
 }
@@ -266,7 +252,6 @@ export const openEditManualRegistrationWizard = (
   openRegistrationWizard({
     existingRegistrationId,
     registering: true,
-    exitOnCancel: true,
     onSuccessfulInstallation,
     method: 'manual',
   })

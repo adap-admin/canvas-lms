@@ -20,12 +20,12 @@
 
 describe RequestThrottle do
   let(:site_admin_service_user) { site_admin_user }
-  let(:developer_key_sasu) { DeveloperKey.create!(account: Account.site_admin, user: site_admin_service_user) }
+  let(:developer_key_sasu) { DeveloperKey.create!(name: "sasu", account: Account.site_admin, user: site_admin_service_user) }
   let(:base_req) { { "QUERY_STRING" => "", "PATH_INFO" => "/", "REQUEST_METHOD" => "GET" } }
   let(:request_user_1) { base_req.merge({ "REMOTE_ADDR" => "1.2.3.4", "rack.session" => { user_id: 1 } }) }
   let(:request_user_2) { base_req.merge({ "REMOTE_ADDR" => "4.3.2.1", "rack.session" => { user_id: 2 } }) }
-  let(:token1) { AccessToken.create!(user: user_factory) }
-  let(:token2) { AccessToken.create!(user: user_factory) }
+  let(:token1) { AccessToken.create!(user: user_factory, purpose: "token1") }
+  let(:token2) { AccessToken.create!(user: user_factory, purpose: "token2") }
   let(:token_sasu) { AccessToken.create!(developer_key: developer_key_sasu, user: site_admin_service_user) }
   let(:request_query_token) { request_user_1.merge({ "REMOTE_ADDR" => "1.2.3.4", "QUERY_STRING" => "access_token=#{token1.full_token}" }) }
   let(:request_header_token) { request_user_2.merge({ "REMOTE_ADDR" => "4.3.2.1", "HTTP_AUTHORIZATION" => "Bearer #{token2.full_token}" }) }
@@ -120,6 +120,9 @@ describe RequestThrottle do
 
     it "uses site admin service user id" do
       expect(throttler.client_identifier(req(request_sasu_query_token))).to eq "service_user_key:#{developer_key_sasu.global_id}"
+
+      # make sure we only look up the token once
+      expect(AccessToken).to receive(:authenticate).once.and_call_original
       expect(throttler.client_identifier(req(request_sasu_header_token))).to eq "service_user_key:#{developer_key_sasu.global_id}"
     end
 
@@ -251,6 +254,35 @@ describe RequestThrottle do
     it "blocks users even when using access tokens" do
       set_blocklist("user:2")
       expect(throttler.call(request_header_token)).to eq rate_limit_exceeded
+    end
+
+    describe "rate limit status codes" do
+      it "returns a 429 when request_throttle.send_429_response is enabled" do
+        Setting.set("request_throttle.send_429_response", "true")
+        set_blocklist("user:1")
+
+        result = throttler.call(request_user_1)
+        expect(result[0]).to eq 429
+        expect(result[2]).to eq ["429 Too Many Requests (Rate Limit Exceeded)\n"]
+      end
+
+      it "returns a 403 when request_throttle.send_429_response is disabled" do
+        Setting.set("request_throttle.send_429_response", "false")
+        set_blocklist("user:1")
+
+        result = throttler.call(request_user_1)
+        expect(result[0]).to eq 403
+        expect(result[2]).to eq ["403 Forbidden (Rate Limit Exceeded)\n"]
+      end
+
+      it "returns a 403 when request_throttle.send_429_response is not set" do
+        Setting.remove("request_throttle.send_429_response")
+        set_blocklist("user:1")
+
+        result = throttler.call(request_user_1)
+        expect(result[0]).to eq 403
+        expect(result[2]).to eq ["403 Forbidden (Rate Limit Exceeded)\n"]
+      end
     end
   end
 

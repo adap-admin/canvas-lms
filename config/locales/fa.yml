@@ -2203,6 +2203,7 @@ fa:
   adds_an_account_course_setting_for_a_default_due_t_9903738a: "تنظیم حساب/درس را برای زمان مقرر پیش‌فرض برای تکالیف جدید اضافه می‌کند"
   adds_an_emoji_picker_that_allows_students_and_teac_cf517b1b: "یک انتخابگر ایموجی اضافه می کند که به دانشجویان و اساتید اجازه می دهد تا ایموجی ها را به نظرات ارسالی خود اضافه کنند."
   adds_analytics_link_on_the_user_settings_menu_3a048816: "پیوند تحلیل‌ها را در منوی تنظیمات کاربر اضافه می کند."
+  adds_analytics_to_a_student_s_context_card_43560ed9: "تحلیل را به یک کارت زمینه دانشجو اضافه می‌کند."
   adds_analytics_to_a_student_s_context_card_d4c1e3a3: "تحلیل را به یک کارت زمینه دانشجو اضافه می‌کند."
   adds_granular_permissions_for_adding_and_removing__e1e484a3: "مجوزهای ریز را برای افزودن و حذف هر نقش و یک مجوز جداگانه برای سایر اقدامات مدیریت درس را اضافه می کند."
   adjust_events_and_due_dates_879744fc: "تنظیم رویداد ها و تاریخ های مهلت"
@@ -2418,6 +2419,7 @@ fa:
   allows_the_duplication_of_calendar_events_7bb0d6c5: "امکان دوتا کردن رویدادهای تقویم"
   allows_the_scheduling_of_recurring_calendar_events_aac71007: "امکان زمان بندی رویدادهای تکرار شونده تقویم را فراهم می کند"
   allows_user_to_access_a_user_s_settings_menu_and_u_235d8fd8: "به کاربر اجازه می دهد تا به منوی تنظیمات کاربر و جزئیات کاربر دسترسی داشته باشد."
+  allows_user_to_access_a_user_s_settings_menu_and_u_37f4692e: "به کاربر اجازه می دهد تا به منوی تنظیمات کاربر و جزئیات کاربر دسترسی داشته باشد."
   allows_user_to_access_and_edit_the_admin_settings__b3390b66: "به کاربر امکان دسترسی و ویرایش تنظیمات مدیر درموارد رایج را می دهد. به کاربر امکان می دهد گروه ها را ایجاد و مدیریت کند. به کاربر اجازه می دهد تا منابع مشترک در حساب را مدیریت کند."
   allows_user_to_access_gradebook_history_9d599681: "به کاربر امکان دسترسی به تاریخچه دفتر نمره را می دهد."
   allows_user_to_access_speedgrader_from_an_assignme_3b908f7: "به کاربر اجازه می‌دهد تا از طریق یک تکلیف به نمره گذاری سریع  دسترسی پیدا کند."
@@ -2655,6 +2657,7 @@ fa:
   allows_user_to_randomly_assign_users_to_a_course_g_e866fc4: "به کاربر اجازه می دهد تا به طور تصادفی کاربران را به یک گروه دوره اختصاص دهد."
   allows_user_to_randomly_assign_users_to_an_account_f6f24e8b: "به کاربر اجازه می دهد تا به طور تصادفی کاربران را به یک حساب یا گروه دوره اختصاص دهد."
   allows_user_to_remove_a_course_as_a_course_templat_15e653d3: "به کاربر اجازه می دهد یک دوره را به عنوان الگوی دوره در تنظیمات دوره حذف کند."
+  allows_user_to_remove_a_student_s_section_enrollme_38018d99: "به کاربر اجازه می دهد تا ثبت نام یا نقش یک دانشجو را حذف کند."
   allows_user_to_remove_a_student_s_section_enrollme_78d1916e: "به کاربر اجازه می دهد تا ثبت نام یا نقش یک دانشجو را حذف کند."
   allows_user_to_remove_and_merge_users_in_an_accoun_b7e1aec7: "به کاربر امکان حذف و ادغام کاربران در یک حساب را می دهد."
   allows_user_to_remove_designers_from_a_course_fa9e887e: "به کاربر اجازه می دهد طراحان را از دوره حذف کند."
@@ -2685,9 +2688,11 @@ fa:
   allows_user_to_send_a_message_to_all_in_course_nam_697703a0: |-
       به کاربر اجازه می دهد تا یک پیام را به ”همه در [نام درس]“ را ارسال کند.
       به کاربر اجازه می دهد تا یک پیام را به ”همه در [گروه درس]“ را ارسال کند.
+  allows_user_to_send_a_message_to_all_in_course_nam_7340c066: "به کاربر اجازه می‌دهد به ”همه در  [course name],“ یا ”همه در [course group]. “ پیام ارسال کند."
   allows_user_to_send_a_message_to_all_in_course_nam_992e425: "به کاربر اجازه می‌دهد به ”همه در  [course name],“ یا ”همه در [course group]. “ پیام ارسال کند."
   allows_user_to_send_messages_to_individual_course__9347e1e2: "به کاربر اجازه می دهد تا برای اعضای درس انفردی پیام ارسال کند."
   allows_user_to_share_a_quiz_to_commons_6746e0da: "به کاربر اجازه می دهد یک آزمون را در نظر به اشتراک بگذارد."
+  allows_user_to_view_a_course_s_sis_id_2a342763: "به کاربر اجازه می دهد شناسه های سامانه اطلاعات دانشجویی یک درس را مشاهده کند."
   allows_user_to_view_a_course_s_sis_id_5c4a4c50: "به کاربر اجازه می دهد شناسه های سامانه اطلاعات دانشجویی یک درس را مشاهده کند."
   allows_user_to_view_a_link_to_speedgrader_from_ass_8ed9b342: "به کاربر اجازه می دهد پیوندی نمره گذاری سریع  را از تکالیف مشاهده کند."
   allows_user_to_view_a_link_to_the_faculty_journal__13b353a8: |-
@@ -2783,6 +2788,7 @@ fa:
   allows_user_to_view_the_people_link_in_course_navi_58b38f5d: "به کاربر اجازه می دهد پیوند افراد را در پیمایش دوره مشاهده کند."
   allows_user_to_view_the_reset_course_content_butto_75c8c410: "به کاربر اجازه می دهد تا دکمه \"بازنشانی محتوای درس\" را مشاهده کند."
   allows_user_to_view_the_sis_id_in_a_user_s_login_d_71e0922b: "به کاربر اجازه می‌دهد شناسه سامانه اطلاعات دانشجو را در اطلاعات ورود کاربر مشاهده کند."
+  allows_user_to_view_the_sis_id_in_a_user_s_login_d_ff770220: "به کاربر اجازه می‌دهد شناسه سامانه اطلاعات دانشجو را در اطلاعات ورود کاربر مشاهده کند."
   allows_user_to_view_the_user_sis_id_column_in_the__265cb234: "به کاربر اجازه می دهد تا ستون شناسه سامانه اطلاعات دانشجویی کاربر را در فایل CSV تحلیل پرسش آزمون مشاهده کند."
   allows_user_to_view_user_details_for_course_users_ec1b6218: "به کاربر اجازه می دهد تا جزئیات کاربر را برای کاربران دوره مشاهده کند."
   allows_user_to_view_user_sis_ids_68a9d218: "به کاربر اجازه می دهد شناسه های سامانه اطلاعات دانشجویی کاربر را مشاهده کند."
@@ -2795,6 +2801,7 @@ fa:
   allows_users_with_international_phone_numbers_to_r_f90f8522: "برای کاربران دارای شماره تلفن بین المللی امکان دریافت پیام های متنی از کانواس را فراهم می کند."
   alphabetically_60ab47e4: "به ترتیب حروف الفبا"
   already_have_a_canvas_account_c4368ac9: "آیا از قبل یک حساب کانواس دارید؟"
+  alt_text_c12d1c1c: "متن جایگزین"
   alumno_88c80e37: دانشجو
   always_3a59e701: همیشه
   always_include_dates_1ae2935e: "همیشه تاریخ‌ها درج شود"
@@ -5148,6 +5155,7 @@ fa:
   cancel_rename_aa60a881: "تغییر نام را لغو کنید"
   cancel_submitting_comment_2666e98b: "لغو ارسال نظر"
   cancel_updating_comment_6816d855: "لغو به‌روز رسانی نظر"
+  canceled_5a6e0ec8: "لغو شد"
   cannot_access_group_in_concluded_course_90a8db52: "امکان دسترسی به گروه در درس خاتمه یافته وجود ندارد"
   cannot_add_role_name_name_already_in_use_a523639c: "نمی توان نام نقش را اضافه کرد  به %{name}:  درحال استفاده است."
   cannot_add_section_to_a_non_section_specific_discu_d2a7f263: "امکان افزودن بخش به بحث غیر خاص بخش وجود ندارد"
@@ -5228,6 +5236,9 @@ fa:
   canvas_alert_submission_user_name_assignment_title_4503ccf: "هشدار کانواس - ارسال: %{user_name}, %{assignment_title}"
   canvas_attribute_eaa7e31a: "ویژگی کانواس"
   canvas_by_instructure_1490381: "کانواس تهیه شده توسط شرکت Instructure"
+  canvas_can_t_bind_login_to_your_ldap_server_2642aef1: "کانواس نمی تواند (ورود) را به سرور LDAP شما متصل کند"
+  canvas_can_t_connect_to_your_ldap_server_ca901b43: "کانواس نمی تواند به سرور LDAP شما متصل شود"
+  canvas_can_t_search_your_ldap_instance_7f5f53c3: "کانواس نمی تواند نمونه LDAP شما را جستجو کند"
   canvas_cartridge_description: "امکان تبدیل یک صدور کانواس به قالب واسط json را برای وارد شدن فراهم می کند"
   canvas_cartridge_display: " کارتریج رایج کانواس"
   canvas_cartridge_file_description: "بسته صدور درس کانواس"
@@ -5254,6 +5265,7 @@ fa:
   canvas_guides_d65431: "راهنمای کانواس"
   canvas_id_f42f6ad: "شناسه کانواس"
   canvas_introduction_video_2d81f3ad: "فیلم معرفی کانواس"
+  canvas_is_connecting_to_ips_9af7da93: "کانواس درحال اتصال به %{ips} است"
   canvas_is_not_configured_to_receive_logins_from_is_502a4491: "کانواس  برای دریافت ورودها  از %{issuer}  پیکربندی نشده است."
   canvas_lms_6ce68514: "سیستم مدیریت آموزش کانواس"
   canvas_login_failure_message_4c922f2f: "پیام خطای ورود به کانواس"
@@ -5356,6 +5368,7 @@ fa:
   check_to_add_a_user_for_loginid_6cd25597: "برای افزودن کاربر برای %{loginid}، انتخاب کنید"
   check_to_select_all_98e484f1: "برای انتخاب همه گزینه ها انتخاب کنید"
   check_to_skip_adding_a_user_for_loginid_5fa643da: "برای پرش از اضافه کردن کاربر برای %{loginid} انتخاب کنید"
+  check_your_firewall_settings_are_all_canvas_ip_add_cbd119c5: "تنظیمات دیواره آتش خود را بررسی کنید. آیا کل نشانی IP کانواس مجاز به دسترسی به سرور شماست؟"
   checked_883b93fd: "انتخاب شده"
   cheerful_panda_holding_a_map_17ba47ee: "پاندای شاد نقشه در دست دارد"
   child_course_must_belong_to_the_same_root_account__66ed7b8e: "درس فرعی باید متعلق به حساب ریشه‌ یکسانی با درس اصلی باشد"
@@ -6107,6 +6120,7 @@ fa:
       home_page: "صفحه اصلی"
   content_item_title_96079d16: "عنوان آیتم محتوا"
   content_items_with_errors_a9438fdb: "موارد محتوای دارای خطا"
+  content_licensing_help_3d15e649: "راهنمای مجوز دادن به محتوا"
   content_link_error_assignment_name_course_name_b8be789a: "خطای پیوند محتوا - %{assignment_name}، %{course_name}"
   content_locks: 
     buttons: 
@@ -6684,6 +6698,7 @@ fa:
       add: "افزودن ماژول"
       add_item: "افزودن مورد به %{module}"
       add_prerequisite: "افزودن پیش نیاز به %{module}"
+      course_modules: "Course modules"
       edit: "ویرایش تنظیمات ماژول"
       edit_item: "ویرایش اطلاعات مورد"
     tool_sequence_footer: 
@@ -7669,6 +7684,8 @@ fa:
     link_validator: 
       link_validator: "تأیید کننده پیوند درس"
       page_title: "تأیید کننده پیوند درس"
+    links: 
+      student_progress: "مشاهده پیشرفت"
     master_course_restrictions: 
       labels: 
         availability_dates: "تاریخ‌های دسترسی"
@@ -7853,6 +7870,7 @@ fa:
         course_visibility: "قابلیت مشاهده"
         custom_course_visibility: "سفارشی کردن"
         default_due_time: "زمان مقرر پیش فرض"
+        disable_csp: "سیاست امنیت محتوا را غیر فعال کنید. "
         enrollment_term_id: نیمسال
         enrollments_from_homeroom: "ثبت نام ها"
         friendly_name: "نام دوستانه"
@@ -8227,6 +8245,7 @@ fa:
     grading_settings: "در حال نمره گذاری"
     grading_standards: "نمره گذاری"
     groups: "گروه ها"
+    item_banks: "آیتم بانک ها"
     jobs: کارها
     jobs_v2: "کارهای  v2"
     media: رسانه
@@ -8559,6 +8578,7 @@ fa:
   debugging_f98fcd74: "اشکال زدایی"
   decaying_average_8bf6a0dd: "میانگین جدیدترین نمره ها"
   decaying_average_recentint_remainderint_ab0636cc: " میانگین پوسیدگی - %{recentInt}% / %{remainderInt}%"
+  decline_7eeb5ff4: "رد کردن"
   decorative_image_3c28aa7d: "تصویر تزیینی"
   decrease_indent_d9cf469d: "کاهش تورفتگی"
   decrease_indent_de6343ab: "کاهش تورفتگی"
@@ -9318,6 +9338,7 @@ fa:
   docviewer_strikeout_deleted_ddca34b0: "ابطال مستندساز حذف شد"
   docviewer_strikeout_updated_f06aec74: "ابطال مستندساز به هنگام سازی شد"
   does_not_meet_expectations_b0736d20: "مطابق با انتظارات نیست"
+  does_the_username_require_more_scoping_information_40d51df: "آیا نام کاربری به اطلاعات محدوده ای بیشتر (یعنی 'cn=Canvas,ou=people,dc=example,dc=com') نیاز دارد؟"
   domain_3b54c511: دامنه
   domain_69fe564b: "دامنه:"
   domain_is_required_1d4c8b25: "دامنه لازم است"
@@ -9747,6 +9768,10 @@ fa:
   english_canada_12688ee4: "انگلیسی (کانادا)"
   english_united_kingdom_a613f831: "انگلیسی (بریتانیا)"
   enhance_color_contrast_of_content_685ddd49: "کنتراست رنگ محتوا را افزایش دهید"
+  enhanced-rubrics-assignment-container: 
+    discussion_points_possible: 
+      one: "%{count} امتیاز ممکن"
+      other: "%{count} امتیاز ممکن"
   enhanced_grade_change_auditing_2b155dfa: "ارتقا حسابرسی تغییر نمره "
   enhanced_gradebook_filters_a3be5e7d: "افزایش فیلتر دفتر نمره"
   enhanced_individual_gradebook: 
@@ -13260,6 +13285,7 @@ fa:
   last_pushed_update_last_export_at_9f634f7c: "آخرین به روزرسانی اعمال شده: %{last_export_at}"
   last_reply_lastreplyatdisplay_7a4af30: "آخرین پاسخ %{lastReplyAtDisplay}"
   last_reply_lastreplyatdisplaytext_f3d8ee3a: "آخرین پاسخ %{lastReplyAtDisplayText}"
+  last_run_c6eedd69: "آخرین اجرا"
   last_submission_activity_64ada9d0: "آخرین فعالیت ارسال"
   last_sync_5aac1ff1: "آخرین همگام سازی:"
   last_synced_datetime_1c3e0295: "آخرین همگام شده: %{datetime}"
@@ -15909,6 +15935,7 @@ fa:
         subject: "ضبط کنفرانس مجازی آماده است: %{name}"
       twitter: 
         tweet: "هشدار کانواس - ضبط آماده است: %{title}، %{name}"
+  messages_64e7435f: "پیام ها"
   messages_deleted_8f781481: 
     one: "پیام ها حذف شد!"
     other: "پیام ها حذف شد!"
@@ -15934,6 +15961,7 @@ fa:
     grading_standard_type: "استاندارد نمره گذاری"
     group_type: گروه
     learning_outcome_type: "نتیجه یادگیری"
+    module_item_type: "مورد ماژول"
     module_type: ماژول
     quiz_question_type: "پرسش آزمون"
     quiz_type: آزمون
@@ -16478,6 +16506,7 @@ fa:
   new_topic_for_course_3d98222a: "موضوع جدید برای %{course}"
   new_typography_4eaeca26: "تایپوگرافی جدید"
   new_ui_487a624e: "واسط کابر جدید"
+  new_user_bd194843: "کاربر جدید"
   new_user_s_name_909b6267: "نام کاربر جدید"
   new_user_tutorial_cdd3a446: "خودآموز کاربر جدید"
   new_zealand_64_f126cf2e: "نیوزیلند (+64)"
@@ -16702,6 +16731,7 @@ fa:
   notification: 
     account_notification_display: "اطلاعیه های سراسری"
     added_to_conversation_description: "شما به یک گفتگو افزوده شده اید"
+    added_to_conversation_description_legend: "شما به یک گفتگو افزوده شده اید"
     added_to_conversation_display: "به گفتگو افزوده شد"
     all_submissions_description: |-
         *فقط استاد و مدیر:*
@@ -16711,8 +16741,12 @@ fa:
     announcement_created_by_you_description: |-
         * اطلاعیه هایی که ایجاد کرده اید
         * پاسخ به اطلاعیه هایی که ایجاد کرده اید
+    announcement_created_by_you_description_legend: |-
+        * اطلاعیه هایی که ایجاد کرده اید
+        * پاسخ به اطلاعیه هایی که ایجاد کرده اید
     announcement_created_by_you_display: "اطلاعیه ای که ایجاد کرده اید"
     announcement_description: "اطلاعیه جدید در درس شما"
+    announcement_description_legend: "اطلاعیه جدید در درس شما"
     announcement_display: اطلاعیه
     appointment_availability_description: |-
         *فقط استاد و مدیر:*
@@ -16720,8 +16754,10 @@ fa:
         تغییر به بازه های زمانی قرار ملاقات
     appointment_availability_display: "در دسترس بودن قرار ملاقات"
     appointment_cancelations_description: "لغو قرار ملاقات"
+    appointment_cancelations_description_legend: "لغو قرار ملاقات"
     appointment_cancelations_display: "لغو قرارهای ملاقات"
     appointment_signups_description: "قرار ملاقات جدید در تقویم شما"
+    appointment_signups_description_legend: "قرار ملاقات جدید در تقویم شما"
     appointment_signups_display: "ثبت نام های قرار ملاقات"
     blueprint_description: |-
         *فقط استاد و مدیر:*
@@ -16729,6 +16765,7 @@ fa:
         محتوا از یک دوره طرح به دوره‌های مرتبط همگام شد
     blueprint_display: "همگام‌سازی طرح"
     calendar_description: "موردهای جدید و تغییر یافته در تقویم درسی شما"
+    calendar_description_legend: "موردهای جدید و تغییر یافته در تقویم درسی شما"
     calendar_display: تقویم
     categories: 
       account_notification: "اطلاعیه  حساب"
@@ -16764,8 +16801,10 @@ fa:
         مکان و محتوا پیوند انجام نشده که دانشجو با آن تعامل داشته است
     content_link_error_display: "خطای پیوند محتوا"
     conversation_created_description: "یک گفتگو ایجاد کرده اید"
+    conversation_created_description_legend: "یک گفتگو ایجاد کرده اید"
     conversation_created_display: "گفتگوهایی که ایجاد کرده ام"
     conversation_message_description: "پیام های جدید صندوق ورودی"
+    conversation_message_description_legend: "پیام های جدید صندوق ورودی"
     conversation_message_display: "پیام گفتگو"
     course_content_description: |-
         تغییر در محتوای درس:
@@ -16779,8 +16818,10 @@ fa:
     discussion_post_description: "ارسال بحث جدید در موضوعی که در آن مشترک نشده اید"
     discussion_post_display: "پاسخ جدید"
     due_date_description: "تغییر تاریخ مهلت تکلیف"
+    due_date_description_legend: "تغییر تاریخ مهلت تکلیف"
     due_date_display: "تاریخ مهلت"
     files_description: "فایل جدید به درس شما افزوده شد"
+    files_description_legend: "فایل جدید به درس شما افزوده شد"
     files_display: "فایل ها"
     grading_description: |-
         شامل:
@@ -16791,8 +16832,16 @@ fa:
     grading_display: "نمره گذاری"
     grading_notify_include_grade: "نمره در هنگام هشدار دادن درباره تغییرهای نمره، شامل شود."
     grading_policies_description: "تغییر سیاست نمره گذاری درس"
+    grading_policies_description_legend: "تغییر سیاست نمره گذاری درس"
     grading_policies_display: "سیاست های نمره گذاری"
     invitation_description: |-
+        دعوت برای:
+        
+        * کنفرانس تحت وب
+        * گروه
+        * همکاری
+        * بازبینی گروهی و یادآور
+    invitation_description_legend: |-
         دعوت برای:
         
         * کنفرانس تحت وب
@@ -16812,6 +16861,7 @@ fa:
         * پذیرفته شد/ رد شد
     membership_update_display: "بهنگام سازی عضویت"
     missing_description_description: "برای اطلاعیه های %{category}"
+    missing_description_description_legend: "برای اطلاعیه های %{category}"
     missing_display_display: "برای اطلاعیه های %{category}"
     names: 
       account_notification: "اطلاعیه  حساب"
@@ -16907,8 +16957,10 @@ fa:
         ثبت نام قرار ملاقات دانشجو
     student_appointment_display: "ثبت نام های قرار ملاقات دانشجو"
     submission_comment_description: "نظر درباره تکلیف ارسالی"
+    submission_comment_description_legend: "نظر درباره تکلیف ارسالی"
     submission_comment_display: "نظر درباره مورد ارسالی"
     web_conference_recording_ready: "یک ضبط کنفرانس آماده است"
+    web_conference_recording_ready_legend: "یک ضبط کنفرانس آماده است"
   notification_preferences: 
     communication: 
       email: 
@@ -17463,6 +17515,7 @@ fa:
   page_not_found_2b0d05f5: "صفحه موجود نیست"
   page_page_59070cd8: "صفحه %{page}"
   page_pagenum_20dbfeb8: "صفحه %{pageNum}"
+  page_title_106304bb: "عنوان صفحه"
   page_title_ascending_b5df950c: "عنوان صفحه: صعودی"
   page_title_d1a22bbf: "عنوان صفحه"
   page_title_descending_70c1483d: "عنوان صفحه: نزولی"
@@ -17697,6 +17750,7 @@ fa:
   plagiarism_review_tool_error_513f47ff: "خطای ابزار بازبینی سرقت ادبی"
   plagiarism_review_tool_is_missing_submission_event_75273069: "ابزار بازبینی سرقت ادبی، سرویس رویداد ارسال را از دست می‌دهد"
   plagiarism_review_tool_submission_event_service_is_b023b4c7: "سرویس رویداد ارسال ابزار بازبینی سرقت ادبی، نقظه انتهایی را از دست می‌دهد"
+  plain_text_43999c94: "متن ساده"
   plain_text_e3ab33aa: "متن ساده"
   plain_text_view_7640af4c: "نمای متن ساده"
   planner_7fd46783: برنامه‌ریز
@@ -18289,6 +18343,7 @@ fa:
   prev_month_34bd934c: "ماه قبل"
   prevents_students_from_leaving_annotations_in_assi_cb188d2: "دانشجویان را از قراردادن حاشیه نویسی روی تکالیف منع می‌کند. برای تکالیف بازبینی شده به صورت گروهی عمل نمی‌کند."
   preview_53003fd2: پیش‌نمایش
+  preview_9cbd064e: "پیش نمایش"
   preview_a3f8f854: "پیش نمایش"
   preview_filename_f1b58572: "%{filename} پیش نمایش"
   preview_removal_998101a9: "حذف پیش نمایش"
@@ -19889,6 +19944,7 @@ fa:
           score_for_quiz: "نمره این آزمون"
           score_for_survey: "نمره این نظرسنجی"
           survey_score: "نمره نظرسنجی"
+          warning_icon: هشدار
         links: 
           click_to_view_results: "برای مشاهده نتایج، اینجا کلیک کنید."
         questions_not_graded: "برخی پرسش ها هنوز نمره گذاری نشده اند"
@@ -20062,6 +20118,7 @@ fa:
         details: "اطلاعات دستورالعمل ارزیابی تکلیف"
     show: 
       answers: 
+        answered_correct: "پاسخ درست"
         correct: "درست است!"
         correct_answers: "پاسخ های درست"
         incorrect: نادرست
@@ -20617,6 +20674,7 @@ fa:
   require_completion_by_end_date_bd154e32: "نیاز به تکمیل تا تاریخ پایان"
   require_completion_by_specified_end_date_ed742ecb: "نیاز به تکمیل تا تاریخ پایان مشخص شده"
   require_group_members_to_be_in_the_same_section_7f6c36af: "باید اعضای گروه در بخش یکسانی باشند"
+  require_peer_reviews_9b5199d4: "نیازمند بازبینی های گروهی"
   require_respondus_lockdown_browser_31425b3a: "نیازمند مرورگر Respondus LockDown"
   require_usage_rights_for_uploaded_files_4507865b: "لازم دانستن حقوق استفاده برای فایل های بارگذاری شده"
   required_5f7ef8c0: لازم
@@ -21517,6 +21575,7 @@ fa:
   send_a_message_to_name_43eec865: "ارسال پیام برای %{name}"
   send_a_message_to_student_b2e72576: "ارسال پیام برای %{student}"
   send_a_message_to_the_teacher_1ae115b6: "ارسال پیام برای استاد"
+  send_a_reply_message_81d0600e: "ارسال پیام پاسخ"
   send_an_individual_message_to_each_recipient_e9ddaeb8: "ارسال پیام جداگانه برای هر گیرنده"
   send_assignment_name_to_another_user_e2ca494d: "ارسال  تکلیف %{name} به کاربر دیگر"
   send_comment_4e05f2fb: "ارسال نظر"
@@ -21751,6 +21810,7 @@ fa:
       nonfavorited_tooltip: "برای افزودن به منوی درس ها، کلیک کنید."
       published_course: بله
       published_course_tooltip: "این درس منتشر شده است"
+      unknown: نامعلوم
       unpublished_course: خیر
       unpublished_course_tooltip: "این درس منتشر نشده است. دانشجویان برای دسترسی باید با استاد درس تماس بگیرند."
     custom_search_results: 
@@ -22481,6 +22541,7 @@ fa:
   showing_all_announcements_36ff0cec: "در حال نمایش همه اطلاعیه ها"
   showing_all_discussions_7e09f4b7: "در حال نمایش همه بحث ها"
   showing_all_sets_of_grading_periods_6c160874: "در حال نمایش همه مجموعه دوره های نمره گذاری."
+  showing_cceab2d9: "در حال نمایش"
   showing_count_results_below_61ddca33: 
     zero: "نتیجه ای یافت نشد"
   shrink_permission_74b01aed: "کوچک شدن %{permission}"
@@ -23335,6 +23396,7 @@ fa:
   suggestions_b8b03b9d: "پیشنهادها:"
   sum_of_all_files_in_mb_2b705055: "مجموع همه فایل ها بر حسب مگابایت"
   summary_statistics_f74852a5: "آمار خلاصه"
+  supply_a_valid_ldap_username_password_to_test_logi_5685760b: "برای آزمایش ورود، یک نام کاربری/رمز عبور معتبر LDAP ارائه دهید:"
   support: 
     array: 
       last_word_connector: "، و"
@@ -23597,6 +23659,9 @@ fa:
   terms_of_service_bedefcaf: "شرایط استفاده از خدمات"
   terms_of_service_f183ff7f: "شرایط استفاده از خدمات"
   test_cluster_only_70e61c19: "تنها آزمون خوشه‌ای"
+  test_ldap_authentication_446cce4f: "آزمایش اعتبارسنجی LDAP"
+  test_ldap_settings_c387f136: "آزمون تنظیمات LDAP"
+  test_login_3dc3c119: "آزمایش ورود"
   testing_state_effd4a82: "وضعیت آزمایش"
   text_7f4593da: متن
   text_document_eacbcdb7: "سند متنی"
@@ -23637,6 +23702,7 @@ fa:
       در نشانی اینترنتی قابل دسترس است.
   the_chat_tool_must_be_enabled_by_your_canvas_admin_e3b26123: "ابزار گفتگو باید توسط مدیر کانواس شما فعال شود."
   the_client_id_clientid_is_disabled_b4a02cb1: "شناسه مشتری %{clientId} غیرفعال است."
+  the_connection_either_timed_out_or_was_refused_thi_570177f7: "اتصال متوقف و یا رد شده است. چیزهایی که باید در نظر بگیرید:"
   the_content_security_policy_allows_you_to_restrict_197ca4ff: |-
       سیاست امنیت محتوا به شما امکان می دهد
       JavaScript سفارشی که در نمونه کانواس شما اجرا می شود را، محدود کنید. می توانید به صورت دستی
@@ -23751,6 +23817,7 @@ fa:
   the_roles_held_by_the_reporting_user_student_teach_8fa5a269: "نقش های نگه داشته شده توسط کاربر گزارش دهنده (دانشجو، استاد، مدیر و غیره)"
   the_salesforce_account_id_if_it_exists_e7949706: "شناسه حساب Salesforce (در صورت وجود)"
   the_scheduler_tool_lets_you_set_up_time_slots_that_233345b1: "ابزار زمان بند به شما امکان می دهد بازه های زمانی تعیین کنید که دانشجویان (یا گروه های دانشجویی) بتوانند در آن ثبت نام کنند. برای شروع به کار، روی دکمه زیر کلیک کنید."
+  the_search_either_failed_or_returned_0_results_thi_b3a0e261: "این جستجو یا انجام نشد  و یا 0 نتیجه در بر داشت. چیزهایی که باید در نظر بگیرید:"
   the_search_returned_no_results_c2e4d13c: "جستجو نتیجه ای نداشت."
   the_section_to_report_on_11e3757b: "بخشی که در آن گزارش میشود"
   the_selected_date_is_on_a_blackout_day_bedcc1b8: "تاریخ انتخاب شده در روز خاموشی است."
@@ -23874,6 +23941,7 @@ fa:
   there_was_an_error_saving_the_changes_to_the_cours_ed2b1d24: "در هنگام ذخیره سازی تغییرات در درس خطایی رخ داد"
   there_was_an_error_saving_the_note_please_try_agai_f2f2cd38: "در هنگام ذخیره سازی یادداشت خطایی رخ داد. لطفا دوباره سعی کنید."
   there_was_an_error_saving_your_changes_bfaf3d79: "هنگام ذخیره تغییرات شما خطایی روی داد."
+  there_was_an_error_sending_your_email_please_reloa_44a5b0db: "در هنگام ارسال نامه الکترونیکی شما، خطایی رخ داد. لطفا صفحه را دوباره بارگذاری کنید و دوباره سعی کنید."
   there_was_an_error_setting_usage_rights_53739e1d: "در هنگام تعیین حقوق استفاده، خطایی رخ داد."
   there_was_an_error_starting_the_save_assignment_da_22ffb6a8: "هنگام شروع کار ذخیره تاریخ تکلیف خطایی روی داد"
   there_was_an_error_submitting_to_the_similarity_de_eb6a261: "در هنگام ارسال به سرویس تشخیص شباهت وجود داشت. لطفا قبل از تماس با پشتیبانی، ارسال دوباره فایل را امتحان کنید."
@@ -24048,6 +24116,7 @@ fa:
       برای مدیریت کامل بانک‌های سوالات درس، این مجوز و "تکالیف و آزمون‌ها - افزودن / ویرایش / حذف" هر دو باید فعال باشند.
   this_permission_is_available_for_all_canvas_accoun_25cd5444: "این مجوز برای همه حساب‌های کانواس در دسترس است اما فقط برای موسسات مرتبط با حساب کاتالوگ کانواس استفاده می شود. مجوز در حال حاضر هیچ اثری از پیش ندارد، اما مهندسی پیشنهاد می‎دهد که این اجازه برای مدیران همچنان فعال باقی بماند. برای نقش های دیگر این مجوز می‌تواند غیرفعال شود."
   this_permission_only_affects_course_announcements__6bc2b0a5: "این مجوز فقط روی اطلاعیه‌های درس تأثیر می گذارد. برای مدیریت اطلاعیه‌های جهانی، اطلاعیه‌های جهانی - افزودن / ویرایش / حذف باید فعال شود."
+  this_permission_only_affects_course_announcements__897b8de8: "این مجوز فقط روی اطلاعیه‌های درس تأثیر می گذارد. برای مدیریت اطلاعیه‌های جهانی، اطلاعیه‌های جهانی - افزودن / ویرایش / حذف باید فعال شود."
   this_permission_only_controls_adding_users_at_the__f33e8ae8: |-
       این اجازه فقط افزودن کاربران را در سطح حساب کنترل می کند. برای افزودن کاربران
       به یک درس، "کاربران - افزودن / حذف  از یک درس" یا "کاربران - افزودن / حذف اساتید، طراحان درس یا دستیاران آموزشی از دروس" در یک درس باید فعال باشد.
@@ -24095,6 +24164,7 @@ fa:
   this_user_is_currently_not_able_to_access_the_cour_39cabed1: "این کاربر در حال حاضر قادر به دسترسی به درس نیست"
   this_user_is_currently_not_able_to_access_the_cour_b17d5df1: "«کاربر در حال حاضر قادر به دسترسی به درس نیست»"
   this_user_will_be_created_in_3b2a2b52: "این کاربر در موارد زیر ایجاد خواهد شد:"
+  this_was_only_a_connection_test_ssl_certificates_w_79ec9c54: "فقط یک آزمایش اتصال انجام شد. گواهی های SSL تأیید اعتبار نشدند."
   this_will_affect_every_customer_are_you_sure_a1e0cac6: "این مورد روی هر سفارش دهنده تأثیر می گذارد. آیا اطمینان دارید؟"
   this_will_allow_you_to_authenticate_canvas_for_pos_fdfca40: "این امر به شما امکان می دهد تا کانواس را برای ارسال نمره ها به سامانه اطلاعات دانشجو اعتبارسنجی کنید."
   this_will_apply_this_theme_to_your_entire_account__4cfabbe5: "این امر این زمینه را در کل حساب شما اعمال خواهد کرد. مایلید ادامه دهید؟"
@@ -24521,6 +24591,7 @@ fa:
       برای وارد کردن نتایج یادگیری از صفحه نتایج ، "دستورالعمل های ارزیابی - افزودن / ویرایش / حذف کردن" نیز باید فعال باشد.
       هنگامی که "محتوای درس - مشاهده" و "تکالیف و آزمون‌ها - افزودن / ویرایش / حذف" فعال هستند، کاربران می توانند از طریق "تکالیف" به  دستورالعمل‌های ارزیابی تکلیف انفرادی دسترسی پیدا کرده و آن‌ها را ایجاد کنند (اما نمی‌توانند آن‌ها را ویرایش کنند).
   to_view_a_user_s_login_details_users_view_list_and_6d42118b: "برای مشاهده اطلاعات ورود کاربر، کاربران - مشاهده لیست و تغییر اطلاعات ورود برای کاربران نیز باید فعال باشند."
+  to_view_a_user_s_login_details_users_view_list_and_faa21c46: "برای مشاهده اطلاعات ورود کاربر، کاربران - مشاهده لیست و تغییر اطلاعات ورود برای کاربران نیز باید فعال باشند."
   to_view_account_level_groups_groups_add_edit_delet_bf12e984: "برای مشاهده گروه های سطح-حساب، گروه‎ها - افزودن / ویرایش / حذف نیز باید فعال شوند. "
   to_view_all_notifications_sent_to_a_canvas_user_se_6172daa: "برای مشاهده همه اعلان‌هایی که برای یک کاربر کانواس ارسال می‌شود، کاربر و بازه زمانی را برای جستجوی خود انتخاب کنید."
   to_view_announcements_announcements_view_must_also_75f652df: "برای مشاهده اطلاعیه‌ها ، نمایش-اطلاعیه ها  نیز باید فعال باشد."
@@ -24546,6 +24617,7 @@ fa:
   to_view_student_analytics_in_course_analytics_grad_91d58a8a: "برای مشاهده تجزیه و تحلیل دانشجو در تجزیه و تحلیل درس ، نمرات - مشاهده همه نمرات نیز باید فعال باشد"
   to_view_student_analytics_users_view_list_and_anal_2c2776b2: "برای مشاهده تحلیل‌ها دانشجویان، کاربران-مشاهده لیست و تحلیل‌ها-مشاهده نیز باید فعال شوند."
   to_view_student_analytics_users_view_list_and_anal_41d32ecb: "برای مشاهده تحلیل‌ها دانشجویان، کاربران-مشاهده لیست و تحلیل‌ها-مشاهده نیز باید فعال شوند."
+  to_view_student_analytics_users_view_list_and_grad_44aa0d9d: "برای مشاهده تحلیل‌ها دانشجویان، کاربران - مشاهده لیست و نمرات - مشاهده تمام نمرات نیز باید فعال باشند."
   to_view_student_analytics_users_view_list_and_grad_59d0da3e: "برای مشاهده تحلیل‌ها دانشجویان، کاربران - مشاهده لیست و نمرات - مشاهده تمام نمرات نیز باید فعال باشند."
   to_view_the_account_people_page_users_view_list_mu_f44cef80: "برای مشاهده حساب صفحه افراد، مشاهده-فهرست کاربران باید فعال باشد. اگر این مجوز غیرفعال باشد، و مشاهده شناسه‌های ورود-کاربران  را فعال باشد، کاربران همچنان آدرس‌های ایمیل را که به عنوان شناسه ورود به سیستم استفاده می‌شود، مشاهده خواهند کرد."
   to_view_the_list_of_users_in_an_account_users_view_401b8462: "برای مشاهده لیست کاربران در یک حساب، فهرست کاربران -مشاهده باید فعال باشد."
@@ -24583,6 +24655,7 @@ fa:
       برای مشاهده شناسه سامانه اطلاعات دانشجویی کاربر، "اطلاعات سامانه اطلاعات دانشجو - مدیریت" یا "اطلاعات سامانه اطلاعات دانشجو - خواندنی" نیز باید
       فعال باشد. برای مشاهده شناسه یکپارچگی کاربر ،"اطلاعات سامانه اطلاعات دانشجو - مدیریت" نیز باید فعال باشد.
   today_76e10f9c: امروز
+  today_b7202098: امروز
   toggle_alignment_details_for_title_944f605: "جزئیات تطبیق را  برای %{title} تغییر دهید"
   toggle_course_card_color_overlays_b5b8137a: "تغییر پوشش رنگ کارت درس"
   toggle_editing_answer_text_as_html_9a93fe6: "تغییر ویرایش متن پاسخ به عنوان HTML"
@@ -24744,6 +24817,7 @@ fa:
   unassigned_permissions_6a38ca95: "مجوزهای تخصیص داده نشده"
   unassigned_roles_cb9e95ec: "نقش های اختصاص نیافته"
   unauthorized: "غیر مجاز"
+  unauthorized_5094f75c: "غیر مجاز"
   unauthorized_message: "امضای JWT معتبر نیست"
   unauthorized_to_delete_this_file_a1271224: "مجاز به حذف این فایل نیستید"
   unauthorized_unable_to_add_messages_to_conversatio_d8b9558c: "غیرمجاز، امکان افزودن پیام به مکالمه وجود ندارد"
@@ -24784,6 +24858,7 @@ fa:
   unknown_881e8eb9: ناشناس
   unknown_account_74d30b82: "حساب ناشناس"
   unknown_answers_9688a2bc: "پاسخ های ناشناس"
+  unknown_author_40d64455: "نویسنده ناشناس"
   unknown_compression_method_b6a850b5: "روش فشرده سازی ناشناس"
   unknown_conference_c4f13ad0: "کنفرانس ناشناخته"
   unknown_content_type_ae6d08e8: "نوع محتوای ناشناس"
@@ -25552,6 +25627,9 @@ fa:
   vericite_similarity_score_see_detailed_report_390ab687: "نمره تشابه VeriCite - جزئیات گزارش را ببینید"
   verification_code_5acd64ef: "رمز تأیید"
   verify_3dd8f159: تأیید
+  verify_that_the_user_object_in_ldap_has_search_pri_159f5647: "تأیید کنید که شیء کاربر موجود در LDAP دارای مجوزهای جستجو برای مبنای جستجوی ارائه شده باشد."
+  verify_the_provided_filter_string_i_e_samaccountna_e496a81c: "رشته فیلتر ارائه شده  (یعنی '(sAMAccountName={{login}})') را تأیید کنید."
+  verify_the_provided_search_base_i_e_ou_people_dc_e_23c08588: "مبنای جستجوی ارائه شده (یعنی 'ou=people,dc=example,dc=com') را تأیید کنید."
   version_5599c321: نسخه
   video_78335c71: ویدئو
   video_b9f27375: تصویر
@@ -25559,6 +25637,7 @@ fa:
   video_player_b371005: "پخش کننده فیلم"
   vietnam_84_e50a2a44: "ویتنام (+84)"
   vietnamese_e7a76583: ویتنامی
+  view_all_courses_1b4ea3e4: "مشاهده همه درس ها"
   view_all_e13bf0a6: "مشاهده همه"
   view_analytics_91a3b7a: "مشاهده تحلیل ها"
   view_analytics_data_in_tables_instead_of_graphs_8a33f536: "مشاهده داده های تحلیل ها به صورت جدول به جای نمودار"
@@ -26200,6 +26279,7 @@ fa:
   your_email_address_844297ea: "نشانی پست الکترونیکی شما"
   your_email_address_f881e583: "نشانی پست الکترونیکی شما"
   your_email_b5364bee: "پست الکترونیکی شما"
+  your_email_is_being_delivered_8a1d77b8: "نامه الکترونیکی شما در حال ارسال است."
   your_file_is_being_uploaded_to_gradebook_and_you_c_70e80fc7: "فایل شما در حال بارگذاری در دفتر نمره است، و می توانید در هر زمان از این صفحه خارج شوید. اگر یک فایل CSV بزرگ دارید، بهنگام سازی تغییرات شما ممکن است چند دقیقه طول بکشد. برای جلوگیری از رونویسی هر گونه داده، لطفا قبل از ایجاد تغییرات دیگر تأیید کنید که بارگذاری انجام شده است و دفتر نمره درست می باشد."
   your_groups_are_being_created_50156e34: "گروه های شما در حال ایجاد هستند."
   your_homeroom_is_currently_unpublished_93c14f4f: "کلاس درس شما در حال حاضر منتشر نشده است."
@@ -26213,6 +26293,7 @@ fa:
       
       در اینجا می توانید آن را مشاهده کنید.
       %{url}
+  your_ldap_server_rejected_the_bind_attempt_things__9d986660: "سرور LDAP شما تلاش برای اتصال را رد کرد. چیزهایی که باید در نظر بگیرید:"
   your_media_has_been_uploaded_and_will_appear_here__8546af57: "رسانه شما آپلود شده است و پس از پردازش در اینجا ظاهر می شود."
   your_message_has_been_sent_thank_you_e0284316: "پیام شما ارسال شده است. از شما سپاسگزاریم!"
   your_message_was_sent_977f6583: "پیام شما ارسال شد!"

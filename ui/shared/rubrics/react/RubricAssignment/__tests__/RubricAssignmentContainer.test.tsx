@@ -17,7 +17,7 @@
  */
 
 import React from 'react'
-import {fireEvent, render} from '@testing-library/react'
+import {fireEvent, render, cleanup} from '@testing-library/react'
 import {
   RubricAssignmentContainer,
   type RubricAssignmentContainerProps,
@@ -25,6 +25,8 @@ import {
 import * as RubricFormQueries from '@canvas/rubrics/react/RubricForm/queries/RubricFormQueries'
 import {RUBRIC, RUBRIC_ASSOCIATION, RUBRIC_CONTEXTS, RUBRICS_FOR_CONTEXT} from './fixtures'
 import {queryClient} from '@canvas/query'
+import fakeENV from '@canvas/test-utils/fakeENV'
+import {destroyContainer as destroyFlashAlertContainer} from '@canvas/alerts/react/FlashAlert'
 
 jest.mock('@canvas/rubrics/react/RubricForm/queries/RubricFormQueries', () => ({
   ...jest.requireActual('@canvas/rubrics/react/RubricForm/queries/RubricFormQueries'),
@@ -35,13 +37,17 @@ jest.mock('../queries', () => ({
   ...jest.requireActual('../queries'),
   removeRubricFromAssignment: jest.fn(),
   addRubricToAssignment: jest.fn(),
-  getGradingRubricContexts: jest.fn(),
-  getGradingRubricsForContext: jest.fn(),
-  getRubricSelfAssessmentSettings: jest.fn(),
+  getGradingRubricContexts: jest.fn().mockResolvedValue([]),
+  getGradingRubricsForContext: jest.fn().mockResolvedValue([]),
+  getRubricSelfAssessmentSettings: jest.fn().mockResolvedValue({
+    canUpdateRubricSelfAssessment: true,
+    rubricSelfAssessmentEnabled: true,
+  }),
 }))
 
 describe('RubricAssignmentContainer Tests', () => {
   beforeEach(() => {
+    fakeENV.setup()
     jest.spyOn(RubricFormQueries, 'saveRubric').mockImplementation(() =>
       Promise.resolve({
         rubric: RUBRIC,
@@ -78,6 +84,9 @@ describe('RubricAssignmentContainer Tests', () => {
   })
 
   afterEach(() => {
+    cleanup()
+    destroyFlashAlertContainer()
+    fakeENV.teardown()
     jest.clearAllMocks()
     queryClient.clear()
   })
@@ -85,10 +94,9 @@ describe('RubricAssignmentContainer Tests', () => {
   const renderComponent = (props: Partial<RubricAssignmentContainerProps> = {}) => {
     return render(
       <RubricAssignmentContainer
-        accountMasterScalesEnabled={false}
+        currentUserId="1"
         assignmentId="1"
         courseId="1"
-        contextAssetString="course_1"
         canManageRubrics={true}
         rubricSelfAssessmentFFEnabled={true}
         aiRubricsEnabled={true}
@@ -135,7 +143,7 @@ describe('RubricAssignmentContainer Tests', () => {
       fireEvent.click(getByTestId('save-rubric-button'))
 
       await new Promise(resolve => setTimeout(resolve, 0))
-      expect(document.querySelector('#flash_screenreader_holder')?.textContent).toEqual(
+      expect(document.querySelector('#flash_screenreader_holder')?.textContent?.trim()).toContain(
         'Rubric saved successfully',
       )
       expect(getByTestId('preview-assignment-rubric-button')).toBeInTheDocument()
@@ -220,36 +228,15 @@ describe('RubricAssignmentContainer Tests', () => {
       expect(getByTestId('traditional-criterion-1-ratings-1')).toBeInTheDocument()
     })
 
-    it('should open the edit copy confirmation modal when the edit button is clicked and user cannot update rubric', () => {
-      const {getByTestId, queryByTestId} = renderComponent({
-        assignmentRubric: {...RUBRIC, can_update: false},
+    it('should open the edit modal when the user clicks the edit button', () => {
+      const {getByTestId} = renderComponent({
+        assignmentRubric: RUBRIC,
         assignmentRubricAssociation: RUBRIC_ASSOCIATION,
       })
 
-      getByTestId('edit-assignment-rubric-button').click()
-      expect(queryByTestId('copy-edit-confirm-modal')).toBeInTheDocument()
-    })
-
-    it('should not open the edit modal when the user does not confirm in the copy edit modal', () => {
-      const {getByTestId, queryByTestId} = renderComponent({
-        assignmentRubric: {...RUBRIC, can_update: false},
-        assignmentRubricAssociation: RUBRIC_ASSOCIATION,
-      })
-
-      getByTestId('edit-assignment-rubric-button').click()
-      getByTestId('copy-edit-cancel-btn').click()
-      expect(queryByTestId('rubric-assignment-create-modal')).toBeNull()
-    })
-
-    it('should continue to the edit modal when the user confirms in the copy edit modal', () => {
-      const {getByTestId, queryByTestId} = renderComponent({
-        assignmentRubric: {...RUBRIC, can_update: false},
-        assignmentRubricAssociation: RUBRIC_ASSOCIATION,
-      })
-
-      getByTestId('edit-assignment-rubric-button').click()
-      getByTestId('copy-edit-confirm-btn').click()
-      expect(queryByTestId('rubric-assignment-create-modal')).toBeInTheDocument()
+      fireEvent.click(getByTestId('edit-assignment-rubric-button'))
+      expect(getByTestId('rubric-assignment-create-modal')).toBeInTheDocument()
+      expect(getByTestId('rubric-form-title')).toHaveValue('Rubric 1')
     })
 
     describe('self assessment settings', () => {
@@ -294,6 +281,48 @@ describe('RubricAssignmentContainer Tests', () => {
           assignmentRubricAssociation: RUBRIC_ASSOCIATION,
         })
         expect(getByTestId('rubric-self-assessment-checkbox')).toBeChecked()
+      })
+    })
+
+    describe('assignment points mismatch', () => {
+      it('should show the assignment points mismatch modal when the assignment points are different from the rubric points', () => {
+        const {getByTestId} = renderComponent({
+          assignmentPointsPossible: 200,
+          assignmentRubric: RUBRIC,
+          assignmentRubricAssociation: {
+            ...RUBRIC_ASSOCIATION,
+            useForGrading: true,
+          },
+        })
+        fireEvent.click(getByTestId('edit-assignment-rubric-button'))
+        expect(getByTestId('rubric-assignment-create-modal')).toBeInTheDocument()
+        fireEvent.click(getByTestId('save-rubric-button'))
+        expect(getByTestId('rubric-points-difference-modal')).toBeInTheDocument()
+      })
+
+      it('should not show the assignment points mismatch when useForGrading is false', () => {
+        const {queryByTestId} = renderComponent({
+          assignmentPointsPossible: 200,
+          assignmentRubric: RUBRIC,
+          assignmentRubricAssociation: {
+            ...RUBRIC_ASSOCIATION,
+            useForGrading: false,
+          },
+        })
+        expect(queryByTestId('rubric-points-difference-modal')).not.toBeInTheDocument()
+      })
+
+      it('should not show the assignment points mismatch when hidePoints is true', () => {
+        const {queryByTestId} = renderComponent({
+          assignmentPointsPossible: 200,
+          assignmentRubric: RUBRIC,
+          assignmentRubricAssociation: {
+            ...RUBRIC_ASSOCIATION,
+            hidePoints: true,
+            useForGrading: true,
+          },
+        })
+        expect(queryByTestId('rubric-points-difference-modal')).not.toBeInTheDocument()
       })
     })
   })

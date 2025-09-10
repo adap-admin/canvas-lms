@@ -26,6 +26,36 @@ describe UsersController do
 
   let(:group_helper) { Factories::GradingPeriodGroupHelper.new }
 
+  describe "activity_stream" do
+    before do
+      course_with_teacher(active_all: true)
+      course_with_student(active_all: true, course: @course)
+      user_session(@student)
+    end
+
+    context "with a suppressed assignment" do
+      it "skips submission stream items for that assignment" do
+        assignment = @course.assignments.create!(title: "some assignment", submission_types: ["online_text_entry"], suppress_assignment: true)
+        sub = assignment.submit_homework @student, body: "submission"
+        sub.add_comment author: @teacher, comment: "lol"
+        get :activity_stream, params: { user_id: @student.id, only_active_courses: true }
+        json = response.parsed_body
+        expect(json.length).to eq 0
+      end
+    end
+
+    context "with a non-suppressed assignment" do
+      it "includes submission stream items for that assignment" do
+        assignment = @course.assignments.create!(title: "some assignment", submission_types: ["online_text_entry"], suppress_assignment: false)
+        sub = assignment.submit_homework @student, body: "submission"
+        sub.add_comment author: @teacher, comment: "lol"
+        get :activity_stream, params: { user_id: @student.id, only_active_courses: true }
+        json = response.parsed_body
+        expect(json.length).to eq 1
+      end
+    end
+  end
+
   describe "external_tool" do
     let(:account) { Account.default }
 
@@ -71,6 +101,32 @@ describe UsersController do
         expect(controller).to receive(:js_env).with(hash_including(LTI_TOOL_FORM_ID: "1"))
 
         get :external_tool, params: { id: tool.id, user_id: user.id }
+      end
+    end
+
+    context "when 'open_tools_in_new_tab' feature flag is enabled" do
+      before do
+        Account.default.enable_feature! :open_tools_in_new_tab
+      end
+
+      it "uses borderless display type when windowTarget is _blank" do
+        tool.settings[:user_navigation][:windowTarget] = "_blank"
+        tool.save!
+
+        get :external_tool, params: { id: tool.id, user_id: user.id }
+
+        expect(assigns[:lti_launch]).not_to be_nil
+        expect(assigns[:display_override]).to eq "borderless"
+      end
+
+      it "renders with default display type when windowTarget is not _blank" do
+        tool.settings[:user_navigation][:windowTarget] = "_self"
+        tool.save!
+
+        get :external_tool, params: { id: tool.id, user_id: user.id }
+
+        expect(assigns[:lti_launch]).not_to be_nil
+        expect(assigns[:display_override]).to be_nil
       end
     end
 
@@ -139,12 +195,26 @@ describe UsersController do
       let(:redis_key) { "#{assigns[:domain_root_account].class_name}:#{Lti::RedisMessageClient::LTI_1_3_PREFIX}#{verifier}" }
       let(:cached_launch) { JSON.parse(Canvas.redis.get(redis_key)) }
       let(:developer_key) { DeveloperKey.create! }
+      let(:oidc_initiation_url) { "http://lti13testtool.docker/blti_launch" }
+      let(:tool) do
+        reg = lti_registration_with_tool(
+          account:,
+          configuration_params: {
+            oidc_initiation_url:,
+            placements: [
+              {
+                placement: "user_navigation",
+                enabled: true,
+                text: "example",
+              }
+            ]
+          }
+        )
+        reg.deployments.first
+      end
 
       before do
         allow(SecureRandom).to receive(:hex).and_return(verifier)
-        tool.use_1_3 = true
-        tool.developer_key = developer_key
-        tool.save!
         get :external_tool, params: { id: tool.id, user_id: user.id }
       end
 
@@ -163,12 +233,27 @@ describe UsersController do
       end
 
       context "when lti_deployment_id_in_login_request FF is off" do
+        let(:oidc_initiation_url) { "http://lti13testtool.docker/blti_launch" }
+        let(:tool) do
+          reg = lti_registration_with_tool(
+            account:,
+            configuration_params: {
+              oidc_initiation_url:,
+              placements: [
+                {
+                  placement: "user_navigation",
+                  enabled: true,
+                  text: "example",
+                }
+              ]
+            }
+          )
+          reg.deployments.first
+        end
+
         before do
           user.account.root_account.disable_feature!(:lti_deployment_id_in_login_request)
           allow(SecureRandom).to receive(:hex).and_return(verifier)
-          tool.use_1_3 = true
-          tool.developer_key = developer_key
-          tool.save!
           get :external_tool, params: { id: tool.id, user_id: user.id }
         end
 
@@ -206,7 +291,6 @@ describe UsersController do
       end
 
       context "when the developer key has an oidc_initiation_url" do
-        let(:developer_key) { DeveloperKey.create!(oidc_initiation_url:) }
         let(:oidc_initiation_url) { "https://www.test.com/oidc/login" }
 
         it "uses the oidc_initiation_url as the resource_url" do
@@ -3077,6 +3161,20 @@ describe UsersController do
           expect(assigns[:css_bundles].flatten).not_to include :k5_font
         end
 
+        context "when the user prefers the dyslexia friendly font" do
+          before do
+            course_with_student_logged_in
+            toggle_k5_setting(@course.account)
+            @student.enable_feature!(:use_dyslexic_font)
+          end
+
+          it "does not include k5_font css bundle" do
+            get "user_dashboard"
+            expect(assigns[:css_bundles].flatten).to include :k5_dashboard
+            expect(assigns[:css_bundles].flatten).not_to include :k5_font
+          end
+        end
+
         context "ENV.INITIAL_NUM_K5_CARDS" do
           before :once do
             course_with_student
@@ -3360,7 +3458,7 @@ describe UsersController do
       user_with_pseudonym(active_user: true, username: "test1@example.com", password: "test1234")
       @user
     end
-    let(:developer_key) { DeveloperKey.create! }
+    let(:developer_key) { DeveloperKey.create!(name: "dev key") }
     let(:access_token) { user.access_tokens.create!(developer_key:) }
     let(:endpoint) { "https://example.com" }
     let(:app_key) { "VALID" }
@@ -3553,7 +3651,7 @@ describe UsersController do
     let(:admin) { account_admin_user(active_all: true)  }
 
     def add_mobile_access_token(user)
-      user.access_tokens.create!
+      user.access_tokens.create!(purpose: "mobile")
 
       @sns_client = double
       allow(DeveloperKey).to receive(:sns).and_return(@sns_client)
@@ -3609,7 +3707,7 @@ describe UsersController do
     end
 
     it "only expires access tokens associated to mobile app developer keys" do
-      dev_key = DeveloperKey.create!
+      dev_key = DeveloperKey.create!(name: "dev key")
       user2.access_tokens.create!(developer_key: dev_key)
 
       user_session(admin)
@@ -3686,6 +3784,45 @@ describe UsersController do
       allow(controller).to receive(:use_classic_font?).and_return(false)
       get "show_k5_dashboard", format: "json"
       expect(json_parse["use_classic_font"]).to be_falsey
+    end
+  end
+
+  describe "#clear_cache" do
+    it "does not allow non-site-admins" do
+      user = user_with_pseudonym(active_all: true)
+      user_session(user)
+      post :clear_cache, params: { id: user.id }
+      expect(response).to be_unauthorized
+    end
+
+    it "allows site-admins" do
+      user = user_with_pseudonym(active_all: true)
+      Account.site_admin.account_users.create!(user:)
+      user_session(user)
+      target_user = user_with_pseudonym(active_all: true)
+      post :clear_cache, params: { id: target_user.id }
+      expect(response).to be_successful
+      expect(json_parse["status"]).to eq("ok")
+    end
+  end
+
+  describe "#destroy" do
+    it "does not allow non-site-admins" do
+      user = user_with_pseudonym(active_all: true)
+      user_session(user)
+      delete :destroy, params: { id: user.id }
+      expect(response).to be_unauthorized
+    end
+
+    it "allows site-admins" do
+      user = user_with_pseudonym(active_all: true)
+      Account.site_admin.account_users.create!(user:)
+      user_session(user)
+      target_user = user_with_pseudonym(active_all: true)
+      delete :destroy, params: { id: target_user.id }
+      expect(response).to be_successful
+      expect(json_parse["deleted"]).to be true
+      expect(json_parse["status"]).to eq("ok")
     end
   end
 end

@@ -71,6 +71,21 @@ module Schemas
         .with_indifferent_access.compact
     end
 
+    # Standardizes and sorts all necessary values in a InternalLtiConfiguration.
+    # Useful for performing any kind of diffing and ensuring consistency.
+    def self.to_sorted(config)
+      config = config.deep_dup.with_indifferent_access
+
+      config[:scopes].sort!
+      config[:redirect_uris].sort!
+      config[:placements].sort_by! { it[:placement] }
+
+      config
+    end
+
+    # The JSON schema for the InternalLtiConfiguration.
+    # Note that this does not include overlays, which are applied separately.
+
     def self.schema
       {
         type: "object",
@@ -119,7 +134,7 @@ module Schemas
 
     def self.base_settings_properties
       {
-        message_type: { type: "string", enum: ::Lti::ResourcePlacement::LTI_ADVANTAGE_MESSAGE_TYPES },
+        message_type: { type: "string", enum: ::Lti::ResourcePlacement::PLACEMENT_BASED_MESSAGE_TYPES },
         text: { type: "string" },
         labels: { type: "object" },
         custom_fields: { type: "object" },
@@ -141,6 +156,15 @@ module Schemas
       }.freeze
     end
 
+    def self.make_placement_specific_properties(**placement_properties_hash)
+      placement_properties_hash.map do |placement, properties|
+        {
+          if: { properties: { placement: { const: placement.to_s } } },
+          then: { properties: }
+        }
+      end
+    end
+
     def self.placements_schema
       {
         type: "array",
@@ -152,57 +176,39 @@ module Schemas
             enabled: { type: ["boolean", "string"] },
             **base_settings_properties
           },
-          allOf: [
-            {
-              if: {
-                properties: { placement: { const: "submission_type_selection" } }
-              },
-              then: {
-                properties: {
-                  description: { type: "string", maxLength: 255, errorMessage: "description must be a string with a maximum length of 255" },
-                  require_resource_selection: { type: "boolean" },
-                }
-              }
+          allOf: make_placement_specific_properties(
+            account_navigation: {
+              root_account_only: { type: "boolean" },
+              default: { type: "string" }, # , enum: %w[disabled enabled] },
             },
-            {
-              if: {
-                properties: { placement: { const: "account_navigation" } }
-              },
-              then: {
-                properties: {
-                  root_account_only: { type: "boolean" },
-                  default: { type: "string" }, # , enum: %w[disabled enabled] },
-                }
-              }
+            editor_button: { use_tray: { type: ["boolean", "string"] } },
+            file_menu: { accept_media_types: { type: "string" } },
+            global_navigation: { icon_svg_path_64: { type: "string" } },
+            top_navigation: {
+              allow_fullscreen: { type: "boolean", description: "Used only by top_navigation" }
             },
-            {
-              if: {
-                properties: { placement: { const: "global_navigation" } }
-              },
-              then: {
-                properties: { icon_svg_path_64: { type: "string" } }
-              }
+            submission_type_selection: {
+              description: { type: "string", maxLength: 255, errorMessage: "description must be a string with a maximum length of 255" },
+              require_resource_selection: { type: "boolean" },
             },
-            {
-              if: {
-                properties: { placement: { const: "file_menu" } }
-              },
-              then: {
-                properties: { accept_media_types: { type: "string" } }
-              }
-            },
-            {
-              if: {
-                properties: { placement: { const: "editor_button" } }
-              },
-              then: {
-                properties: { use_tray: { type: ["boolean", "string"] } }
-              }
+            ActivityAssetProcessor: {
+              eula: asset_processor_eula_schema,
             }
-          ]
-
+          )
         }
       }.freeze
+    end
+
+    def self.asset_processor_eula_schema
+      {
+        type: "object",
+        properties: {
+          enabled: { type: "boolean" },
+          target_link_uri: { type: "string" },
+          custom_fields: { type: "object", additionalProperties: { type: "string" } },
+        },
+        required: %w[enabled]
+      }
     end
 
     # These can be set in the base-level settings, but only apply to specific placements

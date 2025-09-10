@@ -30,6 +30,7 @@ module Lti::IMS
     let(:policy_uri) { "http://example.com/policy" }
     let(:lti_tool_configuration) do
       {
+        target_link_uri: "http://example.com/launch",
         domain: "example.com",
         messages: [],
         claims: []
@@ -161,6 +162,22 @@ module Lti::IMS
         end
       end
 
+      context "invalid target_link_uri in config" do
+        let(:lti_tool_configuration) do
+          {
+            domain: "example.com",
+            messages: [],
+            claims: [],
+            target_link_uri: "not a valid url"
+          }
+        end
+
+        it "is invalid" do
+          expect(subject).to be false
+          expect(registration.errors[:lti_tool_configuration]).to be_present
+        end
+      end
+
       context "scopes" do
         context "contains invalid scopes" do
           let(:scopes) { ["asdf"] }
@@ -204,9 +221,9 @@ module Lti::IMS
             "privacy_level" => "anonymous",
             "public_jwk_url" => "http://example.com/jwks",
             "scopes" => [],
-            "target_link_uri" => nil,
+            "target_link_uri" => "http://example.com/launch",
+            "url" => "http://example.com/launch",
             "title" => "Example Tool",
-            "url" => nil,
           }
         )
       end
@@ -306,7 +323,8 @@ module Lti::IMS
           {
             domain: "example.com",
             messages: [],
-            claims: []
+            claims: [],
+            target_link_uri: "https://example.com/launch"
           }
         end
 
@@ -440,6 +458,83 @@ module Lti::IMS
             lti_tool_configuration[:messages].first[Registration::COURSE_NAV_DEFAULT_ENABLED_EXTENSION] = false
             expect(subject.find { |p| p[:placement] == "course_navigation" }).to eq(canvas_placement_hash.merge(placement: "course_navigation", default: "disabled", selection_width: 200, selection_height: 300))
             expect(subject.count { |p| p[:default] == "disabled" }).to be(1)
+          end
+        end
+      end
+
+      describe "LtiEulaRequest message type" do
+        let(:lti_tool_configuration) do
+          {
+            domain: "example.com",
+            scopes: [TokenScopes::LTI_EULA_DEPLOYMENT_SCOPE],
+            target_link_uri: "http://example.com/launch",
+            messages: [
+              eula_message,
+              {
+                type: "LtiDeepLinkingRequest",
+                placements: ["course_navigation", "ActivityAssetProcessor"],
+              }
+            ].compact,
+          }
+        end
+
+        def deep_linking_placement(placement, **kwargs)
+          {
+            "enabled" => true,
+            "message_type" => "LtiDeepLinkingRequest",
+            "placement" => placement,
+            **kwargs.transform_keys(&:to_s),
+          }
+        end
+
+        describe "when the tool does not support LtiEulaRequest" do
+          let(:eula_message) { nil }
+
+          it "does not add a eula object to the ActivityAssetProcessor placement" do
+            expect(registration.canvas_configuration["extensions"][0]["settings"]["placements"]).to match_array([
+                                                                                                                  deep_linking_placement("ActivityAssetProcessor"),
+                                                                                                                  deep_linking_placement("course_navigation")
+                                                                                                                ])
+          end
+        end
+
+        describe "when the tool supports LtiEulaRequest" do
+          let(:eula_message) do
+            { type: "LtiEulaRequest" }
+          end
+
+          let(:actual_placements) do
+            registration.canvas_configuration["extensions"][0]["settings"]["placements"]
+          end
+
+          it "adds eula: {enabled: true} to the ActivityAssetProcessor placement" do
+            eula = { enabled: true }
+            expect(actual_placements).to match_array([
+                                                       deep_linking_placement("ActivityAssetProcessor", eula:),
+                                                       deep_linking_placement("course_navigation")
+                                                     ])
+          end
+
+          describe "when eula_message has custom_parameters and target_link_uri" do
+            let(:eula_message) do
+              {
+                type: "LtiEulaRequest",
+                target_link_uri: "http://example.com/eula",
+                custom_parameters: { "this_is_a_eula" => "yes" },
+              }
+            end
+
+            it "adds those settings to the ActivityAssetProcessor's eula settings" do
+              eula = {
+                enabled: true,
+                target_link_uri: "http://example.com/eula",
+                custom_fields: { "this_is_a_eula" => "yes" },
+              }
+              expect(actual_placements).to match_array([
+                                                         deep_linking_placement("ActivityAssetProcessor", eula:),
+                                                         deep_linking_placement("course_navigation")
+                                                       ])
+            end
           end
         end
       end
@@ -732,6 +827,30 @@ module Lti::IMS
         expect(subject.lti_version).to eq "1.3"
       end
 
+      context "when content_migration is configured" do
+        let(:lti_tool_configuration) do
+          {
+            :domain => "example.com",
+            :messages => [],
+            Lti::IMS::Registration::CONTENT_MIGRATION_EXTENSION => {
+              export_format: "json",
+              import_format: "json",
+              export_start_url: "https://example.com/api/v1/courses/export",
+              import_start_url: "https://example.com/api/v1/courses/import"
+            }
+          }
+        end
+
+        it "adds the content migration configuration to the correct config location" do
+          expect(subject.settings["content_migration"]).to eq({
+                                                                "export_format" => "json",
+                                                                "import_format" => "json",
+                                                                "export_start_url" => "https://example.com/api/v1/courses/export",
+                                                                "import_start_url" => "https://example.com/api/v1/courses/import"
+                                                              })
+        end
+      end
+
       context "when registration has unified_tool_id" do
         let(:unified_tool_id) { "tool_id" }
 
@@ -783,6 +902,7 @@ module Lti::IMS
             {
               title: registration.client_name,
               domain: config[:domain],
+              target_link_uri: config[:target_link_uri],
               privacy_level: registration.privacy_level,
               oidc_initiation_url: registration.initiate_login_uri,
               redirect_uris: registration.redirect_uris,

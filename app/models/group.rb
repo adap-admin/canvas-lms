@@ -19,11 +19,12 @@
 #
 
 class Group < ActiveRecord::Base
-  self.ignored_columns += ["category"]
-
   include Context
   include Workflow
   include CustomValidations
+
+  cattr_accessor :MAX_VARIANTS_PER_TAG_CATEGORY
+  self.MAX_VARIANTS_PER_TAG_CATEGORY = 10
 
   validates :context_id, :context_type, :account_id, :root_account_id, :workflow_state, :uuid, presence: true
   validates_allowed_transitions :is_public, false => true
@@ -45,6 +46,7 @@ class Group < ActiveRecord::Base
   belongs_to :group_category
   belongs_to :account
   belongs_to :root_account, class_name: "Account", inverse_of: :all_groups
+  has_many :assignment_overrides, as: :set, dependent: :destroy
   has_many :calendar_events, as: :context, inverse_of: :context, dependent: :destroy
   has_many :discussion_topics, -> { where("discussion_topics.workflow_state<>'deleted'").preload(:user).order("discussion_topics.position DESC, discussion_topics.created_at DESC") }, dependent: :destroy, as: :context, inverse_of: :context
   has_many :active_discussion_topics, -> { where("discussion_topics.workflow_state<>'deleted'").preload(:user) }, as: :context, inverse_of: :context, class_name: "DiscussionTopic"
@@ -98,13 +100,8 @@ class Group < ActiveRecord::Base
     context&.discussion_checkpoints_enabled? || false
   end
 
-  def checkpoints_group_discussions_enabled?
-    # Groups in a Course don't always belong to the same account, for this reason,
-    # we have to rely on context
-    context&.checkpoints_group_discussions_enabled? || false
-  end
-
   include StickySisFields
+
   are_sis_sticky :name
 
   validates_each :name do |record, attr, value|
@@ -330,6 +327,11 @@ class Group < ActiveRecord::Base
   def destroy
     self.workflow_state = "deleted"
     self.deleted_at = Time.now.utc
+
+    if non_collaborative?
+      remove_active_overrides
+    end
+
     save
   end
 
@@ -423,6 +425,8 @@ class Group < ActiveRecord::Base
   end
 
   def bulk_add_users_to_differentiation_tag(user_ids, options = {})
+    # filter out duplicate user_ids, a user can only be in a differentiation tag once
+    user_ids = user_ids.uniq
     return [] if user_ids.empty?
 
     old_group_memberships = group_memberships.where(user_id: user_ids).to_a
@@ -1027,17 +1031,22 @@ class Group < ActiveRecord::Base
 
   private
 
+  def remove_active_overrides
+    assignment_overrides&.each(&:destroy)
+  end
+
   def validate_non_collaborative_constraints
     if non_collaborative?
       errors.add(:base, "Non-collaborative groups must belong to a course") unless context_type == "Course"
       errors.add(:base, "Non-collaborative groups cannot have a leader") if leader_id.present?
       errors.add(:base, "Non-collaborative groups must be private") if is_public
-      errors.add(:base, "Variant limit reached for tag") if new_record? && Group.active.where(group_category_id:).count >= 10
+      errors.add(:base, "Variant limit reached for tag") if new_record? && Group.active.non_collaborative.where(group_category_id:).count >= self.MAX_VARIANTS_PER_TAG_CATEGORY
       errors.add(:base, "You have reached the tag limit for this course") if new_record? && self.group_category.max_diff_tag_validation_count >= GroupCategory.MAX_DIFFERENTIATION_TAG_PER_COURSE
     end
 
     if group_category && non_collaborative != group_category.non_collaborative
       errors.add(:base, "Group non_collaborative status must match its category")
+
     end
   end
 end

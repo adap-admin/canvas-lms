@@ -20,8 +20,6 @@ import {z} from 'zod'
 import type JQuery from 'jquery'
 import {ZSubmissionOriginalityData, ZVericiteOriginalityData} from '@canvas/grading/grading.d'
 import type {SubmissionOriginalityData} from '@canvas/grading/grading.d'
-import {ZExistingAttachedAssetProcessor} from '@canvas/lti/model/AssetProcessor'
-import {ZLtiAssetReport} from '@canvas/lti/model/AssetReport'
 import PostPolicies from '../react/PostPolicies/index'
 import AssessmentAuditTray from '../react/AssessmentAuditTray'
 
@@ -215,18 +213,8 @@ export const ZSubmissionHistoryEntry = z.object({
 
 export type SubmissionHistoryEntry = z.infer<typeof ZSubmissionHistoryEntry>
 
-export const ZLtiAssetReportsByProcessor = z.record(z.string(), z.array(ZLtiAssetReport))
-
-export type LtiAssetReportsByProcessor = z.infer<typeof ZLtiAssetReportsByProcessor>
-
 export const ZSubmission = ZBaseSubmission.extend({
   submission_history: z.array(ZSubmissionHistoryEntry),
-  lti_asset_reports: ZSpeedGraderLtiAssetReports,
-})
-
-export const ZSpeedGraderLtiAssetReports = z.object({
-  by_attachment: z.record(z.string() /* attachment ID */, ZLtiAssetReportsByProcessor).optional(),
-  // TODO: by_version (RCE content)
 })
 
 export type Submission = z.infer<typeof ZSubmission>
@@ -532,6 +520,7 @@ export type SpeedGrader = {
   goToStudent: (studentIdentifier: any, historyBehavior?: 'push' | 'replace' | null) => void
   handleGradingError: (error: GradingError) => void
   handleStatePopped: (event: PopStateEvent) => void
+  handleSGMessages: (MessageEvent) => void
   getStudentNameAndGrade: (student?: StudentWithSubmission) => string
   handleStudentChanged: (historyBehavior: 'push' | 'replace' | null) => void
   postPolicies?: PostPolicies
@@ -644,6 +633,7 @@ export type SpeedGrader = {
     retryDelay?: number,
   ) => void
   setState: (state: any) => void
+  submittedAtText: string
 }
 
 export type Grade = {
@@ -786,7 +776,6 @@ export const ZSpeedGraderResponse = z
     line_item_tag: z.null(), // not used in SpeedGrader
     lock_at: z.null(), // not used in SpeedGrader
     lti_context_id: z.string(), // not used in SpeedGrader
-    lti_asset_processors: z.array(ZExistingAttachedAssetProcessor).optional(),
     lti_resource_link_custom_params: z.null(), // not used in SpeedGrader
     lti_resource_link_lookup_uuid: z.string().nullish(), // not used in SpeedGrader
     lti_resource_link_url: z.null(), // not used in SpeedGrader

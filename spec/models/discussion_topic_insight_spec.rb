@@ -25,6 +25,7 @@ describe DiscussionTopicInsight do
     @teacher = user_model
     @course.enroll_student(@student, enrollment_state: "active")
     @course.enroll_teacher(@teacher, enrollment_state: "active")
+    allow(InstStatsd::Statsd).to receive(:distribution)
   end
 
   describe "associations" do
@@ -105,6 +106,48 @@ describe DiscussionTopicInsight do
       )
 
       expect(@insight.needs_processing?).to be true
+    end
+  end
+
+  describe "#student_ids_needs_processing" do
+    before do
+      @insight = @discussion_topic.insights.create!(
+        user: @user,
+        workflow_state: "completed"
+      )
+    end
+
+    it "returns student_id of student who have unprocessed active entries" do
+      @discussion_topic.discussion_entries.create!(message: "message", user: @student)
+
+      expect(@insight.student_ids_needs_processing).to eq([@student.id.to_s])
+    end
+
+    it "does not return student_id of student who have unprocessed deleted entries" do
+      @discussion_topic.discussion_entries.create!(message: "message", user: @student, workflow_state: "deleted")
+
+      expect(@insight.student_ids_needs_processing).to eq([])
+    end
+
+    it "returns student_id of student who has processed entries that have been deleted" do
+      entry = @discussion_topic.discussion_entries.create!(message: "message", user: @student, workflow_state: "deleted")
+      @insight.entries.create!(
+        discussion_topic: @discussion_topic,
+        discussion_entry: entry,
+        discussion_entry_version: entry.discussion_entry_versions.first,
+        locale: "en",
+        dynamic_content_hash: "hash",
+        ai_evaluation: {
+          "relevance_classification" => "relevant",
+          "confidence" => 3,
+          "notes" => "notes"
+        },
+        ai_evaluation_human_feedback_liked: false,
+        ai_evaluation_human_feedback_disliked: false,
+        ai_evaluation_human_feedback_notes: ""
+      )
+
+      expect(@insight.student_ids_needs_processing).to eq([@student.id.to_s])
     end
   end
 
@@ -226,6 +269,7 @@ describe DiscussionTopicInsight do
       )
 
       @insight.generate
+      expect(InstStatsd::Statsd).to have_received(:distribution).with("discussion_topic.insight.entry_batch_count", valid_llm_response.size).at_least(:once)
 
       expect(@insight.entries.count).to eq(6)
       expect(@insight.entries).to include(insight_entry)
@@ -544,6 +588,7 @@ describe DiscussionTopicInsight do
         user: @user,
         workflow_state: "completed"
       )
+      allow(InstStatsd::Statsd).to receive(:distributed_increment)
     end
 
     it "returns the latest processed entry for each discussion entry" do

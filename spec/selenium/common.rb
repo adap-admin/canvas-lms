@@ -81,12 +81,6 @@ shared_context "in-process server selenium tests" do
     driver.ready_for_interaction = false # need to `get` before we do anything selenium-y in a spec
   end
 
-  around :all do |group|
-    GreatExpectations.with_config(MISSING: :raise) do
-      group.run_examples
-    end
-  end
-
   append_before :all do
     retry_count = 0
     begin
@@ -198,7 +192,6 @@ shared_context "in-process server selenium tests" do
         "elements with non-unique id #",
         "Failed to load http://www.example.com/",
         "Failed to load http://example.com/",
-        "Uncaught Error: cannot call methods on timeoutTooltip prior to initialization; attempted to call method 'close'",
         "Failed to load resource",
         "Deprecated use of magic jQueryUI widget markup detected",
         "Uncaught SG: Did not receive drive#about kind when fetching import",
@@ -241,7 +234,10 @@ shared_context "in-process server selenium tests" do
         "This file should be served over HTTPS.", # tests are not run over https, this error is expected
         "Uncaught DOMException: signal is aborted without reason", # Investigate as part of LX-2075
         "Support for string refs",
-        "DEV_HOST is not defined" # Federated Modules aren't configured to work in Selenium
+        "DEV_HOST is not defined", # Federated Modules aren't configured to work in Selenium
+        "NoSuchFrameException", # upgrading chrome version is throwing this for some testcases only in pipeline build
+        "Uncaught Error: More value is provided", # upgrading chrome version is throwing this for some testcases only in pipeline build
+        "Support for this event type has been removed" # Mutation events removed from Chrome from July 2024
       ].freeze
 
       javascript_errors = browser_logs.select do |e|

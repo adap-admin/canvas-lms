@@ -23,45 +23,102 @@ module Accessibility
       self.id = "adjacent-links"
       self.link = "https://www.w3.org/TR/WCAG20-TECHS/H2.html"
 
-      def self.not_whitespace(node)
-        node.node_type != 3 || node.text_content.match(/\S/)
-      end
+      # Accessibility::Rule methods
 
-      def self.test(elem)
-        return true if elem.tag_name != "a"
+      def test(elem)
+        return nil if elem.tag_name != "a"
 
         next_elem = elem.next_element_sibling
-        return true unless next_elem && next_elem.tag_name == "a"
+        return nil unless next_elem && next_elem.tag_name == "a"
 
         elem_href = elem.get_attribute("href")
         next_href = next_elem.get_attribute("href")
 
-        elem_href != next_href
+        I18n.t("Adjacent links contain the same URL.") if elem_href == next_href
       end
 
-      def self.message
-        "Adjacent links with the same URL should be combined."
+      def form(_elem)
+        Accessibility::Forms::Button.new(
+          label: I18n.t("Merge links"),
+          value: "false",
+          undo_text: I18n.t("Link merged")
+        )
       end
 
-      def self.why
-        "When adjacent links go to the same location, screen reader users have to navigate through " \
-          "redundant links. This creates unnecessary repetition and confusion. " \
-          "Combining adjacent links with the same destination improves navigation efficiency."
+      def fix!(elem, value)
+        return nil if test(elem).nil?
+        return nil unless value == "true" || elem.tag_name == "a"
+
+        next_elem = elem.next_element_sibling
+
+        return elem unless next_elem && next_elem.tag_name == "a" && elem.get_attribute("href") == next_elem.get_attribute("href")
+
+        left_image = self.class.single_child_image(elem)
+        right_image = self.class.single_child_image(next_elem)
+
+        if left_image && !right_image && self.class.normalize_text(left_image.get_attribute("alt")) == self.class.normalize_text(next_elem.text_content)
+          left_image.set_attribute("alt", "")
+        elsif right_image && !left_image && self.class.normalize_text(right_image.get_attribute("alt")) == self.class.normalize_text(elem.text_content)
+          right_image.set_attribute("alt", "")
+        end
+
+        elem.inner_html += " " + next_elem.inner_html
+
+        next_elem.remove
+
+        elem
       end
 
-      def self.link_text
-        "Learn more about combining adjacent links"
+      def display_name
+        I18n.t("Adjacent links")
       end
+
+      def message
+        I18n.t("These are two links that go to the same place. Turn them into one link to avoid repetition.")
+      end
+
+      def why
+        I18n.t(
+          "When two or more links are next to each other and lead to the same destination, " \
+          "screen readers interpret them as two separate links, even though the intent is usually displaying a single link. " \
+          "This creates unnecessary repetition and is confusing."
+        )
+      end
+
+      # Helper methods
 
       def self.root_node(elem)
         elem.parent_node
       end
 
-      def self.form(_elem)
-        Accessibility::Forms::CheckboxField.new(
-          label: "Merge links",
-          value: "false"
-        )
+      def self.single_child_image(link)
+        parent = link
+        child = only_child(parent)
+        while child
+          return child if child.tag_name == "img"
+
+          parent = child
+          child = only_child(parent)
+        end
+        nil
+      end
+
+      def self.only_child(parent)
+        child = parent.first_element_child
+        return nil unless child
+
+        non_whitespace_children = parent.child_nodes.select { |node| not_whitespace(node) }
+        return nil if non_whitespace_children.length > 1
+
+        child
+      end
+
+      def self.not_whitespace(node)
+        node.node_type != 3 || node.text_content.match(/\S/)
+      end
+
+      def self.normalize_text(text)
+        text.gsub(/\s+/, " ").strip
       end
     end
   end

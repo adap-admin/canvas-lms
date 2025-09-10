@@ -88,10 +88,14 @@ module Canvas::LiveEvents
   end
 
   def self.course_created(course)
+    return if course.dummy?
+
     post_event_stringified("course_created", get_course_data(course))
   end
 
   def self.course_updated(course)
+    return if course.dummy?
+
     post_event_stringified("course_updated", get_course_data(course))
   end
 
@@ -171,10 +175,14 @@ module Canvas::LiveEvents
   end
 
   def self.account_created(account)
+    return if account.dummy? || account.shadow_record?
+
     post_event_stringified("account_created", get_account_data(account))
   end
 
   def self.account_updated(account)
+    return if account.dummy? || account.shadow_record?
+
     post_event_stringified("account_updated", get_account_data(account))
   end
 
@@ -182,7 +190,7 @@ module Canvas::LiveEvents
     {
       name: account.name,
       account_id: account.global_id,
-      root_account_id: account.global_root_account_id,
+      root_account_id: account.root_account.global_id,
       root_account_uuid: account.root_account.uuid,
       parent_account_id: account.global_parent_account_id,
       external_status: account.external_status,
@@ -473,10 +481,14 @@ module Canvas::LiveEvents
   end
 
   def self.user_created(user)
+    return if user.shadow_record?
+
     post_event_stringified("user_created", get_user_data(user))
   end
 
   def self.user_updated(user)
+    return if user.shadow_record?
+
     post_event_stringified("user_updated", get_user_data(user))
   end
 
@@ -708,7 +720,7 @@ module Canvas::LiveEvents
     context = content_migration.context
     import_quizzes_next = content_migration.migration_settings&.[](:import_quizzes_next) == true
     quiz_next_imported = content_migration.migration_settings&.[](:quiz_next_imported) == true
-    link_migration_during_import = import_quizzes_next && content_migration.asset_map_v2?
+    link_migration_during_import = import_quizzes_next
     need_resource_map = content_migration.source_course&.has_new_quizzes? || link_migration_during_import || quiz_next_imported
 
     payload = {

@@ -55,7 +55,7 @@ describe Lti::AssetProcessorController do
         end
 
         post(:resubmit_notice, params:)
-        expect(response).to have_http_status(:created)
+        expect(response).to have_http_status(:no_content)
 
         expect(received_submission.attempt).to eq(attempt)
         expect(received_submission.attachment_ids).to eq(attachment_ids)
@@ -161,6 +161,76 @@ describe Lti::AssetProcessorController do
         end
       end
     end
+
+    context "when assignment uses anonymous grading" do
+      let(:assignment) { assignment_model(course:, submission_types: "online_upload", anonymous_grading: true) }
+      let(:submission) do
+        assignment.submit_homework(student, submission_type: "online_upload", attachments: [attachment])
+      end
+      let(:anonymous_id) { submission.anonymous_id }
+      let(:params) { { asset_processor_id: asset_processor.id, student_id: "anonymous:#{anonymous_id}", attempt: } }
+
+      before do
+        user_session(teacher)
+      end
+
+      it "processes anonymous student ID and returns success" do
+        expect(Lti::AssetProcessorNotifier).to receive(:notify_asset_processors).with(
+          submission,
+          asset_processor
+        )
+
+        post(:resubmit_notice, params:)
+        expect(response).to have_http_status(:no_content)
+      end
+
+      it "returns not found for invalid anonymous_id" do
+        invalid_params = { asset_processor_id: asset_processor.id, student_id: "anonymous:invalid_id", attempt: }
+        post(:resubmit_notice, params: invalid_params)
+        expect(response).to have_http_status(:not_found)
+      end
+    end
+
+    context "when assignment is a group assignment" do
+      let(:assignment) { assignment_model(course:, submission_types: "online_upload", group_category: "Group category 1") }
+      let(:group_category) { assignment.group_category }
+      let(:student2_enrollment) { student_in_course(course:, active_all: true) }
+      let(:student2) { student2_enrollment.user }
+      let(:group) { course.groups.create!(name: "Test Group", group_category:, context: course) }
+
+      before do
+        user_session(teacher)
+        group.add_user(student, "accepted")
+        group.add_user(student2, "accepted")
+        assignment.submissions.find_by(user: student).tap { |s| s.update!(group:) }
+        assignment.submissions.find_by(user: student2).tap { |s| s.update!(group:) }
+      end
+
+      it "notifies with the student's own submission when they are the real submitter" do
+        primary_submission = assignment.submit_homework(student, submission_type: "online_upload", attachments: [attachment])
+
+        expect(Lti::AssetProcessorNotifier).to receive(:notify_asset_processors).with(primary_submission, asset_processor)
+
+        post :resubmit_notice, params: { asset_processor_id: asset_processor.id, student_id: student.id, attempt: "latest" }
+        expect(response).to have_http_status(:no_content)
+      end
+
+      it "notifies with the real submitter's submission when targeting a groupmate" do
+        primary_submission = assignment.submit_homework(student, submission_type: "online_upload", attachments: [attachment])
+        groupmate_submission = assignment.submissions.find_by(user_id: student2.id)
+
+        expect(primary_submission.real_submitter_id).to eq(primary_submission.user_id)
+        expect(groupmate_submission).to be_present
+        expect(groupmate_submission.group_id).to be_present
+        expect(groupmate_submission.real_submitter_id).to eq(student.id)
+        expect(groupmate_submission.user_id).not_to eq(groupmate_submission.real_submitter_id)
+
+        expect(Lti::AssetProcessorNotifier).to receive(:notify_asset_processors).with(primary_submission, asset_processor)
+
+        post :resubmit_notice, params: { asset_processor_id: asset_processor.id, student_id: student2.id, attempt: "latest" }
+        expect(response).to have_http_status(:no_content)
+      end
+    end
   end
 
   describe "helper methods" do
@@ -197,11 +267,26 @@ describe Lti::AssetProcessorController do
         controller.params = params
         expect(controller.send(:student).id).to eq(student.id)
       end
+
+      context "with anonymous student ID" do
+        let(:anonymous_params) { { asset_processor_id: asset_processor.id, student_id: "anonymous:#{submission.anonymous_id}" } }
+
+        it "finds and returns the student using anonymous_id" do
+          controller.params = anonymous_params
+          expect(controller.send(:student).id).to eq(student.id)
+        end
+      end
     end
 
     describe "#submission" do
       it "returns the submission for the student" do
         controller.params = params
+        expect(controller.send(:submission)).to eq(submission)
+      end
+
+      it "returns the submission for anonymous student ID" do
+        anonymous_params = { asset_processor_id: asset_processor.id, student_id: "anonymous:#{submission.anonymous_id}" }
+        controller.params = anonymous_params
         expect(controller.send(:submission)).to eq(submission)
       end
     end

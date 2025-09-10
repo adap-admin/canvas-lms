@@ -132,6 +132,186 @@ describe AccountsController do
         expect(@user.associated_accounts.map(&:id)).to_not include(@account.id)
       end
     end
+
+    describe "bulk user removal" do
+      before :once do
+        @account.enable_feature!(:horizon_bulk_api_permission)
+      end
+
+      it "removes multiple users from the account" do
+        course_factory(active_all: true)
+
+        account_admin_user
+        user_session(@admin)
+
+        @u1 = User.create!(name: "Alice")
+        @u2 = User.create!(name: "Bob")
+        @u3 = User.create!(name: "Clement")
+        @account.account_users.create(user: @u1)
+        @account.account_users.create(user: @u2)
+        @account.account_users.create(user: @u3)
+
+        delete "remove_users", params: { account_id: @account.id, user_ids: [@u1.id, @u2.id] }
+
+        expect(response).to be_successful
+        response_body = json_parse(response.body)
+
+        progress = Progress.find(response_body["id"])
+        expect(progress.workflow_state).to eq "queued"
+        expect(@account.users.size).to eq 5
+        run_jobs
+        expect(@account.users.size).to eq 3
+        expect(progress.reload.workflow_state).to eq "completed"
+      end
+
+      it "return 403 if feature flag is turned off" do
+        @account.disable_feature!(:horizon_bulk_api_permission)
+        user_session(@admin)
+
+        delete "remove_users", params: { account_id: @account.id, user_ids: [5, 6] }
+
+        expect(response).to be_unauthorized
+      end
+
+      it "blocks role without correct permissions" do
+        course_with_teacher_logged_in(active_all: true)
+
+        delete "remove_users", params: { account_id: @account.id, user_ids: [5, 6] }
+
+        expect(response).to be_unauthorized
+      end
+
+      it "explicitly removes user permission for admin" do
+        account_admin_user_with_role_changes(account: @account, role_changes: { manage_users_in_bulk: false })
+
+        delete "remove_users", params: { account_id: @account.id, user_ids: [5, 6] }
+
+        expect(response).to be_unauthorized
+      end
+
+      it "collects errors for nonexistent users" do
+        course_factory(active_all: true)
+
+        account_admin_user
+        user_session(@admin)
+
+        @u1 = User.create!(name: "Alice")
+        @u2 = User.create!(name: "Bob")
+        @u3 = User.create!(name: "Clement")
+        @account.account_users.create(user: @u1)
+        @account.account_users.create(user: @u2)
+        @account.account_users.create(user: @u3)
+
+        delete "remove_users", params: { account_id: @account.id, user_ids: [@u1.id, 9999] }
+
+        expect(response).to be_successful
+        response_body = json_parse(response.body)
+
+        progress = Progress.find(response_body["id"])
+        expect(progress.workflow_state).to eq "queued"
+        run_jobs
+        expect(progress.reload.workflow_state).to eq "completed"
+        expect(progress.results[:errors]).to have_key("9999")
+        expect(@account.reload.users.find_by(name: "Alice")).to be_nil
+        expect(@account.reload.users.find_by(name: "Bob")).to_not be_nil
+      end
+
+      it "returns bad request if user_ids are over the limit" do
+        user_session(@admin)
+
+        delete "remove_users", params: { account_id: @account.id, user_ids: (1..101).to_a }
+
+        expect(response).to be_bad_request
+      end
+    end
+
+    describe "user bulk edit" do
+      before :once do
+        @account.enable_feature!(:horizon_bulk_api_permission)
+        @u1 = user_with_pseudonym(account: @account, name: "Alice", workflow_state: "active")
+        @u2 = user_with_pseudonym(account: @account, name: "Bob", workflow_state: "active")
+        @u3 = user_with_pseudonym(account: @account, name: "Clement", workflow_state: "active")
+        @account.account_users.create(user: @u1)
+        @account.account_users.create(user: @u2)
+        @account.account_users.create(user: @u3)
+        @account = Account.default
+      end
+
+      it "return 403 if feature flag is turned off" do
+        @account.disable_feature!(:horizon_bulk_api_permission)
+        user_session(@admin)
+        put :update_users, params: { account_id: @account.id, user_ids: [@u1.id, @u2.id], user: { event: "suspend" } }, format: :json
+        expect(response).to be_forbidden
+      end
+
+      it "suspends multiple users" do
+        user_session(@admin)
+        put :update_users, params: { account_id: @account.id, user_ids: [@u1.id, @u2.id], user: { event: "suspend" } }, format: :json
+        expect(response).to be_successful
+        response_body = json_parse(response.body)
+        progress = Progress.find(response_body["id"])
+        expect(progress.workflow_state).to eq "queued"
+        run_jobs
+        progress.reload
+        expect(progress.workflow_state).to eq "completed"
+        expect(@u1.pseudonym.reload).to be_suspended
+        expect(@u2.pseudonym.reload).to be_suspended
+      end
+
+      it "unsuspends multiple users" do
+        user_session(@admin)
+        put :update_users, params: { account_id: @account.id, user_ids: [@u1.id, @u2.id], user: { event: "suspend" } }, format: :json
+        expect(response).to be_successful
+        response_body = json_parse(response.body)
+        progress = Progress.find(response_body["id"])
+        expect(progress.workflow_state).to eq "queued"
+        run_jobs
+        progress.reload
+        expect(progress.workflow_state).to eq "completed"
+        expect(@u1.pseudonym.reload).to be_suspended
+        expect(@u2.pseudonym.reload).to be_suspended
+
+        put :update_users, params: { account_id: @account.id, user_ids: [@u1.id, @u2.id], user: { event: "unsuspend" } }, format: :json
+        run_jobs
+        expect(@u1.pseudonym.reload).to be_active
+        expect(@u2.pseudonym.reload).to be_active
+      end
+
+      it "returns an error for non-existent users" do
+        user_session(@admin)
+        put :update_users, params: { account_id: @account.id, user_ids: [@u1.id, 9999], user: { event: "suspend" } }, format: :json
+        expect(response).to be_successful
+        response_body = json_parse(response.body)
+        progress = Progress.find(response_body["id"])
+        expect(progress.workflow_state).to eq "queued"
+        run_jobs
+        progress.reload
+        expect(progress.workflow_state).to eq "completed"
+        expect(progress.results[:errors]).to have_key("9999")
+        expect(@u1.pseudonym.reload).to be_suspended
+      end
+
+      it "does not fail if one of the users are not found" do
+        user_session(@admin)
+        put :update_users, params: { account_id: @account.id, user_ids: [@u1, 9999, @u3], user: { event: "suspend" } }, format: :json
+        expect(response).to be_successful
+        response_body = json_parse(response.body)
+        progress = Progress.find(response_body["id"])
+        expect(progress.workflow_state).to eq "queued"
+        run_jobs
+        progress.reload
+        expect(progress.workflow_state).to eq "completed"
+        expect(progress.results[:errors]).to have_key("9999")
+        expect(@u1.pseudonym.reload).to be_suspended
+        expect(@u3.pseudonym.reload).to be_suspended
+      end
+
+      it "returns bad request if enrollments are over the limit" do
+        user_session(@admin)
+        put :update_users, params: { account_id: @account.id, user_ids: [@u1.id] * 101, user: { event: "suspend" } }, format: :json
+        expect(response).to be_bad_request
+      end
+    end
   end
 
   context "restore_user" do
@@ -507,6 +687,7 @@ describe AccountsController do
                                  global_includes: true,
                                  enable_profiles: true,
                                  enable_turnitin: true,
+                                 enable_content_a11y_checker: true,
                                  admins_can_change_passwords: true,
                                  admins_can_view_notifications: true,
                                  limit_parent_app_web_access: true,
@@ -515,6 +696,7 @@ describe AccountsController do
       expect(@account.global_includes?).to be_falsey
       expect(@account.enable_profiles?).to be_falsey
       expect(@account.enable_turnitin?).to be_falsey
+      expect(@account.enable_content_a11y_checker?).to be_falsey
       expect(@account.admins_can_change_passwords?).to be_falsey
       expect(@account.admins_can_view_notifications?).to be_falsey
       expect(@account.limit_parent_app_web_access?).to be_falsey
@@ -530,6 +712,7 @@ describe AccountsController do
                                  global_includes: true,
                                  enable_profiles: true,
                                  enable_turnitin: true,
+                                 enable_content_a11y_checker: true,
                                  admins_can_change_passwords: true,
                                  admins_can_view_notifications: true,
                                  limit_parent_app_web_access: true,
@@ -538,6 +721,7 @@ describe AccountsController do
       expect(@account.global_includes?).to be_truthy
       expect(@account.enable_profiles?).to be_truthy
       expect(@account.enable_turnitin?).to be_truthy
+      expect(@account.enable_content_a11y_checker?).to be_truthy
       expect(@account.admins_can_change_passwords?).to be_truthy
       expect(@account.admins_can_view_notifications?).to be_truthy
       expect(@account.limit_parent_app_web_access?).to be_truthy
@@ -823,32 +1007,6 @@ describe AccountsController do
       end
     end
 
-    describe "horizon account setting" do
-      before do
-        account_with_admin_logged_in
-      end
-
-      it "can enable the horizon account setting" do
-        post "update", params: { id: @account.id, account: { settings: { horizon_account: { value: true } } } }
-        expect(@account.reload.settings[:horizon_account][:value]).to be true
-      end
-
-      it "can disable the horizon account setting" do
-        @account.settings[:horizon_account] = { value: true }
-        @account.save!
-        post "update", params: { id: @account.id, account: { settings: { horizon_account: { value: false } } } }
-        expect(@account.reload.settings[:horizon_account][:value]).to be false
-      end
-
-      it "includes the setting in the account settings hash" do
-        @account.settings[:horizon_account] = { value: true }
-        @account.save!
-        get "settings", params: { account_id: @account.id }
-        expect(response).to be_successful
-        expect(assigns[:account][:settings][:horizon_account][:value]).to be true
-      end
-    end
-
     describe "quotas" do
       before :once do
         @account = Account.create!
@@ -1044,7 +1202,6 @@ describe AccountsController do
     context "course_template_id" do
       before do
         account_with_admin_logged_in
-        @account.enable_feature!(:course_templates)
       end
 
       let(:template) { @account.courses.create!(template: true) }
@@ -1111,6 +1268,52 @@ describe AccountsController do
         @root.update settings: { default_due_time: { value: "22:00:00" } }
         post "update", params: { id: @subaccount.id, account: { settings: { restrict_student_future_view: { value: true } } } }
         expect(@root.reload.default_due_time).to eq({ value: "22:00:00" })
+      end
+    end
+
+    context "when the account is a horizon account" do
+      before :once do
+        account_with_admin
+
+        @root_account = @account
+        @root_account.enable_feature!(:horizon_course_setting)
+        @root_account.enable_feature!(:horizon_learning_provider_app_for_courses)
+        @root_account.enable_feature!(:horizon_learning_provider_app_on_contextless_routes)
+
+        @career_subaccount = @root_account.sub_accounts.create!
+        @career_subaccount.horizon_account = true
+        @career_subaccount.save!
+        @root_account.reload
+      end
+
+      before do
+        user_session(@admin)
+      end
+
+      it "redirects to settings with horizon-specific query parameters" do
+        post "update", params: { id: @career_subaccount.id, account: { settings: { default_due_time: { value: "22:00" } } } }
+
+        expected_params = { content_only: "true", instui_theme: "career", force_classic: "true" }
+        expect(response).to redirect_to(account_settings_url(@career_subaccount, expected_params))
+      end
+    end
+
+    context "when the account is NOT a horizon account" do
+      before do
+        account_with_admin
+        @root = @account
+        @subaccount = account_model(parent_account: @account)
+      end
+
+      before do
+        user_session(@admin)
+      end
+
+      it "redirects to settings without any extra query parameters" do
+        post "update", params: { id: @subaccount.id, account: { settings: { default_due_time: { value: "22:00" } } } }
+
+        expect(response).to redirect_to(account_settings_url(@subaccount))
+        expect(URI.parse(response.location).query).to be_nil
       end
     end
   end
@@ -1319,20 +1522,100 @@ describe AccountsController do
       c1.save
     end
 
-    it "returns the terms of service content" do
-      @account.update_terms_of_service(terms_type: "custom", content: "custom content")
-
+    it "manages the attachment associations when an attachment is added" do
       admin_logged_in(@account)
+      aa_test_data = AttachmentAssociationsSpecHelper.new(@account, @user)
+
+      @account.update_terms_of_service({ terms_type: "custom", content: aa_test_data.base_html }, @user)
+
+      aas = AttachmentAssociation.where(context_type: "TermsOfServiceContent",
+                                        context_id: @account.terms_of_service_content.id)
+      expect(aas.count).to eq 1
+      expect(aas.first.attachment_id).to eq aa_test_data.attachment1.id
+    end
+
+    it "removes the attachment associations when an attachment is removed" do
+      admin_logged_in(@account)
+      aa_test_data = AttachmentAssociationsSpecHelper.new(@account, @user)
+
+      @account.update_terms_of_service({ terms_type: "custom", content: aa_test_data.added_html }, @user)
+      @account.update_terms_of_service({ terms_type: "custom", content: aa_test_data.removed_html }, @user)
+
+      aas = AttachmentAssociation.where(context_type: "TermsOfServiceContent",
+                                        context_id: @account.terms_of_service_content.id)
+      expect(aas.count).to eq 0
+    end
+
+    it "returns the terms of service content" do
+      admin_logged_in(@account)
+      @account.update_terms_of_service({ terms_type: "custom", content: "custom content" }, @user)
+
       get "terms_of_service", params: { account_id: @account.id }
 
       expect(response).to be_successful
       expect(response.body).to match(/"content":"custom content"/)
     end
 
-    it "returns the terms of service content as teacher" do
-      @account.update_terms_of_service(terms_type: "custom", content: "custom content")
+    context "attachments to terms of service with location tagging" do
+      before do
+        @aa_test_data = AttachmentAssociationsSpecHelper.new(@account, @user)
+        @account.update_terms_of_service({ terms_type: "custom", content: @aa_test_data.added_html }, @user)
+        @old_controller = @controller
+        @controller = FilesController.new
+      end
 
+      after do
+        @controller = @old_controller
+      end
+
+      it "fetches the attachment for logged in user" do
+        admin_logged_in(@account)
+        get "show",
+            params: {
+              user_id: @user.id,
+              id: @aa_test_data.attachment1.id,
+              download: 1,
+              location: "terms_of_service_content_#{@account.terms_of_service_content.id}"
+            },
+            format: "json"
+        expect(response).to have_http_status(:found)
+        expect(response.headers["location"]).to include("download_frd")
+      end
+
+      it "fetches the attachment for unrelated users" do
+        unrelated_user = user_factory
+        user_session(unrelated_user)
+        get "show",
+            params: {
+              user_id: @user.id,
+              id: @aa_test_data.attachment1.id,
+              download: 1,
+              location: "terms_of_service_content_#{@account.terms_of_service_content.id}"
+            },
+            format: "json"
+        expect(response).to have_http_status(:found)
+        expect(response.headers["location"]).to include("download_frd")
+      end
+
+      it "fetches the attachment for anonymous users" do
+        remove_user_session
+        get "show",
+            params: {
+              user_id: @user.id,
+              id: @aa_test_data.attachment1.id,
+              download: 1,
+              location: "terms_of_service_content_#{@account.terms_of_service_content.id}"
+            },
+            format: "json"
+        expect(response).to have_http_status(:found)
+        expect(response.headers["location"]).to include("download_frd")
+      end
+    end
+
+    it "returns the terms of service content as teacher" do
       user_session(@teacher)
+      @account.update_terms_of_service({ terms_type: "custom", content: "custom content" }, @teacher)
+
       get "terms_of_service", params: { account_id: @account.id }
 
       expect(response).to be_successful
@@ -1340,9 +1623,9 @@ describe AccountsController do
     end
 
     it "returns the terms of service content as student" do
-      @account.update_terms_of_service(terms_type: "custom", content: "custom content")
-
       user_session(@student)
+      @account.update_terms_of_service({ terms_type: "custom", content: "custom content" }, @student)
+
       get "terms_of_service", params: { account_id: @account.id }
 
       expect(response).to be_successful
@@ -1350,7 +1633,7 @@ describe AccountsController do
     end
 
     it "returns default self_registration_type" do
-      @account.update_terms_of_service(terms_type: "custom", content: "custom content")
+      @account.update_terms_of_service({ terms_type: "custom", content: "custom content" }, @teacher)
 
       remove_user_session
       get "terms_of_service", params: { account_id: @account.id }
@@ -1360,7 +1643,8 @@ describe AccountsController do
     end
 
     it "returns other self_registration_type" do
-      @account.update_terms_of_service(terms_type: "custom", content: "custom content")
+      user_session(@teacher)
+      @account.update_terms_of_service({ terms_type: "custom", content: "custom content" }, @teacher)
       @account.canvas_authentication_provider.update_attribute(:self_registration, "observer")
 
       remove_user_session

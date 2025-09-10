@@ -99,8 +99,7 @@ class Lti::ToolConfigurationsApiController < ApplicationController
       account: @context,
       created_by: @current_user,
       registration_params: {
-        name: tool_configuration_params[:name] || "Unnamed tool",
-        admin_nickname: developer_key_params[:name],
+        name: developer_key_params[:name] || "Unnamed tool",
       },
       overlay_params: {
         disabled_placements: tool_configuration_params[:disabled_placements]
@@ -140,6 +139,10 @@ class Lti::ToolConfigurationsApiController < ApplicationController
   #   to be used as custom fields in the LTI launch.
   #   Example: foo=bar\ncourse=$Canvas.course.id
   #
+  # @argument comment [String | nil]
+  #   A comment explaining why this change was made, to be recorded in the change-log.
+  #   Must not exceed 2000 characters. Optional.
+  #
   # @returns ToolConfiguration
   def update
     settings = tool_configuration_params[:settings]&.to_unsafe_hash&.deep_merge(manual_custom_fields)
@@ -153,13 +156,13 @@ class Lti::ToolConfigurationsApiController < ApplicationController
     update_params = {
       id: developer_key.lti_registration_id,
       registration_params: {
-        name: tool_configuration_params[:name] || "Unnamed tool",
-        admin_nickname: developer_key_params[:name],
+        name: developer_key_params[:name] || "Unnamed tool",
       },
       updated_by: @current_user,
       developer_key_params:,
       configuration_params:,
       account:,
+      comment: params[:comment]&.to_s
     }
     registration = Lti::UpdateRegistrationService.call(**update_params)
 

@@ -55,12 +55,17 @@ const allTermsGroup = (
 )
 
 export default function CoursesToolbar({
-  can_create_courses,
-  terms,
+  can_create_courses = window.ENV &&
+    window.ENV.PERMISSIONS &&
+    window.ENV.PERMISSIONS.can_create_courses,
+  terms = {
+    data: [],
+    loading: false,
+  },
   filteredTerms,
   onApplyFilters,
   onUpdateFilters,
-  isLoading,
+  isLoading = false,
   errors,
   draftFilters,
   toggleSRMessage,
@@ -108,7 +113,13 @@ export default function CoursesToolbar({
 
   return (
     <div>
-      <form onSubmit={preventDefault(onApplyFilters)} disabled={isLoading}>
+      <form
+        onSubmit={event => {
+          event.preventDefault()
+          onApplyFilters()
+        }}
+        disabled={isLoading}
+      >
         <Grid vAlign="top" startAt="medium">
           <Grid.Row>
             <Grid.Col>
@@ -117,7 +128,7 @@ export default function CoursesToolbar({
                   <Grid.Col width={4}>
                     <SearchableSelect
                       id="termFilter"
-                      placeholder="Filter by term"
+                      placeholder={I18n.t('Filter by term')}
                       isLoading={terms.loading}
                       label={<ScreenReaderContent>{I18n.t('Filter by term')}</ScreenReaderContent>}
                       value={draftFilters.enrollment_term_id}
@@ -175,9 +186,16 @@ export default function CoursesToolbar({
                   <Grid.Col width="auto">
                     <Checkbox
                       checked={isEqual(draftFilters.enrollment_type, ['student'])}
-                      onChange={e =>
-                        onUpdateFilters({enrollment_type: e.target.checked ? ['student'] : null})
-                      }
+                      onChange={e => {
+                        const isChecked = e.target.checked
+
+                        onUpdateFilters({
+                          enrollment_type: isChecked ? ['student'] : null,
+                          enrollment_workflow_state: isChecked
+                            ? ['active', 'invited', 'pending', 'creation_pending']
+                            : null,
+                        })
+                      }}
                       label={I18n.t('Hide courses without students')}
                     />
                   </Grid.Col>
@@ -219,7 +237,7 @@ CoursesToolbar.propTypes = {
   can_create_courses: bool,
   onUpdateFilters: func.isRequired,
   onApplyFilters: func.isRequired,
-  isLoading: bool.isRequired,
+  isLoading: bool,
   draftFilters: shape({
     enrollment_type: arrayOf(
       oneOf(['teacher', 'student', 'ta', 'observer', 'designer']).isRequired,
@@ -231,14 +249,4 @@ CoursesToolbar.propTypes = {
   errors: shape({search_term: string}).isRequired,
   terms: termsPropType,
   filteredTerms: arrayOf(termType).isRequired,
-}
-
-CoursesToolbar.defaultProps = {
-  can_create_courses:
-    window.ENV && window.ENV.PERMISSIONS && window.ENV.PERMISSIONS.can_create_courses,
-  terms: {
-    data: [],
-    loading: false,
-  },
-  isLoading: false,
 }

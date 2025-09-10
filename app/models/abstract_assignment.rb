@@ -23,8 +23,6 @@ require "canvas/draft_state_validations"
 class AbstractAssignment < ActiveRecord::Base
   self.table_name = "assignments"
 
-  self.ignored_columns += ["group_category"]
-
   include Workflow
   include TextHelper
   include HasContentTags
@@ -39,6 +37,8 @@ class AbstractAssignment < ActiveRecord::Base
   include DuplicatingObjects
   include LockedFor
   include Lti::Migratable
+  include LinkedAttachmentHandler
+  include Assignments::GraderIdentities
 
   ALLOWED_GRADING_TYPES = %w[points percent letter_grade gpa_scale pass_fail not_graded].to_set.freeze
   POINTED_GRADING_TYPES = %w[points percent letter_grade gpa_scale].to_set.freeze
@@ -68,6 +68,7 @@ class AbstractAssignment < ActiveRecord::Base
   DUPLICATED_IN_CONTEXT = "duplicated_in_context"
   QUIZ_SUBMISSION_VERSIONS_LIMIT = 65
   QUIZZES_NEXT_TIMEOUT = 15.minutes
+  QUIZZES_NEXT_IMPORTING_TIMEOUT = 30.minutes
 
   attr_accessor(
     :resource_map,
@@ -83,9 +84,9 @@ class AbstractAssignment < ActiveRecord::Base
   )
 
   attr_reader :assignment_changed, :posting_params_for_notifications
-  attr_writer :updating_user
 
   include MasterCourses::Restrictor
+
   restrict_columns :content, [:title, :description]
   restrict_assignment_columns
   restrict_columns :state, [:workflow_state]
@@ -106,6 +107,7 @@ class AbstractAssignment < ActiveRecord::Base
   has_many :provisional_grades, through: :submissions
   belongs_to :annotatable_attachment, class_name: "Attachment"
   has_many :attachments, as: :context, inverse_of: :context, dependent: :destroy
+  has_many :attachment_associations, as: :context, inverse_of: :context
   has_one :quiz, class_name: "Quizzes::Quiz", inverse_of: :assignment, foreign_key: :assignment_id
   belongs_to :assignment_group
   has_one :discussion_topic, -> { where(root_topic_id: nil).order(:created_at) }, inverse_of: :assignment, foreign_key: :assignment_id
@@ -160,9 +162,12 @@ class AbstractAssignment < ActiveRecord::Base
 
   belongs_to :parent_assignment, class_name: "Assignment", inverse_of: :sub_assignments
   has_many :sub_assignments, -> { active }, foreign_key: :parent_assignment_id, inverse_of: :parent_assignment
+  # always returns "reply_to_topic" checkpoint first, "reply_to_entry" checkpoint second
+  has_many :ordered_sub_assignments, -> { active.order(sub_assignment_tag: :desc) }, foreign_key: :parent_assignment_id, inverse_of: :parent_assignment, class_name: "SubAssignment"
   has_many :sub_assignment_submissions, through: :sub_assignments, source: :submissions
   has_many :sub_assignment_overrides, through: :sub_assignments, source: :assignment_overrides
   has_one :estimated_duration, dependent: :destroy, inverse_of: :assignment
+  has_many :comment_bank_items, dependent: :destroy, inverse_of: :assignment
 
   scope :assigned_to_student, ->(student_id) { joins(:submissions).where(submissions: { user_id: student_id }) }
   scope :anonymous, -> { where(anonymous_grading: true) }
@@ -269,6 +274,10 @@ class AbstractAssignment < ActiveRecord::Base
     self.workflow_state = "unpublished" if context_module_tags.none? { |t| t.tag_type == "context_module" && t.context_module&.published? }
   end
 
+  def self.html_fields
+    %w[description]
+  end
+
   def queue_conditional_release_grade_change_handler?
     shard.activate do
       # use request caches to handle n+1's when updating a lot of submissions in the same course in one request
@@ -358,6 +367,7 @@ class AbstractAssignment < ActiveRecord::Base
     opts_with_default = default_opts.merge(opts)
 
     result = clone
+    result.saving_user = opts[:user]
     result.all_submissions.clear
     result.attachments.clear
     result.ignores.clear
@@ -384,7 +394,8 @@ class AbstractAssignment < ActiveRecord::Base
     if wiki_page && opts_with_default[:duplicate_wiki_page]
       result.wiki_page = wiki_page.duplicate({
                                                duplicate_assignment: false,
-                                               copy_title: result.title
+                                               copy_title: result.title,
+                                               user: opts_with_default[:user]
                                              })
     end
 
@@ -711,6 +722,10 @@ class AbstractAssignment < ActiveRecord::Base
 
   def name
     title
+  end
+
+  def suppress!
+    update(suppress_assignment: true)
   end
 
   def name=(val)
@@ -1582,6 +1597,8 @@ class AbstractAssignment < ActiveRecord::Base
     lti_resource_links.find_each(&:destroy)
     lti_asset_processors.find_each(&:destroy)
 
+    comment_bank_items.destroy_all
+
     ScheduledSmartAlert.where(context_type: "Assignment", context_id: id).destroy_all
     ScheduledSmartAlert.where(context_type: "AssignmentOverride", context_id: assignment_override_ids).destroy_all
   end
@@ -1619,6 +1636,7 @@ class AbstractAssignment < ActiveRecord::Base
     end
     lti_resource_links.find_each(&:undestroy)
     external_tool_tag&.update!(workflow_state: "active")
+    comment_bank_items.where(workflow_state: "deleted").update_all(workflow_state: "active")
   end
 
   def participants_with_overridden_due_at
@@ -1805,6 +1823,7 @@ class AbstractAssignment < ActiveRecord::Base
 
   def to_atom(opts = {})
     extend ApplicationHelper
+
     author_name = context.present? ? context.name : t("atom_no_author", "No Author")
     content = "#{before_label(:due, "Due")} #{datetime_string(due_at, :due_date)}"
     unless opts[:exclude_description]
@@ -1919,7 +1938,9 @@ class AbstractAssignment < ActiveRecord::Base
   end
 
   def touch_assignment_and_submittable
+    self.skip_schedule_peer_reviews = true
     touch
+    self.skip_schedule_peer_reviews = nil
     submittable_object&.touch
     if submittable_object.is_a?(DiscussionTopic) && submittable_object.root_topic?
       submittable_object.child_topics.touch_all
@@ -2055,10 +2076,7 @@ class AbstractAssignment < ActiveRecord::Base
     end
     can :attach_submission_comment_files
 
-    given do |user, session|
-      context.grants_right?(user, session, :read_as_admin) &&
-        context.grants_right?(user, session, :read_course_content)
-    end
+    given { |user, session| can_read_assignment?(user, session) }
     can :read
 
     given { |user, session| context.grants_right?(user, session, :manage_grades) }
@@ -2067,6 +2085,9 @@ class AbstractAssignment < ActiveRecord::Base
       can :manage_files_add and
       can :manage_files_edit and
       can :manage_files_delete
+
+    given { |user, session| context.grants_right?(user, session, :set_grading_scheme) }
+    can :set_grading_scheme
 
     given do |user, session|
       context.grants_right?(user, session, :manage_assignments_add)
@@ -2089,6 +2110,14 @@ class AbstractAssignment < ActiveRecord::Base
       context.grants_right?(user, session, :manage_assignments_edit)
     end
     can :manage_assign_to
+  end
+
+  def can_read_assignment?(user, session = nil)
+    read_assignment = context.grants_right?(user, session, :read)
+    read_course_content = context.is_a?(Course) ? (context.grants_right?(user, session, :read_course_content) || read_assignment) : true
+    return true if unpublished? && context.grants_right?(user, session, :view_unpublished_items) && read_course_content
+
+    published? && read_assignment
   end
 
   def user_can_update?(user, session = nil)
@@ -2393,6 +2422,10 @@ class AbstractAssignment < ActiveRecord::Base
     end
     submission.audit_grade_changes = did_grade || submission.excused_changed?
 
+    if score.nil? && !submission.attempt?
+      submission.workflow_state = "unsubmitted"
+    end
+
     if (submission.score_changed? ||
         submission.grade_matches_current_submission) &&
        ((submission.score && submission.grade) || submission.excused?)
@@ -2619,6 +2652,7 @@ class AbstractAssignment < ActiveRecord::Base
         homework.turnitin_data[:eula_agreement_timestamp] = eula_timestamp if eula_timestamp.present?
         homework.resource_link_lookup_uuid = opts[:resource_link_lookup_uuid]
         homework.proxy_submitter = current_user if should_add_proxy
+        homework.real_submitter = original_student if group.present?
 
         if webhook_info
           homework.turnitin_data[:webhook_info] = webhook_info
@@ -2636,6 +2670,7 @@ class AbstractAssignment < ActiveRecord::Base
               is_primary_student ? homework.broadcast_group_submission : homework.save_without_broadcasting!
             end
           else
+            homework.saving_user = original_student
             homework.save!
             annotation_context.update!(submission_attempt: homework.attempt) if annotation_context.present?
           end
@@ -2644,6 +2679,7 @@ class AbstractAssignment < ActiveRecord::Base
         primary_homework = homework if is_primary_student
       end
     end
+    AttachmentAssociation.copy_associations(primary_homework, homeworks.excluding(primary_homework))
     homeworks.each do |homework|
       context_module_action(homework.student, homework.workflow_state.to_sym)
       next unless comment && (group_comment || homework == primary_homework)
@@ -2864,7 +2900,9 @@ class AbstractAssignment < ActiveRecord::Base
       students = student_scope.order_by_sortable_name.distinct
 
       if group_id.present?
-        students = students.joins(:group_memberships)
+        # group_memberships only contain collaborative groups, so we need to
+        # also include differentiation tags that are not collaborative groups.
+        students = students.joins("INNER JOIN #{GroupMembership.quoted_table_name} ON group_memberships.user_id = users.id")
                            .where(group_memberships: { group_id:, workflow_state: :accepted })
       end
 
@@ -3190,6 +3228,8 @@ class AbstractAssignment < ActiveRecord::Base
     where(assignment_group_id: group_id.to_s)
   }
 
+  scope :without_suppressed_assignments, -> { where(suppress_assignment: false) }
+
   # assignments only ever belong to courses, so we can reduce this to just IDs to simplify the db query
   scope :for_context_codes, lambda { |codes|
     ids = codes.filter_map do |code|
@@ -3205,8 +3245,8 @@ class AbstractAssignment < ActiveRecord::Base
   scope :for_course, ->(course_id) { where(context_type: "Course", context_id: course_id) }
   scope :for_group_category, ->(group_category_id) { where(group_category_id:) }
 
-  scope :visible_to_students_in_course_with_da, lambda { |user_ids, course_ids, assignment_ids = nil|
-    visible_assignment_ids = AssignmentVisibility::AssignmentVisibilityService.assignments_visible_to_students(user_ids:, course_ids:, assignment_ids:).map(&:assignment_id)
+  scope :visible_to_students_in_course_with_da, lambda { |user_ids, course_ids, assignment_ids = nil, include_concluded = true|
+    visible_assignment_ids = AssignmentVisibility::AssignmentVisibilityService.assignments_visible_to_students(user_ids:, course_ids:, assignment_ids:, include_concluded:).map(&:assignment_id)
 
     if visible_assignment_ids.any?
       where(id: visible_assignment_ids)
@@ -3354,7 +3394,7 @@ class AbstractAssignment < ActiveRecord::Base
   scope :importing_for_too_long, lambda {
     where(
       "workflow_state = 'importing' AND importing_started_at < ?",
-      QUIZZES_NEXT_TIMEOUT.ago
+      QUIZZES_NEXT_IMPORTING_TIMEOUT.ago
     )
   }
 
@@ -3395,7 +3435,13 @@ class AbstractAssignment < ActiveRecord::Base
       new_quiz: -> { quiz_lti? },
       rubric: -> { active_rubric_association? },
     }
-    unsupported_features = Setting.get("assignment_features_unsupported_in_sg2", "moderated").strip.split(",").map(&:to_sym).intersection(known_features.keys)
+
+    unsupported_features = if Account.site_admin.feature_enabled?(:moderated_grading_modernized_speedgrader)
+                             Setting.get("assignment_features_unsupported_in_sg2", "").strip.split(",").map(&:to_sym).intersection(known_features.keys)
+                           else
+                             Setting.get("assignment_features_unsupported_in_sg2", "moderated").strip.split(",").map(&:to_sym).intersection(known_features.keys)
+                           end
+
     unsupported_features.any? { |feature| known_features.fetch(feature).call }
   end
 
@@ -3645,6 +3691,8 @@ class AbstractAssignment < ActiveRecord::Base
   end
 
   def update_due_date_smart_alerts
+    return unless context.active_now?
+
     unless saved_by == :migration
       if due_at.nil? || due_at < Time.zone.now
         ScheduledSmartAlert.find_by(context_type: self.class.name, context_id: id, alert_type: :due_date_reminder)&.destroy
@@ -3969,23 +4017,13 @@ class AbstractAssignment < ActiveRecord::Base
   end
 
   def ordered_moderation_graders_with_slot_taken
-    moderation_graders.with_slot_taken.order(:anonymous_id)
+    @ordered_moderation_graders_with_slot_taken ||= moderation_graders.with_slot_taken.order(:anonymous_id)
   end
 
   def moderation_grader_users_with_slot_taken
     User.joins(
       "INNER JOIN #{ModerationGrader.quoted_table_name} ON moderation_graders.user_id = users.id"
     ).merge(moderation_graders.with_slot_taken)
-  end
-
-  def anonymous_grader_identities_by_user_id
-    # Response looks like: { user_id => { id: anonymous_id, name: anonymous_name } }
-    @anonymous_grader_identities_by_user_id ||= anonymous_grader_identities(index_by: :user_id)
-  end
-
-  def anonymous_grader_identities_by_anonymous_id
-    # Response looks like: { anonymous_id => { id: anonymous_id, name: anonymous_name } }
-    @anonymous_grader_identities_by_anonymous_id ||= anonymous_grader_identities(index_by: :anonymous_id)
   end
 
   def instructor_selectable_states_by_provisional_grade_id
@@ -4291,7 +4329,7 @@ class AbstractAssignment < ActiveRecord::Base
   end
 
   def anonymous_student_identities
-    @anonymous_student_identities ||= all_submissions.active.order(Arel.sql('anonymous_id COLLATE "C" ASC')).order("md5(id::text) ASC").each_with_object({}).with_index(1) do |(identity, identities), student_number|
+    @anonymous_student_identities ||= all_submissions.active.order(Arel.sql("#{Submission.anonymous_id_order_clause} ASC")).order("md5(id::text) ASC").each_with_object({}).with_index(1) do |(identity, identities), student_number|
       identities[identity["user_id"]] = {
         name: I18n.t("Student %{student_number}", { student_number: }),
         position: student_number,
@@ -4346,17 +4384,6 @@ class AbstractAssignment < ActiveRecord::Base
     self.muted = true
   end
 
-  def anonymous_grader_identities(index_by:)
-    return {} unless moderated_grading?
-
-    ordered_moderation_graders_with_slot_taken.each_with_object({}).with_index(1) do |(moderation_grader, anonymous_identities), grader_number|
-      anonymous_identities[moderation_grader.public_send(index_by)] = {
-        name: I18n.t("Grader %{grader_number}", { grader_number: }),
-        id: moderation_grader.anonymous_id
-      }
-    end
-  end
-
   def ensure_moderation_grader_slot_available(user)
     if moderated_grader_limit_reached? && user.id != final_grader_id
       raise ::Assignment::MaxGradersReachedError
@@ -4401,6 +4428,10 @@ class AbstractAssignment < ActiveRecord::Base
       errors.add(:due_at, I18n.t("must be between availability dates"))
       return false
     end
+
+    if checkpoints_parent? && sub_assignments.empty? && new_record?
+      @skip_sis_due_date_validation = true
+    end
     unless @skip_sis_due_date_validation || AssignmentUtil.due_date_ok?(self)
       errors.add(:due_at, I18n.t("due_at", "cannot be blank when Post to Sis is checked"))
     end
@@ -4410,7 +4441,11 @@ class AbstractAssignment < ActiveRecord::Base
     return true if @skip_sis_due_date_validation
 
     if AssignmentUtil.due_date_required?(self)
-      overrides = gather_override_data(overrides)
+      overrides = if checkpoints_parent?
+                    gather_override_data(sub_assignment_overrides)
+                  else
+                    gather_override_data(overrides)
+                  end
       if overrides.count { |o| !!o[:due_at_overridden] && o[:due_at].blank? && o[:workflow_state] != "deleted" } > 0
         errors.add(:due_at, I18n.t("cannot be blank for any assignees when Post to Sis is checked"))
         return false
@@ -4429,7 +4464,11 @@ class AbstractAssignment < ActiveRecord::Base
       o
     end
     override_ids = overrides.pluck(:id).to_set
-    assignment_overrides.reject { |o| override_ids.include? o[:id] } + overrides
+    if checkpoints_parent?
+      sub_assignment_overrides.reject { |o| override_ids.include? o[:id] } + overrides
+    else
+      assignment_overrides.reject { |o| override_ids.include? o[:id] } + overrides
+    end
   end
 
   def active_assignment_overrides?

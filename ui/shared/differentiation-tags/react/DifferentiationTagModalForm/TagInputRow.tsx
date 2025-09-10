@@ -15,15 +15,13 @@
  * You should have received a copy of the GNU Affero General Public License along
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
-import React from 'react'
+import React, {useState} from 'react'
 import {Flex} from '@instructure/ui-flex'
 import {TextInput} from '@instructure/ui-text-input'
 import {IconButton} from '@instructure/ui-buttons'
 import {IconTrashLine} from '@instructure/ui-icons'
 import {useScope as createI18nScope} from '@canvas/i18n'
-import {ScreenReaderContent} from '@instructure/ui-a11y-content'
-import {Text} from '@instructure/ui-text'
-import {View} from '@instructure/ui-view'
+import {DeleteVariantWarningModal} from '../WarningModal'
 
 const I18n = createI18nScope('differentiation_tags')
 
@@ -53,26 +51,28 @@ const TagInputRow: React.FC<TagInputRowProps> = ({
   inputRef,
   focusElRef,
 }) => {
+  const [showWarning, setShowWarning] = useState(false)
+
   return (
     <Flex direction="column" margin="0 0 medium 0">
-      <View margin="0 0 small 0">
-        <Text weight="bold">
-          {totalTags > 1
-            ? I18n.t('Tag Name (Variant %{tagCount}) *', {tagCount: index + 1})
-            : I18n.t('Tag Name *')}
-        </Text>
-      </View>
-
-      <Flex alignItems="start">
+      {showWarning && (
+        <DeleteVariantWarningModal
+          open={showWarning}
+          onClose={() => setShowWarning(false)}
+          onContinue={() => {
+            setShowWarning(false)
+            onRemove(tag.id)
+          }}
+        />
+      )}
+      <Flex alignItems="end">
         <TextInput
           inputRef={inputRef}
           name={`tag-name-${tag.id}`}
           renderLabel={
-            <ScreenReaderContent>
-              {totalTags > 1
-                ? I18n.t('Tag Name (Variant %{tagCount})', {tagCount: index + 1})
-                : I18n.t('Tag Name')}
-            </ScreenReaderContent>
+            totalTags > 1
+              ? I18n.t('Tag Name (Variant %{tagCount})', {tagCount: index + 1})
+              : I18n.t('Tag Name')
           }
           display="inline-block"
           width={totalTags > 1 ? '95%' : '100%'}
@@ -98,8 +98,14 @@ const TagInputRow: React.FC<TagInputRowProps> = ({
                 focusElRef.current[tag.id] = el
               }
             }}
-            screenReaderLabel={I18n.t('Remove tag')}
-            onClick={() => onRemove(tag.id)}
+            screenReaderLabel={
+              tag.name
+                ? I18n.t('Remove %{tag}', {tag: tag.name})
+                : totalTags > 1
+                  ? I18n.t('Remove Tag Name Variant %{tagCount}', {tagCount: index + 1})
+                  : I18n.t('Remove Tag Name')
+            }
+            onClick={() => setShowWarning(true)}
             withBackground={false}
             withBorder={false}
             color="primary"

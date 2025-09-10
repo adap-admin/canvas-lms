@@ -83,6 +83,10 @@ body:not(.ic-no-flex-layout):not(.embedded) .ic-app-main-content {
     padding: 0 1em 1em;
   }
 
+  body.content-only & {
+    padding: 0;
+  }
+
   body.ic-framed-lti-tool & {
     padding: 0 $ic-sp * 2;
 
@@ -198,6 +202,10 @@ body:not(.course-menu-expanded) {
     color: $ic-font-color--subdued;
     margin-#{direction(right)}: $ic-sp;
     @include fontSize($ic-font-size--xsmall);
+
+    &:focus {
+      @include ic-focus-variant-inst;
+    }
 
     @include mobile-only {
       display: inline-block;
@@ -371,7 +379,6 @@ body:not(.course-menu-expanded) {
 
   .right-of-crumbs {
     display: flex;
-    flex: 1;
     flex-direction: row-reverse;
     align-items: center;
   }

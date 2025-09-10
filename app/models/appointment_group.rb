@@ -21,8 +21,8 @@
 class AppointmentGroup < ActiveRecord::Base
   include Workflow
   include TextHelper
+  include ConversationsHelper
 
-  # rubocop:disable Rails/InverseOf
   has_many :appointments,
            -> { order(:start_at).preload(:child_events).where("calendar_events.workflow_state <> 'deleted'") },
            **(opts = { class_name: "CalendarEvent", as: :context, inverse_of: :context })
@@ -31,7 +31,6 @@ class AppointmentGroup < ActiveRecord::Base
   # strings, just hashes. we create this helper association to ensure
   # appointments_participants conditions have the correct table alias
   has_many :_appointments, -> { order(:start_at).preload(:child_events).where("_appointments_appointments_participants.workflow_state <> 'deleted'") }, **opts
-  # rubocop:enable Rails/InverseOf
   has_many :appointments_participants, -> { where("calendar_events.workflow_state <> 'deleted'").order(:start_at) }, through: :_appointments, source: :child_events
   has_many :appointment_group_contexts
   has_many :appointment_group_sub_contexts, -> { preload(:sub_context) }
@@ -145,7 +144,7 @@ class AppointmentGroup < ActiveRecord::Base
           @new_contexts.each do |context|
             context_subs = context.course_sections.map(&:asset_string)
             # if context has no selected subcontexts, add all subcontexts
-            if (@new_sub_context_codes & context_subs).count == 0
+            unless @new_sub_context_codes.intersect?(context_subs)
               @new_sub_context_codes += context_subs
             end
           end
@@ -332,7 +331,7 @@ class AppointmentGroup < ActiveRecord::Base
     end
   end
 
-  def possible_participants(registration_status: nil, include_observers: false)
+  def possible_participants(registration_status: nil, include_observers: false, context_code: nil, current_user: nil)
     participants = if participant_type == "User"
                      participant_func = if include_observers
                                           ->(c) { c.participating_students_by_date + c.participating_observers_by_date }
@@ -340,7 +339,7 @@ class AppointmentGroup < ActiveRecord::Base
                                           ->(c) { c.participating_students_by_date }
                                         end
                      if sub_contexts.empty?
-                       contexts.map(&participant_func).flatten
+                       contexts.select(&:published?).map(&participant_func).flatten
                      else
                        sub_contexts.map(&participant_func).flatten
                      end
@@ -359,6 +358,12 @@ class AppointmentGroup < ActiveRecord::Base
                    else
                      participants
                    end
+
+    if current_user && context_code
+      recipients = normalize_recipients(recipients: participants.map(&:id), context_code:, current_user:)
+      recipient_ids = recipients.map(&:id)
+      participants = participants.select { |p| recipient_ids.include?(p.id) }
+    end
 
     if participant_type == "User"
       participants.sort_by { |p| [Canvas::ICU.collation_key(p.sortable_name), p.id] }

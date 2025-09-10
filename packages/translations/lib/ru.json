@@ -413,6 +413,9 @@
     "content_type_2cf90d95": {
         "message": "Тип содержимого"
     },
+    "continue_to_youtube_content_a34f0f85": {
+        "message": "Перейти к содержимому YouTube"
+    },
     "coproduct_e7838082": {
         "message": "Сопутствующий продукт"
     },
@@ -520,6 +523,9 @@
     },
     "decrease_indent_d9cf469d": {
         "message": "Уменьшить отступ"
+    },
+    "decrease_rich_content_area_82068f64": {
+        "message": "Уменьшить область с богатым содержимым"
     },
     "deep_purple_bb3e2907": {
         "message": "Темно-фиолетовый"
@@ -1153,6 +1159,9 @@
     },
     "increase_indent_6af90f7c": {
         "message": "Увеличить отступ"
+    },
+    "increase_rich_content_area_340b775": {
+        "message": "Увеличить область с богатым содержимым"
     },
     "indefinite_integral_6623307e": {
         "message": "Неопределенный интеграл"
@@ -2408,6 +2417,12 @@
     "the_first_heading_on_a_page_should_be_an_h2_859089f2": {
         "message": "Первый заголовок на странице должен быть H2."
     },
+    "the_height_of_rich_content_area_is_decreased_36920e0": {
+        "message": "Высота области с богатым содержимым уменьшена."
+    },
+    "the_height_of_rich_content_area_is_increased_74c2358d": {
+        "message": "Высота области с богатым содержимым увеличена."
+    },
     "the_material_is_in_the_public_domain_279c39a3": {
         "message": "Материал находится в общедоступном домене"
     },
@@ -2458,6 +2473,9 @@
     },
     "this_image_is_currently_unavailable_25c68857": {
         "message": "Это изображение в настоящее время недоступно"
+    },
+    "this_video_may_display_youtube_ads_4d19d590": {
+        "message": "В этом видео может содержаться реклама YouTube."
     },
     "though_your_video_will_have_the_correct_title_in_t_90e427f3": {
         "message": "Хотя у вашего видео правильный заголовок в браузере, нам не удалось обновить его в базе данных."

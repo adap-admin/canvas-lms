@@ -312,9 +312,8 @@ describe RoleOverridesController do
     describe "manage_catalog permission" do
       context "when catalog is enabled" do
         before do
-          a = Account.default
-          a.settings[:catalog_enabled] = true
-          a.save!
+          @account.settings[:catalog_enabled] = true
+          @account.save!
         end
 
         context "for an admin" do
@@ -393,8 +392,7 @@ describe RoleOverridesController do
             end
           end
 
-          expect(wiki_permissions.pluck(:granular_permission_group).uniq).to eq ["manage_wiki"]
-          expect(wiki_permissions.pluck(:granular_permission_group_label).uniq).to eq ["Manage Pages"]
+          expect(wiki_permissions.pluck(:granular_permission_group).uniq).to eq [:manage_wiki]
         end
       end
     end

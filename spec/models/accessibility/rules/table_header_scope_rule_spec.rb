@@ -17,10 +17,9 @@
 # You should have received a copy of the GNU Affero General Public License along
 # with this program. If not, see <http://www.gnu.org/licenses/>.
 
-require "spec_helper"
 require_relative "rule_test_helper"
 
-RSpec.describe "TableHeaderScopeRule", type: :feature do
+describe Accessibility::Rules::TableHeaderScopeRule do
   include RuleTestHelper
 
   context "when testing table header scope attributes" do
@@ -47,6 +46,42 @@ RSpec.describe "TableHeaderScopeRule", type: :feature do
         expect(assignment_issues.first[:data][:id]).to include("assignment-456")
         expect(file_issues.first[:data][:id]).to include("file-789")
       end
+    end
+
+    it "fixes table headers by adding the row scope" do
+      input_html = "<table><tr><th id=\"test-element\">Header 1</th></tr><tr><td>Data 1</td></tr></table>"
+      expected_html = "<table><tr><th id=\"test-element\" scope=\"row\">Header 1</th></tr><tr><td>Data 1</td></tr></table>"
+
+      fixed_html = fix_issue(:table_header_scope, input_html, './/th[@id="test-element"]', "Row")
+
+      expect(fixed_html.delete("\n")).to eq(expected_html)
+    end
+
+    it "fixes table headers by adding the column scope" do
+      input_html = "<table><tr><th id=\"test-element\">Header 1</th></tr><tr><td>Data 1</td></tr></table>"
+      expected_html = "<table><tr><th id=\"test-element\" scope=\"column\">Header 1</th></tr><tr><td>Data 1</td></tr></table>"
+
+      fixed_html = fix_issue(:table_header_scope, input_html, './/th[@id="test-element"]', "Column")
+
+      expect(fixed_html.delete("\n")).to eq(expected_html)
+    end
+
+    it "fixes table headers by adding the row group scope" do
+      input_html = "<table><tr><th id=\"test-element\">Header 1</th></tr><tr><td>Data 1</td></tr></table>"
+      expected_html = "<table><tr><th id=\"test-element\" scope=\"rowgroup\">Header 1</th></tr><tr><td>Data 1</td></tr></table>"
+
+      fixed_html = fix_issue(:table_header_scope, input_html, './/th[@id="test-element"]', "Row group")
+
+      expect(fixed_html.delete("\n")).to eq(expected_html)
+    end
+
+    it "fixes table headers by adding the column group scope" do
+      input_html = "<table><tr><th id=\"test-element\">Header 1</th></tr><tr><td>Data 1</td></tr></table>"
+      expected_html = "<table><tr><th id=\"test-element\" scope=\"colgroup\">Header 1</th></tr><tr><td>Data 1</td></tr></table>"
+
+      fixed_html = fix_issue(:table_header_scope, input_html, './/th[@id="test-element"]', "Column group")
+
+      expect(fixed_html.delete("\n")).to eq(expected_html)
     end
   end
 end

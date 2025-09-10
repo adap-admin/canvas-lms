@@ -24,6 +24,7 @@ class AssessmentQuestion < ActiveRecord::Base
 
   has_many :quiz_questions, class_name: "Quizzes::QuizQuestion"
   has_many :attachments, as: :context, inverse_of: :context
+
   delegate :context, :context_id, :context_type, to: :assessment_question_bank
   attr_accessor :initial_context
 
@@ -53,6 +54,7 @@ class AssessmentQuestion < ActiveRecord::Base
   serialize :question_data
 
   include MasterCourses::CollectionRestrictor
+
   self.collection_owner_association = :assessment_question_bank
   restrict_columns :content, [:name, :question_data]
 
@@ -114,7 +116,7 @@ class AssessmentQuestion < ActiveRecord::Base
   end
 
   def translate_link_regex
-    @regex ||= Regexp.new(%{/#{context_type.downcase.pluralize}/#{context_id}/(?:files/(\\d+)/(?:download|preview)|file_contents/(course%20files/[^'"?]*))(?:\\?([^'"]*))?})
+    @regex ||= Regexp.new(%{/((courses)/(#{context_id})|(users)/([0-9~]+))/(?:files/((\\d+(?:~\\d+)?))(?:/(?:download|preview))?|file_contents/(course%20files/[^'"?]*))(?:\\?([^'"]*))?})
   end
 
   def file_substitutions
@@ -125,8 +127,15 @@ class AssessmentQuestion < ActiveRecord::Base
     match_data ||= link.match(translate_link_regex)
     return link unless match_data
 
-    id = match_data[1]
-    path = match_data[2]
+    context_type = (match_data[2] || match_data[4]).singularize.capitalize
+    context_id = if context_type == "User"
+                   match_data[5]
+                 else
+                   match_data[3]
+                 end
+
+    id = match_data[7]
+    path = match_data[8]
     id_or_path = id || path
 
     unless file_substitutions[id_or_path]
@@ -152,8 +161,13 @@ class AssessmentQuestion < ActiveRecord::Base
       file_substitutions[id_or_path] = new_file
     end
     if (sub = file_substitutions[id_or_path])
-      query_rest = match_data[3] ? "&#{match_data[3]}" : ""
-      "/assessment_questions/#{self.id}/files/#{sub.id}/download?verifier=#{sub.uuid}#{query_rest}"
+      query_rest = match_data[9] ? match_data[9].to_s : ""
+      query_rest = if context.root_account.feature_enabled?(:disable_file_verifier_access)
+                     query_rest.blank? ? "" : "?#{query_rest}"
+                   else
+                     query_rest.blank? ? "?verifier=#{sub.uuid}" : "?verifier=#{sub.uuid}&#{query_rest}"
+                   end
+      "/assessment_questions/#{self.id}/files/#{sub.id}/download#{query_rest}"
     else
       link
     end
@@ -278,7 +292,7 @@ class AssessmentQuestion < ActiveRecord::Base
       aq.force_version_number(current_versions[aq.id] || 0)
       qq = existing_quiz_questions[aq.id].try(:first)
       if qq
-        qq.update_assessment_question!(aq, quiz_group_id, duplicate_index)
+        qq.update_from_assessment_question!(aq, quiz_group_id, duplicate_index)
       else
         begin
           Quizzes::QuizQuestion.transaction(requires_new: true) do
@@ -288,7 +302,7 @@ class AssessmentQuestion < ActiveRecord::Base
           qq = scope.where(assessment_question_id: aq,
                            quiz_group_id:,
                            duplicate_index:).take!
-          qq.update_assessment_question!(aq, quiz_group_id, duplicate_index)
+          qq.update_from_assessment_question!(aq, quiz_group_id, duplicate_index)
         end
       end
       qq
@@ -303,8 +317,9 @@ class AssessmentQuestion < ActiveRecord::Base
       qq.assessment_question = self
       qq.workflow_state = "generated"
       qq.duplicate_index = duplicate_index
-      Quizzes::QuizQuestion.suspend_callbacks(:validate_blank_questions, :infer_defaults, :update_quiz) do
+      Quizzes::QuizQuestion.suspend_callbacks(:validate_blank_questions, :infer_defaults, :update_quiz, :update_attachment_associations) do
         qq.save!
+        qq.copy_attachment_associations_from(self)
       end
     end
   end

@@ -36,12 +36,10 @@ import {
 } from '@instructure/ui-responsive'
 
 import ContextModulesPublishMenu from './ContextModulesPublishMenu'
-import {
-  setExpandAllButton,
-  setExpandAllButtonHandler,
-  resetExpandAllButtonBindings,
-  openExternalTool,
-} from '../jquery/utils'
+import {openExternalTool} from '../jquery/utils'
+import {useScope as createI18nScope} from '@canvas/i18n'
+
+const I18n = createI18nScope('context_modules')
 
 type MenuToolsProps = {
   items: [
@@ -72,35 +70,33 @@ type PublishMenuProps = {
 
 type OverridesProps = {
   hideTitle?: boolean
-  expandCollapseAll?: {
-    renderComponent: (props: {
-      display: string
-      ariaExpanded: boolean
-      dataExpand: boolean
-      ariaLabel: string
-    }) => React.ReactNode
-  }
+  hasModules?: boolean
   publishMenu?: {
     onPublishComplete?: () => void
   }
+  expandCollapseAll?: {
+    onExpandCollapseAll?: () => void
+    anyModuleExpanded?: boolean
+    disabled?: boolean
+  }
   handleAddModule?: () => void
+  renderIconLegend?: () => JSX.Element
 }
 
 type Props = {
   title: string
   hideTitle?: boolean
   publishMenu: PublishMenuProps
+  hasModules?: boolean
   viewProgress: {
     label: string
     url: string
     visible: boolean
   }
   expandCollapseAll: {
-    label: string
-    dataUrl: string
-    dataExpand: boolean
-    ariaExpanded: boolean
-    ariaLabel: string
+    onExpandCollapseAll: () => void
+    anyModuleExpanded: boolean
+    disabled: boolean
   }
   addModule: {
     label: string
@@ -172,11 +168,6 @@ const ContextModulesHeaderContent = ({responsive, ...props}: ContentProps) => {
   const [publishMenu, setPublishMenu] = useState<PublishMenuProps>(props.publishMenu)
 
   useEffect(() => {
-    setExpandAllButton()
-    setExpandAllButtonHandler()
-  })
-
-  useEffect(() => {
     window.addEventListener('update-publish-menu-disabled-state', ((e: CustomEvent) => {
       setPublishMenu((prev: PublishMenuProps) => ({
         ...prev,
@@ -185,7 +176,10 @@ const ContextModulesHeaderContent = ({responsive, ...props}: ContentProps) => {
     }) as EventListener)
   }, [])
 
-  resetExpandAllButtonBindings()
+  const expandCollapseAll = {...props.expandCollapseAll, ...props.overrides?.expandCollapseAll}
+
+  const showExpandAll = props.overrides?.hasModules ?? true
+
   return (
     <>
       <Flex
@@ -216,11 +210,8 @@ const ContextModulesHeaderContent = ({responsive, ...props}: ContentProps) => {
           overflowY="visible"
           margin={responsive.matches.includes('large') ? 'x-small 0 0 0' : '0'}
         >
-          <Flex
-            gap="small"
-            withVisualDebug={false}
-            direction={responsive.matches.includes('small') ? 'column-reverse' : 'row'}
-          >
+          <Flex gap="small" wrap="wrap" justifyItems="end" withVisualDebug={false}>
+            {props.overrides?.renderIconLegend?.()}
             {props.moreMenu.menuTools.visible && (
               <Flex.Item overflowY="visible">
                 <View
@@ -254,32 +245,29 @@ const ContextModulesHeaderContent = ({responsive, ...props}: ContentProps) => {
                 </View>
               </Flex.Item>
             )}
-
-            <Flex.Item overflowY="visible">
-              {props.overrides?.expandCollapseAll?.renderComponent({
-                display: responsive.props.display,
-                ariaExpanded: props.expandCollapseAll.ariaExpanded,
-                dataExpand: props.expandCollapseAll.dataExpand,
-                ariaLabel: props.expandCollapseAll.ariaLabel,
-              }) || (
+            {showExpandAll && (
+              <Flex.Item overflowY="visible">
                 <Button
                   id="expand_collapse_all"
-                  display={responsive.props.display}
-                  aria-expanded={props.expandCollapseAll.ariaExpanded}
-                  data-expand={props.expandCollapseAll.dataExpand}
-                  data-url={props.expandCollapseAll.dataUrl}
-                  aria-label={props.expandCollapseAll.ariaLabel}
+                  onClick={expandCollapseAll.onExpandCollapseAll}
+                  aria-label={
+                    expandCollapseAll.anyModuleExpanded
+                      ? I18n.t('Collapse All Modules')
+                      : I18n.t('Expand All Modules')
+                  }
+                  interaction={expandCollapseAll.disabled ? 'disabled' : 'enabled'}
                 >
-                  {props.expandCollapseAll.label}
+                  {expandCollapseAll.anyModuleExpanded
+                    ? I18n.t('Collapse All')
+                    : I18n.t('Expand All')}
                 </Button>
-              )}
-            </Flex.Item>
+              </Flex.Item>
+            )}
 
             {props.viewProgress.visible && (
               <Flex.Item overflowY="visible">
                 <Button
                   id="context-modules-header-view-progress-button"
-                  display={responsive.props.display}
                   href={props.viewProgress.url}
                 >
                   {props.viewProgress.label}
@@ -294,7 +282,6 @@ const ContextModulesHeaderContent = ({responsive, ...props}: ContentProps) => {
                   renderIcon={IconExportLine}
                   href={props.moreMenu.exportCourseContent.url}
                   id="context-modules-header-export-course-button"
-                  display={responsive.props.display}
                 >
                   {props.moreMenu.exportCourseContent.label}
                 </Button>
@@ -305,6 +292,7 @@ const ContextModulesHeaderContent = ({responsive, ...props}: ContentProps) => {
               <Flex.Item overflowY="visible">
                 <View
                   id="context-modules-publish-menu"
+                  data-testid="context-modules-publish-menu"
                   as="div"
                   display={responsive.props.display}
                   maxHeight="2.375rem"
@@ -337,7 +325,6 @@ const ContextModulesHeaderContent = ({responsive, ...props}: ContentProps) => {
                   color="primary"
                   // @ts-expect-error
                   renderIcon={IconAddLine}
-                  display={responsive.props.display}
                 >
                   {props.addModule.label}
                 </Button>

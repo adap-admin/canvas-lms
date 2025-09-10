@@ -27,6 +27,9 @@ module GraphQLNodeLoader
       Loaders::IDLoader.for(Account).load(id).then(check_read_permission)
     when "AccountBySis"
       Loaders::SISIDLoader.for(Account).load(id).then(check_read_permission)
+    when "AccountNotification"
+      # AccountNotification doesn't implement grants_any_right?, and they are visible to all users
+      Loaders::IDLoader.for(AccountNotification).load(id)
     when "Course"
       Loaders::IDLoader.for(Course).load(id).then(check_read_permission)
     when "CustomGradeStatus"
@@ -285,6 +288,12 @@ module GraphQLNodeLoader
         next unless usage_rights.context.grants_right?(ctx[:current_user], :read)
 
         usage_rights
+      end
+    when "AllocationRule"
+      Loaders::IDLoader.for(AllocationRule).load(id).then do |record|
+        next if !record || record.deleted? || !record.course.grants_right?(ctx[:current_user], :read)
+
+        record
       end
     else
       raise UnsupportedTypeError, "don't know how to load #{type}"

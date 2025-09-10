@@ -31,16 +31,20 @@ class AssignmentsController < ApplicationController
   include Api::V1::ContextModule
   include Api::V1::Rubric
   include Api::V1::RubricAssociation
+  include AssetProcessorStudentHelper
 
   include KalturaHelper
   include ObserverEnrollmentsHelper
   include SyllabusHelper
+
   before_action :require_context
 
   include HorizonMode
+
   before_action :load_canvas_career, only: %i[index show syllabus]
 
   include K5Mode
+
   add_crumb(
     proc { t "#crumbs.assignments", "Assignments" },
     except: %i[destroy syllabus index new edit]
@@ -92,7 +96,8 @@ class AssignmentsController < ApplicationController
           FLAGS: {
             newquizzes_on_quiz_page: @context.root_account.feature_enabled?(:newquizzes_on_quiz_page),
             show_additional_speed_grader_link: Account.site_admin.feature_enabled?(:additional_speedgrader_links),
-            new_quizzes_by_default: @context.feature_enabled?(:new_quizzes_by_default)
+            new_quizzes_by_default: @context.feature_enabled?(:new_quizzes_by_default),
+            updated_mastery_connect_icon: Account.site_admin.feature_enabled?(:updated_mastery_connect_icon)
           },
           grading_scheme: grading_standard.data,
           points_based: grading_standard.points_based?,
@@ -234,7 +239,10 @@ class AssignmentsController < ApplicationController
              ISOBSERVER: @context_enrollment&.observer?,
              ORIGINALITY_REPORTS_FOR_A2: Account.site_admin.feature_enabled?(:originality_reports_for_a2),
              PREREQS: assignment_prereqs,
-             SUBMISSION_ID: graphql_submission_id
+             SUBMISSION_ID: graphql_submission_id,
+             ASSET_REPORTS: asset_reports(submission:),
+             ASSET_PROCESSORS: asset_processors(assignment: @assignment),
+             ASSIGNMENT_NAME: @assignment.title
            })
     css_bundle :assignments_2_student
     js_bundle :assignments_show_student
@@ -296,7 +304,7 @@ class AssignmentsController < ApplicationController
         if @assignment.external_tool? && Account.site_admin.feature_enabled?(:external_tools_for_a2) && @unlocked
           @tool = Lti::ToolFinder.from_assignment(@assignment)
 
-          js_env({ LTI_TOOL: "true", LTI_TOOL_ID: @tool&.id })
+          js_env({ LTI_TOOL: "true", LTI_TOOL_ID: @tool&.id, LTI_TOOL_SELECTION_WIDTH: @tool&.settings&.dig("selection_width"), LTI_TOOL_SELECTION_HEIGHT: @tool&.settings&.dig("selection_height") })
         end
 
         if @assignment.external_tool?
@@ -355,6 +363,7 @@ class AssignmentsController < ApplicationController
 
         env = js_env({
                        COURSE_ID: @context.id,
+                       MODULE_ITEM_ID: params[:module_item_id],
                        ROOT_OUTCOME_GROUP: outcome_group_json(@context.root_outcome_group, @current_user, session),
                        HAS_GRADING_PERIODS: @context.grading_periods?,
                        VALID_DATE_RANGE: CourseDateRange.new(@context),
@@ -492,6 +501,7 @@ class AssignmentsController < ApplicationController
         append_default_due_time_js_env(@context, hash)
         js_env(hash)
         enhanced_rubrics_assignments_js_env(@assignment) if Rubric.enhanced_rubrics_assignments_enabled?(@context)
+        inject_ai_feedback_link
 
         set_master_course_js_env_data(@assignment, @context)
         conditional_release_js_env(@assignment, includes: :rule)
@@ -831,6 +841,9 @@ class AssignmentsController < ApplicationController
       @assignment.submission_types = params[:submission_types] if params[:submission_types]
       @assignment.assignment_group_id = params[:assignment_group_id] if params[:assignment_group_id]
       @assignment.ensure_assignment_group(false)
+      if @context.root_account.suppress_assignments?
+        @assignment.suppress_assignment = value_to_boolean(params[:suppress_assignment]) if params.key?(:suppress_assignment)
+      end
 
       if params.key?(:post_to_sis)
         @assignment.post_to_sis = value_to_boolean(params[:post_to_sis])
@@ -889,7 +902,8 @@ class AssignmentsController < ApplicationController
         PERMISSIONS: {
           can_manage_groups: can_do(@context.groups.temp_record, @current_user, :create),
           can_edit_grades: can_do(@context, @current_user, :manage_grades),
-          manage_grading_schemes: can_do(@context, @current_user, :manage_grades),
+          manage_grading_schemes: can_do(@context, @current_user, :manage_grading_schemes),
+          set_grading_scheme: can_do(@context, @current_user, :set_grading_scheme),
           manage_rubrics: @context.grants_right?(@current_user, session, :manage_rubrics)
         },
         PLAGIARISM_DETECTION_PLATFORM: Lti::ToolProxy.capability_enabled_in_context?(
@@ -906,8 +920,8 @@ class AssignmentsController < ApplicationController
         GRADING_SCHEME_UPDATES_ENABLED:
           Account.site_admin.feature_enabled?(:grading_scheme_updates),
         ARCHIVED_GRADING_SCHEMES_ENABLED: Account.site_admin.feature_enabled?(:archived_grading_schemes),
-        OUTCOMES_NEW_DECAYING_AVERAGE_CALCULATION:
-          @context.root_account.feature_enabled?(:outcomes_new_decaying_average_calculation)
+        OUTCOMES_NEW_DECAYING_AVERAGE_CALCULATION: @context.root_account.feature_enabled?(:outcomes_new_decaying_average_calculation),
+        PEER_REVIEW_ALLOCATION_AND_GRADING_ENABLED: @context.feature_enabled?(:peer_review_allocation_and_grading)
       }
 
       if @context.root_account.feature_enabled?(:instui_nav)
@@ -935,7 +949,7 @@ class AssignmentsController < ApplicationController
       hash[:IS_MODULE_ITEM] = !@assignment.context_module_tags.empty?
 
       selected_tool = @assignment.tool_settings_tool
-      hash[:SELECTED_CONFIG_TOOL_ID] = selected_tool ? selected_tool.id : nil
+      hash[:SELECTED_CONFIG_TOOL_ID] = selected_tool&.id
       hash[:SELECTED_CONFIG_TOOL_TYPE] = selected_tool ? selected_tool.class.to_s : nil
       hash[:REPORT_VISIBILITY_SETTING] = @assignment.turnitin_settings[:originality_report_visibility]
       hash[:SHOW_SPEED_GRADER_LINK] = Account.site_admin.feature_enabled?(:additional_speedgrader_links) && @assignment.published? && @assignment.can_view_speed_grader?(@current_user)
@@ -951,7 +965,7 @@ class AssignmentsController < ApplicationController
       hash[:MODERATED_GRADING_ENABLED] = @context.feature_enabled?(:moderated_grading)
       hash[:ANONYMOUS_INSTRUCTOR_ANNOTATIONS_ENABLED] = @context.feature_enabled?(:anonymous_instructor_annotations)
       hash[:NEW_QUIZZES_ANONYMOUS_GRADING_ENABLED] = Account.site_admin.feature_enabled?(:anonymous_grading_with_new_quizzes)
-      hash[:ASSET_PROCESSORS] = Lti::AssetProcessor.for_assignment_id(@assignment.id).info_for_display
+      hash[:ASSET_PROCESSORS] = @assignment.lti_asset_processors.info_for_display
       hash[:SUBMISSION_TYPE_SELECTION_TOOLS] = external_tools_display_hashes(
         :submission_type_selection,
         @context,
@@ -1162,6 +1176,7 @@ class AssignmentsController < ApplicationController
                   :integration_id,
                   :moderated_grading,
                   :omit_from_final_grade,
+                  :suppress_assignment,
                   :hide_in_gradebook,
                   :intra_group_peer_reviews,
                   :important_dates,

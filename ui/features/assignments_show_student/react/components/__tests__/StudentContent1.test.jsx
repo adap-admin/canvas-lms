@@ -15,7 +15,6 @@
  * You should have received a copy of the GNU Affero General Public License along
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
-
 import React from 'react'
 import {MockedProvider} from '@apollo/client/testing'
 import {render} from '@testing-library/react'
@@ -30,19 +29,14 @@ import injectGlobalAlertContainers from '@canvas/util/react/testing/injectGlobal
 import StudentViewContext from '../Context'
 import StudentContent from '../StudentContent'
 import ContextModuleApi from '../../apis/ContextModuleApi'
-
 injectGlobalAlertContainers()
-
 jest.mock('../AttemptSelect')
-
 jest.mock('../../apis/ContextModuleApi')
-
 jest.mock('../../../../../shared/immersive-reader/ImmersiveReader', () => {
   return {
     initializeReaderButton: jest.fn(),
   }
 })
-
 function gradedOverrides() {
   return {
     Submission: {
@@ -68,27 +62,16 @@ function gradedOverrides() {
     },
   }
 }
-
 describe('Assignment Student Content View', () => {
   let oldEnv
-
   beforeEach(() => {
     oldEnv = window.ENV
     window.ENV = {...window.ENV}
     ContextModuleApi.getContextModuleData.mockResolvedValue({})
-    global.fetch = jest.fn(() =>
-      Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve([]),
-      }),
-    )
   })
-
   afterEach(() => {
     window.ENV = oldEnv
-    jest.restoreAllMocks()
   })
-
   it('renders the student header if the assignment is unlocked', async () => {
     const props = await mockAssignmentAndSubmission()
     const {getByTestId} = render(
@@ -98,12 +81,10 @@ describe('Assignment Student Content View', () => {
     )
     expect(getByTestId('assignments-2-student-view')).toBeInTheDocument()
   })
-
   it('renders the student header if the assignment is locked', async () => {
     const props = await mockAssignmentAndSubmission({
       LockInfo: {isLocked: true},
     })
-
     const variables = {
       courseID: '1',
       assignmentLid: '1',
@@ -128,7 +109,6 @@ describe('Assignment Student Content View', () => {
         result: fetchRubricResult,
       },
     ]
-
     const {getByTestId} = render(
       <MockedProvider mocks={mocks}>
         <StudentContent {...props} />
@@ -136,7 +116,6 @@ describe('Assignment Student Content View', () => {
     )
     expect(getByTestId('assignment-student-header')).toBeInTheDocument()
   })
-
   it('renders the assignment details and student content if the assignment is unlocked', async () => {
     const props = await mockAssignmentAndSubmission()
     const {getByText, queryByText} = render(
@@ -147,7 +126,6 @@ describe('Assignment Student Content View', () => {
     expect(getByText('Details')).toBeInTheDocument()
     expect(queryByText('Availability Dates')).not.toBeInTheDocument()
   })
-
   it('renders a submission sticker when the flag is enabled and the student has a sticker', async () => {
     window.ENV.stickers_enabled = true
     const props = await mockAssignmentAndSubmission({Submission: {sticker: 'apple'}})
@@ -156,11 +134,9 @@ describe('Assignment Student Content View', () => {
         <StudentContent {...props} />
       </MockedProvider>,
     )
-
     const sticker = getByRole('img', {name: 'A sticker with a picture of an apple.'})
     expect(sticker).toBeInTheDocument()
   })
-
   it('does not render a submission sticker when the flag is enabled but there is not a sticker', async () => {
     window.ENV.stickers_enabled = true
     const props = await mockAssignmentAndSubmission()
@@ -169,11 +145,9 @@ describe('Assignment Student Content View', () => {
         <StudentContent {...props} />
       </MockedProvider>,
     )
-
     const sticker = queryByRole('img', {name: 'A sticker with a picture of an apple.'})
     expect(sticker).not.toBeInTheDocument()
   })
-
   it('does not render a submission sticker when the flag is disabled', async () => {
     window.ENV.stickers_enabled = false
     const props = await mockAssignmentAndSubmission({Submission: {sticker: 'apple'}})
@@ -185,7 +159,6 @@ describe('Assignment Student Content View', () => {
     const sticker = queryByRole('button', {name: 'A sticker with a picture of an apple.'})
     expect(sticker).not.toBeInTheDocument()
   })
-
   it('shows N/A for a late submission if the grade is hidden from the student', async () => {
     const props = await mockAssignmentAndSubmission({
       Assignment: {
@@ -210,7 +183,6 @@ describe('Assignment Student Content View', () => {
     )
     expect(container).toHaveTextContent(/Attempt 1 Score:\s*N\/A/)
   })
-
   it('renders the grade for the currently selected attempt', async () => {
     const lastSubmittedSubmission = await mockSubmission({
       Submission: {
@@ -219,7 +191,6 @@ describe('Assignment Student Content View', () => {
         enteredGrade: '147',
       },
     })
-
     const props = await mockAssignmentAndSubmission({
       Assignment: {pointsPossible: 150},
       Submission: {
@@ -230,7 +201,6 @@ describe('Assignment Student Content View', () => {
         gradingStatus: 'graded',
       },
     })
-
     const {container} = render(
       <StudentViewContext.Provider
         value={{lastSubmittedSubmission, latestSubmission: props.submission}}
@@ -240,10 +210,8 @@ describe('Assignment Student Content View', () => {
         </MockedProvider>
       </StudentViewContext.Provider>,
     )
-
     expect(container).toHaveTextContent(/Attempt 7 Score:\s*131\/150/)
   })
-
   it('renders "N/A" for the currently selected attempt if it has no grade', async () => {
     const lastSubmittedSubmission = await mockSubmission({
       Submission: {
@@ -252,7 +220,6 @@ describe('Assignment Student Content View', () => {
         enteredGrade: '147',
       },
     })
-
     const props = await mockAssignmentAndSubmission({
       Assignment: {pointsPossible: 150},
       Submission: {
@@ -263,7 +230,6 @@ describe('Assignment Student Content View', () => {
         gradingStatus: 'needs_grading',
       },
     })
-
     const {container} = render(
       <StudentViewContext.Provider
         value={{lastSubmittedSubmission, latestSubmission: props.submission}}
@@ -273,10 +239,8 @@ describe('Assignment Student Content View', () => {
         </MockedProvider>
       </StudentViewContext.Provider>,
     )
-
     expect(container).toHaveTextContent(/Attempt 7 Score:\s*N\/A/)
   })
-
   it('renders "Offline Score" when the student is graded before submitting', async () => {
     const lastSubmittedSubmission = await mockSubmission({
       Submission: {
@@ -286,7 +250,6 @@ describe('Assignment Student Content View', () => {
         attempt: 0,
       },
     })
-
     const props = await mockAssignmentAndSubmission({
       Assignment: {pointsPossible: 150},
       Submission: {
@@ -296,7 +259,6 @@ describe('Assignment Student Content View', () => {
         enteredGrade: '131',
       },
     })
-
     const {container} = render(
       <StudentViewContext.Provider
         value={{lastSubmittedSubmission, latestSubmission: props.submission}}
@@ -306,10 +268,8 @@ describe('Assignment Student Content View', () => {
         </MockedProvider>
       </StudentViewContext.Provider>,
     )
-
     expect(container).toHaveTextContent(/Offline Score:\s*131\/150/)
   })
-
   it('renders the attempt select', async () => {
     const props = await mockAssignmentAndSubmission({
       Submission: {...SubmissionMocks.submitted},
@@ -322,7 +282,6 @@ describe('Assignment Student Content View', () => {
     )
     expect(queryByTestId('attemptSelect')).toBeInTheDocument()
   })
-
   it('does not render the attempt select if there is no submission', async () => {
     const props = await mockAssignmentAndSubmission({Query: {submission: null}})
     props.allSubmissions = [{id: '1', _id: '1'}]

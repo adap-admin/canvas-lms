@@ -31,11 +31,10 @@ describe Lti::AssetProcessor do
         expect(subject.assignment.lti_asset_processor_ids).to include(subject.id)
       end
 
-      it "is not deleted when CET is destroyed to be able to attach it again to tool after tool reinstall" do
+      it "is soft deleted when CET is destroyed" do
         cet = subject.context_external_tool
         cet.destroy!
-        expect(subject.reload.active?).to be_truthy
-        expect(cet.lti_asset_processors.first.id).to equal subject.id
+        expect(subject.reload.deleted?).to be_truthy
       end
 
       it "is soft deleted when Assignment is destroyed but foreign key is kept" do
@@ -63,7 +62,11 @@ describe Lti::AssetProcessor do
       Lti::AssetProcessor.build_for_assignment(content_item:, context:)
     end
 
-    let(:context_external_tool) { external_tool_1_3_model(context: course_model) }
+    let(:context_external_tool) do
+      course = course_model
+      reg = lti_registration_with_tool(account: course.account)
+      reg.new_external_tool(course)
+    end
 
     let(:content_item) do
       ActionController::Parameters.new({
@@ -189,7 +192,7 @@ describe Lti::AssetProcessor do
       ap1 = make_ap(tool, 1)
       ap2 = make_ap(tool, 2)
       ap1.destroy!
-      expect(subject.map { |ap| ap[:id] }).to eq([ap2.id])
+      expect(subject.pluck(:id)).to eq([ap2.id])
     end
 
     def set_ap_settings(tool, icon_url: nil, text: nil)
@@ -234,6 +237,27 @@ describe Lti::AssetProcessor do
         }
       ]
       expect(subject).to eq(expected)
+    end
+
+    it "uses ActivityAssetProcessorContribution icon_url when assignment relates to a discussion" do
+      tool = external_tool_1_3_model(opts: { name: "discussion tool" })
+
+      tool.settings["ActivityAssetProcessor"] = { icon_url: "https://example.com/assignment-icon.png" }
+      tool.settings["ActivityAssetProcessorContribution"] = { icon_url: "https://example.com/discussion-icon.png" }
+      tool.save!
+
+      discussion_topic = graded_discussion_topic
+      discussion_assignment = discussion_topic.assignment
+
+      ap = lti_asset_processor_model(
+        context_external_tool: tool,
+        assignment: discussion_assignment
+      )
+      ap.icon = nil
+      ap.save!
+
+      result = Lti::AssetProcessor.where(assignment_id: discussion_assignment.id).info_for_display
+      expect(result[0][:icon_or_tool_icon_url]).to eq("https://example.com/discussion-icon.png")
     end
   end
 end

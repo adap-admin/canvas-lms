@@ -49,119 +49,44 @@ describe AttachmentAssociation do
     end
   end
 
-  describe "#insert_all" do
-    let(:submission) { submission_model({ course: }) }
-
-    let(:attachment_association_params_1) do
-      {
-        context_type: "Course",
-        context_id: course.id,
-        attachment_id: user_attachment.id,
-        user_id: student.id,
-        field_name: "syllabus_body"
-      }
-    end
-
-    let(:attachment_association_params_2) do
-      {
-        context_type: "Course",
-        context_id: course.id,
-        attachment_id: teacher_attachment.id,
-        user_id: student.id,
-        field_name: "syllabus_body"
-      }
-    end
-
-    it "batch inserts all attachment association and makes sure root_account_id is set" do
-      AttachmentAssociation.insert_all([attachment_association_params_1, attachment_association_params_2], course.root_account_id)
-      expect(AttachmentAssociation.pluck(:root_account_id)).to eq [course.root_account_id, course.root_account_id]
-    end
-  end
-
-  describe "#update_associations" do
-    def fetch_list_with_field_name(field_name)
-      AttachmentAssociation.where(context: course, field_name:).pluck(:attachment_id)
-    end
-
-    def make_association_update(attachment_ids, field_name, user = teacher)
-      AttachmentAssociation.update_associations(
-        course,
-        attachment_ids,
-        user,
-        nil,
-        field_name
-      )
-    end
-
-    it "creates new associations" do
-      make_association_update([course_attachment.id, course_attachment2.id], nil)
-      expect(fetch_list_with_field_name(nil)).to match_array([course_attachment.id, course_attachment2.id])
-    end
-
-    it "updates existing associations (delete+create)" do
-      make_association_update([course_attachment.id, course_attachment2.id], nil)
-      make_association_update([course_attachment.id, course_attachment3.id], nil)
-      expect(fetch_list_with_field_name(nil)).to match_array([course_attachment.id, course_attachment3.id])
-    end
-
-    it "removes all associations" do
-      make_association_update([course_attachment.id, course_attachment2.id], nil)
-      make_association_update([], nil)
-      expect(fetch_list_with_field_name(nil)).to be_empty
-    end
-
-    it "does not allow associations to files the editing user doesn't have access to" do
-      make_association_update([course_attachment.id, user_attachment.id], nil)
-      expect(fetch_list_with_field_name(nil)).to match_array([course_attachment.id])
-    end
-
-    it "does not allow associations to files the editing user doesn't have update access to" do
-      make_association_update([course_attachment.id, user_attachment.id], nil, student)
-      expect(fetch_list_with_field_name(nil)).to be_empty
-    end
-
-    it "works with fields" do
-      make_association_update([course_attachment.id, course_attachment2.id], nil)
-      make_association_update([course_attachment3.id], "syllabus_body")
-      expect(fetch_list_with_field_name(nil)).to match_array([course_attachment.id, course_attachment2.id])
-      expect(fetch_list_with_field_name("syllabus_body")).to match_array([course_attachment3.id])
-    end
-  end
-
   describe "#verify_access" do
     before do
       course.root_account.enable_feature!(:disable_file_verifiers_in_public_syllabus)
+      course.root_account.enable_feature!(:file_association_access)
     end
 
     def make_associations
-      AttachmentAssociation.update_associations(
-        course,
-        [course_attachment.id, course_attachment2.id],
-        teacher,
-        nil
-      )
-      AttachmentAssociation.update_associations(
-        course,
-        [course_attachment3.id],
-        teacher,
-        nil,
-        "syllabus_body"
-      )
+      html = <<~HTML
+        <p><a href="/courses/#{course.id}/files/#{course_attachment.id}/download">file 1</a>
+          <img id="3" src="/courses/#{course.id}/files/#{course_attachment2.id}/preview"></p>
+      HTML
+      html2 = <<~HTML
+        <p><a href="/courses/#{course.id}/files/#{course_attachment.id}/download">file 1</a>
+          <img id="3" src="/courses/#{course.id}/files/#{course_attachment3.id}/preview"></p>
+      HTML
+      course.associate_attachments_to_rce_object(html, teacher)
+      course.associate_attachments_to_rce_object(html2, teacher, context_concern: "syllabus_body")
+    end
+
+    it "returns false if the attachment is locked" do
+      course_attachment.update!(locked: true)
+      make_associations
+      expect(AttachmentAssociation.verify_access("course_syllabus_#{course.id}", course_attachment, teacher)).to be_falsey
     end
 
     it "returns false if the attachment is not associated with the context" do
       make_associations
-      expect(AttachmentAssociation.verify_access("course_#{course.id}", course_attachment3.id, teacher)).to be_falsey
+      expect(AttachmentAssociation.verify_access("course_syllabus_#{course.id}", course_attachment2, teacher)).to be_falsey
     end
 
     it "returns false if the user is not allowed to read the context" do
       make_associations
-      expect(AttachmentAssociation.verify_access("course_#{course.id}", course_attachment.id, another_user)).to be_falsey
+      expect(AttachmentAssociation.verify_access("course_syllabus_#{course.id}", course_attachment, another_user)).to be_falsey
     end
 
     it "returns true if the attachment is associated with the context and the user has read rights to the context" do
       make_associations
-      expect(AttachmentAssociation.verify_access("course_#{course.id}", course_attachment.id, teacher)).to be_truthy
+      expect(AttachmentAssociation.verify_access("course_syllabus_#{course.id}", course_attachment, teacher)).to be_truthy
     end
 
     context "with a syllabus body attachment" do
@@ -173,12 +98,12 @@ describe AttachmentAssociation do
 
         it "returns true for a public syllabus for an unassociated user" do
           make_associations
-          expect(AttachmentAssociation.verify_access("course_syllabus_#{course.id}", course_attachment3.id, another_user)).to be_truthy
+          expect(AttachmentAssociation.verify_access("course_syllabus_#{course.id}", course_attachment3, another_user)).to be_truthy
         end
 
         it "returns true for a public syllabus for an enrolled student" do
           make_associations
-          expect(AttachmentAssociation.verify_access("course_syllabus_#{course.id}", course_attachment3.id, student)).to be_truthy
+          expect(AttachmentAssociation.verify_access("course_syllabus_#{course.id}", course_attachment3, student)).to be_truthy
         end
       end
 
@@ -190,12 +115,12 @@ describe AttachmentAssociation do
 
         it "returns false for a nonpublic syllabus for an unassociated user" do
           make_associations
-          expect(AttachmentAssociation.verify_access("course_syllabus_#{course.id}", course_attachment3.id, another_user)).to be_falsey
+          expect(AttachmentAssociation.verify_access("course_syllabus_#{course.id}", course_attachment3, another_user)).to be_falsey
         end
 
         it "returns true for a nonpublic syllabus for an enrolled student" do
           make_associations
-          expect(AttachmentAssociation.verify_access("course_syllabus_#{course.id}", course_attachment3.id, student)).to be_truthy
+          expect(AttachmentAssociation.verify_access("course_syllabus_#{course.id}", course_attachment3, student)).to be_truthy
         end
       end
     end

@@ -24,6 +24,7 @@
 !/config/code_ownership.yml
 !/config/credentials.test.yml
 !/config/crystalball.yml
+!/config/graphql_persisted_queries.yml
 /config/environments/*-local.rb
 /config/locales/generated/
 /config/saml/*
@@ -53,6 +54,7 @@ yarn-error.log
 dump.rdb
 .eslintcache
 tsconfig.tsbuildinfo
+.sentryclirc
 
 # canvas-gems
 /gems/*/coverage
@@ -91,6 +93,9 @@ docker-compose/api-gateway.override.yml
 
 # generated live events docs
 /doc/api/data_services/md/dynamic/*.md
+
+# generated permissions docs
+/doc/api/permissions/md/dynamic/*.md
 
 # js coverage stuff
 .nyc_output

@@ -16,7 +16,6 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-import 'jqueryui/dialog'
 import {useScope as createI18nScope} from '@canvas/i18n'
 import $ from 'jquery'
 // eslint-disable-next-line import/no-named-as-default
@@ -35,8 +34,8 @@ import 'jquery-scroll-to-visible/jquery.scrollTo'
 import {renderDatetimeField} from '@canvas/datetime/jquery/DatetimeField'
 import doFetchApi from '@canvas/do-fetch-api-effect'
 import ReactDOM from 'react-dom/client'
-import ReportDescription from '../react/account_reports/ReportDescription'
-import RunReportForm from '../react/account_reports/RunReportForm'
+import ReportDescription from '@canvas/account_reports/react/ReportDescription'
+import RunReportForm from '@canvas/account_reports/react/RunReportForm'
 import RQDModal from '../react/components/RQDModal'
 import OpenRegistrationWarning from '../react/components/OpenRegistrationWarning'
 import ServiceDescriptionModal from '../react/components/ServiceDescriptionModal'
@@ -222,9 +221,9 @@ $(document).ready(function () {
             const html = reportCell.find('.report_dialog').html()
 
             const closeModal = () => reportRoot.render(null)
-            const onSuccess = reportName => {
+            const onSuccess = ({report}) => {
               reportRoot.render(null)
-              $(`#${reportName}`)
+              $(`#${report}`)
                 .find('.run_report_link')
                 .hide()
                 .end()
@@ -234,42 +233,13 @@ $(document).ready(function () {
                 .find('.running_report_message')
                 .show()
 
-              const nextRow = $(`#${reportName}`).next('tr')
+              const nextRow = $(`#${report}`).next('tr')
               nextRow.find('button.open_report_description_link').focus()
             }
 
-            const setupJQuery = () => {
-              const modalBody = document.getElementById('configure_modal_body')
-              const provisioning_container = modalBody.querySelector('form#provisioning_csv_form')
-              const sis_export_container = modalBody.querySelector('form#sis_export_csv_form')
-
-              const setupCheckboxBehavior = container => {
-                const checkboxes = container.querySelectorAll(
-                  'input[type="checkbox"]:not(#parameters_created_by_sis):not(#parameters_include_deleted)',
-                )
-
-                container.onclick = () => {
-                  const reportIsChecked = [...checkboxes].some(cb => cb.checked)
-                  const createdBySis = container.querySelector('#parameters_created_by_sis')
-                  const includeDeleted = container.querySelector('#parameters_include_deleted')
-
-                  createdBySis.disabled = !reportIsChecked
-                  includeDeleted.disabled = !reportIsChecked
-
-                  if (!reportIsChecked) {
-                    createdBySis.checked = false
-                    includeDeleted.checked = false
-                  }
-                }
-              }
-
-              if (provisioning_container) setupCheckboxBehavior(provisioning_container)
-              if (sis_export_container) setupCheckboxBehavior(sis_export_container)
-            }
             reportRoot.render(
               <RunReportForm
                 formHTML={html}
-                onRender={setupJQuery}
                 closeModal={closeModal}
                 onSuccess={onSuccess}
                 path={path}
@@ -536,6 +506,10 @@ $(document).ready(function () {
         $rce_container.show()
 
         try {
+          if (RichContentEditor.callOnRCE($textarea, 'exists?')) {
+            return
+          }
+
           const {json, response} = await doFetchApi({
             path: '/api/v1/acceptable_use_policy',
           })
@@ -579,6 +553,19 @@ $(document).ready(function () {
     } else {
       lockbox.prop('checked', false)
       lockbox.prop('disabled', true)
+    }
+  })
+
+  $('#account_settings_allow_assign_to_differentiation_tags_value').click(event => {
+    const warningMsg = $('#differentiation_tags_account_settings_warning_message')
+    const descriptionMsg = $('#differentiation_tags_account_settings_description_message')
+    const diffTagsOriginallyEnabled = warningMsg.data('diffTagsOriginallyEnabled') === true
+    if (!event.target.checked && diffTagsOriginallyEnabled) {
+      warningMsg.show()
+      descriptionMsg.hide()
+    } else {
+      warningMsg.hide()
+      descriptionMsg.show()
     }
   })
 })

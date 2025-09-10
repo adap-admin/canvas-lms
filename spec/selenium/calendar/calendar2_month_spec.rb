@@ -354,7 +354,6 @@ describe "calendar2" do
       end
 
       it "loads discussion page when click on title in discussion checkpoint info modal", :ignore_js_errors do
-        skip "Will be fixed in VICE-5209"
         @course.account.enable_feature!(:discussion_checkpoints)
         due_at = Time.zone.now.utc + 1.day
         title = "graded discussion with checkpoints"
@@ -365,7 +364,7 @@ describe "calendar2" do
         quick_jump_to_date(format_date_for_view(due_at))
         f(".fc-event").click
         expect_new_page_load { hover_and_click ".view_event_link" }
-        expect(find("h1")).to include_text(title)
+        expect(find('[data-testid="message_title"]')).to include_text(title)
       end
 
       context "discussion checkpoint titles" do
@@ -405,6 +404,63 @@ describe "calendar2" do
           f(".fc-event").click
           reply_to_entry_title = find(".event-details-header h2.details_title.title a").text
           expect(reply_to_entry_title).to eq "#{reply_to_entry.title} Required Replies (#{required_replies})"
+        end
+      end
+
+      context "discussion checkpoints in sub-accounts" do
+        before do
+          @root_account = Account.default
+          @sub_account = @root_account.sub_accounts.create!(name: "sub-account")
+          @nested_sub_account = @sub_account.sub_accounts.create!(name: "nested-sub-account")
+          course_with_teacher_logged_in(user: @teacher, account: @sub_account)
+          @course_in_sub_account = @course
+          course_with_teacher_logged_in(user: @teacher, account: @nested_sub_account)
+          @course_in_nested_sub_account = @course
+          @start_of_month = Time.zone.today.beginning_of_month
+          @root_account.allow_feature!(:discussion_checkpoints)
+          @sub_account.allow_feature!(:discussion_checkpoints)
+        end
+
+        context "when discussion checkpoints FF is enabled in the corresponding sub-account" do
+          it "displays checkpoints from sub-account" do
+            @sub_account.enable_feature!(:discussion_checkpoints)
+            graded_discussion_topic_with_checkpoints(
+              title: "Sub Account Checkpointed Discussion",
+              context: @course_in_sub_account,
+              due_date_reply_to_topic: @start_of_month + 1.day,
+              due_date_reply_to_entry: @start_of_month + 5.days
+            )
+
+            get "/calendar2"
+            wait_for_ajaximations
+
+            # Check that events are visible in the calendar
+            expect(all_events_in_month_view.length).to be > 0
+
+            # Get the event titles to verify which checkpoints are showing
+            event_titles = all_events_in_month_view.map(&:text)
+            expect(event_titles.any? { |title| title.include?("Sub Account Checkpointed Discussion") }).to be_truthy
+          end
+
+          it "displays checkpoints from nested sub-account" do
+            @nested_sub_account.enable_feature!(:discussion_checkpoints)
+            graded_discussion_topic_with_checkpoints(
+              title: "Nested Sub Account Checkpointed Discussion",
+              context: @course_in_nested_sub_account,
+              due_date_reply_to_topic: @start_of_month + 3.days,
+              due_date_reply_to_entry: @start_of_month + 8.days
+            )
+
+            get "/calendar2"
+            wait_for_ajaximations
+
+            # Check that events are visible in the calendar
+            expect(all_events_in_month_view.length).to be > 0
+
+            # Get the event titles to verify which checkpoints are showing
+            event_titles = all_events_in_month_view.map(&:text)
+            expect(event_titles.any? { |title| title.include?("Nested Sub Account Checkpointed Discussion") }).to be_truthy
+          end
         end
       end
 
@@ -715,8 +771,7 @@ describe "calendar2" do
         expect(find(".fc-title").css_value("text-decoration")).to include("line-through")
       end
 
-      it "strikethroughs completed graded discussion", priority: "1" do
-        skip "Will be fixed in VICE-5209"
+      it "strikethroughs completed graded discussion", :ignore_js_errors, priority: "1" do
         date_due = Time.zone.now.utc + 2.days
         reply = "Replying to discussion"
 
@@ -725,9 +780,11 @@ describe "calendar2" do
         @pub_graded_discussion_due.save!
 
         get "/courses/#{@course.id}/discussion_topics/#{@pub_graded_discussion_due.id}"
-        find(".discussion-reply-action").click
-        type_in_tiny(".reply-textarea", reply)
-        find(".btn.btn-primary").click
+        find('[data-testid="discussion-topic-reply"]').click
+        wait_for_ajaximations
+        wait_for_rce
+        type_in_tiny("textarea", reply)
+        f('[data-testid="DiscussionEdit-submit"]').click
         wait_for_ajaximations
         get "/calendar2"
 

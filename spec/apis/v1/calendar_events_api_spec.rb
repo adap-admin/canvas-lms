@@ -836,7 +836,7 @@ describe CalendarEventsApiController, type: :request do
         expect(e1json["can_manage_appointment_group"]).to be true
         expect(e1json["child_events"].size).to be 3
         e1json["child_events"].each do |e|
-          expect(e.keys).to match_array((expected_reservation_fields + ["user"]))
+          expect(e.keys).to match_array(expected_reservation_fields + ["user"])
           expect(student_ids).to include e["user"]["id"]
         end
 
@@ -847,7 +847,7 @@ describe CalendarEventsApiController, type: :request do
         expect(e1json["can_manage_appointment_group"]).to be true
         expect(e2json["child_events"].size).to be 3
         e2json["child_events"].each do |e|
-          expect(e.keys).to match_array((expected_reservation_fields + ["group"] - ["effective_context_code"]))
+          expect(e.keys).to match_array(expected_reservation_fields + ["group"] - ["effective_context_code"])
           expect(group_ids).to include e["group"]["id"]
           expect(group_student_ids).to include e["group"]["users"].first["id"]
         end
@@ -948,7 +948,7 @@ describe CalendarEventsApiController, type: :request do
           expect(ejson["child_events"].count { |e| e["url"] }).to be 1
           own_reservation = ejson["child_events"].select { |e| e["own_reservation"] }
           expect(own_reservation.size).to be 1
-          expect(own_reservation.first.keys).to match_array((expected_reservation_fields + ["own_reservation", "user"]))
+          expect(own_reservation.first.keys).to match_array(expected_reservation_fields + ["own_reservation", "user"])
         end
 
         it "returns own appointment_participant events in their effective contexts" do
@@ -1024,8 +1024,8 @@ describe CalendarEventsApiController, type: :request do
             expect(e["child_events"].size).to be 1 # can't see otherguy's stuff
             expect(e["available_slots"]).to be 2
           end
-          expect(json.first["child_events"].first.keys).to match_array((expected_reservation_fields + ["own_reservation", "user"]))
-          expect(json.last["child_events"].first.keys).to match_array((expected_reservation_fields + ["own_reservation", "group"] - ["effective_context_code"]))
+          expect(json.first["child_events"].first.keys).to match_array(expected_reservation_fields + ["own_reservation", "user"])
+          expect(json.last["child_events"].first.keys).to match_array(expected_reservation_fields + ["own_reservation", "group"] - ["effective_context_code"])
         end
       end
 
@@ -1971,6 +1971,79 @@ describe CalendarEventsApiController, type: :request do
         end
       end
 
+      describe "with attachment associations" do
+        before do
+          @aa_test_data = AttachmentAssociationsSpecHelper.new(@course.account, @course)
+
+          start_at = Time.zone.now.utc.change(hour: 0, min: 1)
+          end_at = Time.zone.now.utc.change(hour: 23)
+          json = api_call(
+            :post,
+            "/api/v1/calendar_events",
+            { controller: "calendar_events_api", action: "create", format: "json" },
+            {
+              calendar_event: {
+                context_code: @course.asset_string,
+                title: "many me",
+                description: @aa_test_data.base_html,
+                start_at: start_at.iso8601,
+                end_at: end_at.iso8601,
+                rrule: "FREQ=WEEKLY;INTERVAL=1;COUNT=3"
+              }
+            }
+          )
+
+          @check_ids = [json["id"]] + json["duplicates"].map { |d| d["calendar_event"]["id"] }
+          @target_event_id = json["id"]
+        end
+
+        it "creates attachment associations for all events in the series" do
+          id_occurences, att_occurences = @aa_test_data.count_aa_records("CalendarEvent", @check_ids)
+
+          expect(id_occurences.keys).to match_array @check_ids
+          expect(id_occurences.values).to all eq 1
+          expect(att_occurences.keys).to match_array [@aa_test_data.attachment1.id]
+          expect(att_occurences.values).to all eq @check_ids.length
+        end
+
+        it "update adds additional attachment" do
+          api_call(:put,
+                   "/api/v1/calendar_events/#{@target_event_id}",
+                   { controller: "calendar_events_api", action: "update", id: @target_event_id.to_s, format: "json" },
+                   { calendar_event: { description: @aa_test_data.added_html }, which: "all" })
+          id_occurences, att_occurences = @aa_test_data.count_aa_records("CalendarEvent", @check_ids)
+
+          expect(id_occurences.keys).to match_array @check_ids
+          expect(id_occurences.values).to all eq 2
+          expect(att_occurences.keys).to match_array [@aa_test_data.attachment1.id, @aa_test_data.attachment2.id]
+          expect(att_occurences.values).to all eq @check_ids.length
+        end
+
+        it "update replaces attachment with another" do
+          api_call(:put,
+                   "/api/v1/calendar_events/#{@target_event_id}",
+                   { controller: "calendar_events_api", action: "update", id: @target_event_id.to_s, format: "json" },
+                   { calendar_event: { description: @aa_test_data.replaced_html }, which: "all" })
+          id_occurences, att_occurences = @aa_test_data.count_aa_records("CalendarEvent", @check_ids)
+
+          expect(id_occurences.keys).to match_array @check_ids
+          expect(id_occurences.values).to all eq 1
+          expect(att_occurences.keys).to match_array [@aa_test_data.attachment2.id]
+          expect(att_occurences.values).to all eq @check_ids.length
+        end
+
+        it "update removes all attachments" do
+          api_call(:put,
+                   "/api/v1/calendar_events/#{@target_event_id}",
+                   { controller: "calendar_events_api", action: "update", id: @target_event_id.to_s, format: "json" },
+                   { calendar_event: { description: @aa_test_data.removed_html }, which: "all" })
+          id_occurences, att_occurences = @aa_test_data.count_aa_records("CalendarEvent", @check_ids)
+
+          expect(id_occurences).to be_empty
+          expect(att_occurences).to be_empty
+        end
+      end
+
       describe "update" do
         before do
           start_at = Time.zone.now.utc.change(hour: 0, min: 1)
@@ -2408,7 +2481,7 @@ describe CalendarEventsApiController, type: :request do
 
     it "apis translate event descriptions" do
       should_translate_user_content(@course) do |content|
-        event = @course.calendar_events.create!(title: "event", start_at: "2012-01-08 12:00:00", description: content)
+        event = @course.calendar_events.create!(title: "event", start_at: "2012-01-08 12:00:00", description: content, saving_user: @teacher)
         json = api_call(:get,
                         "/api/v1/calendar_events/#{event.id}",
                         controller: "calendar_events_api",
@@ -2421,7 +2494,7 @@ describe CalendarEventsApiController, type: :request do
 
     it "apis translate event descriptions without verifiers" do
       should_translate_user_content(@course, false) do |content|
-        event = @course.calendar_events.create!(title: "event", start_at: "2012-01-08 12:00:00", description: content)
+        event = @course.calendar_events.create!(title: "event", start_at: "2012-01-08 12:00:00", description: content, saving_user: @teacher)
         json = api_call(:get,
                         "/api/v1/calendar_events/#{event.id}",
                         controller: "calendar_events_api",
@@ -2436,7 +2509,7 @@ describe CalendarEventsApiController, type: :request do
     it "apis translate event descriptions in ics" do
       allow(HostUrl).to receive(:default_host).and_return("www.example.com")
       should_translate_user_content(@course, false) do |content|
-        @course.calendar_events.create!(description: content, start_at: 1.hour.from_now, end_at: 2.hours.from_now)
+        @course.calendar_events.create!(description: content, start_at: 1.hour.from_now, end_at: 2.hours.from_now, saving_user: @teacher)
         json = api_call(:get,
                         "/api/v1/courses/#{@course.id}",
                         controller: "courses",
@@ -2557,7 +2630,7 @@ describe CalendarEventsApiController, type: :request do
         json = api_call(:get,
                         "/api/v1/calendar_events/#{child_event_id}",
                         { controller: "calendar_events_api", action: "show", id: child_event_id.to_s, format: "json" })
-        expect(json.keys).to match_array((expected_fields + ["effective_context_code"]))
+        expect(json.keys).to match_array(expected_fields + ["effective_context_code"])
         expect(json["title"]).to eql "event (#{@course.default_section.name})"
         expect(json["hidden"]).to be_falsey
       end
@@ -3651,6 +3724,45 @@ describe CalendarEventsApiController, type: :request do
                               per_page: "25"
                             })
             expect(json.size).to eq 0 # nothing returned
+          end
+
+          context "with supress_assignment account setting" do
+            before(:once) do
+              account = @course.root_account
+              account.settings[:suppress_assignments] = true
+              account.save
+            end
+
+            it "does not return todo items for suppressed assignments" do
+              @course.assignments.create(title: "suppressed", due_at: "2012-01-08 12:00:00", suppress_assignment: true)
+              json = api_call(:get, "/api/v1/calendar_events?type=assignment&start_date=2012-01-07&end_date=2012-01-16&per_page=25&context_codes[]=course_#{@course.id}", {
+                                controller: "calendar_events_api",
+                                action: "index",
+                                format: "json",
+                                type: "assignment",
+                                context_codes: ["course_#{@course.id}"],
+                                start_date: "2012-01-07",
+                                end_date: "2012-01-16",
+                                per_page: "25"
+                              })
+              expect(json.count).to be 1
+            end
+
+            it "does return todo items for unsuppressed assignments" do
+              new_assignment = @course.assignments.create(title: "suppressed", due_at: "2012-01-08 12:00:00", suppress_assignment: false)
+              json = api_call(:get, "/api/v1/calendar_events?type=assignment&start_date=2012-01-07&end_date=2012-01-16&per_page=25&context_codes[]=course_#{@course.id}", {
+                                controller: "calendar_events_api",
+                                action: "index",
+                                format: "json",
+                                type: "assignment",
+                                context_codes: ["course_#{@course.id}"],
+                                start_date: "2012-01-07",
+                                end_date: "2012-01-16",
+                                per_page: "25"
+                              })
+              expect(json.first["assignment"]["id"]).to eq(new_assignment.id)
+              expect(json.count).to be 2
+            end
           end
 
           it "returns user specific override" do
@@ -5269,11 +5381,12 @@ describe CalendarEventsApiController, type: :request do
         <p><img src="/courses/#{@course.id}/files/#{image.id}/preview"></p>
         <p><iframe src="/media_attachments_iframe/#{media.id}?type=video&amp;embedded=true" data-media-id="#{media.media_entry_id}"></iframe></p>
       HTML
-      @event.update(description:)
+      @event.update(description:, saving_user: @teacher)
       @s_event = @event.child_events.create!(
         title: "course event section 1",
         start_at: @time + 1.day,
-        context: @course.course_sections.take
+        context: @course.course_sections.take,
+        saving_user: @teacher
       )
 
       raw_api_call(:get, "/feeds/calendars/#{@student.feed_code}.ics", {
@@ -5321,7 +5434,7 @@ describe CalendarEventsApiController, type: :request do
       get "/feeds/calendars/#{@user.feed_code}.ics"
       expect(response).to be_successful
       cal = Icalendar::Calendar.parse(response.body.dup).first
-      all_day_event = (cal.events.select { |e| e.summary.include? "i am all day" }).first
+      all_day_event = cal.events.find { |e| e.summary.include? "i am all day" }
       expect(all_day_event.dtstart).to eq(due_at.to_date)
       expect(all_day_event.dtend).to be_nil
     end
@@ -5807,6 +5920,47 @@ describe CalendarEventsApiController, type: :request do
 
       events = section.calendar_events.for_timetable.to_a
       expect(events.map { |e| { start_at: e.start_at, end_at: e.end_at } }).to match_array(@events)
+    end
+  end
+
+  context "check_restricted_file_access_for_students" do
+    before :once do
+      @student = user_factory(active_all: true, active_state: "active")
+      @course.enroll_student(@student, enrollment_state: "active")
+    end
+
+    it "restricts students from creating calendar events with file attachments in description" do
+      attachment = attachment_model(context: @course, display_name: "restricted_file.pdf")
+      description_with_file = "<p>Event with file: <a href=\"/courses/#{@course.id}/files/#{attachment.id}/preview\">restricted_file.pdf</a></p>"
+
+      api_call_as_user(@student,
+                       :post,
+                       "/api/v1/calendar_events",
+                       { controller: "calendar_events_api", action: "create", format: "json" },
+                       { calendar_event: {
+                         context_code: @course.asset_string,
+                         title: "Event with file",
+                         description: description_with_file
+                       } },
+                       {},
+                       { expected_status: 403 })
+    end
+
+    it "allows teachers to create calendar events with file attachments in description" do
+      attachment = attachment_model(context: @course, display_name: "teacher_file.pdf")
+      description_with_file = "<p>Event with file: <a href=\"/courses/#{@course.id}/files/#{attachment.id}/preview\">teacher_file.pdf</a></p>"
+
+      json = api_call_as_user(@teacher,
+                              :post,
+                              "/api/v1/calendar_events",
+                              { controller: "calendar_events_api", action: "create", format: "json" },
+                              { calendar_event: {
+                                context_code: @course.asset_string,
+                                title: "Teacher Event with file",
+                                description: description_with_file
+                              } })
+      expect(response).to be_successful
+      expect(json["title"]).to eq "Teacher Event with file"
     end
   end
 end

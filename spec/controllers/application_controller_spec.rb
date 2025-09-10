@@ -88,6 +88,33 @@ RSpec.describe ApplicationController do
       end
     end
 
+    describe "#user_content" do
+      before do
+        course_with_teacher(active_all: true)
+        controller.instance_variable_set(:@context, @course)
+      end
+
+      context "with disable_file_verifiers_in_public_syllabus ff" do
+        it "adds location tag to attachment urls" do
+          @course.root_account.enable_feature!(:disable_file_verifiers_in_public_syllabus)
+          attachment = @course.attachments.create!(uploaded_data: stub_png_data("my-pic.png"))
+          @course.saving_user = @teacher
+          @course.syllabus_body = "<img src='/courses/#{@course.id}/files/#{attachment.id}'/>"
+          @course.save!
+          expect(controller.send(:user_content, @course.syllabus_body, location: "course_syllabus_#{@course.id}")).to include("location=course_syllabus_#{@course.id}")
+        end
+      end
+
+      context "with file_association_access ff" do
+        it "adds location tag to attachment urls" do
+          @course.root_account.enable_feature!(:file_association_access)
+          attachment = @course.attachments.create!(uploaded_data: stub_png_data("my-pic.png"))
+          discussion_topic = discussion_topic_model(message: "<img src='/courses/#{@course.id}/files/#{attachment.id}' />", user: @teacher)
+          expect(controller.send(:user_content, @course.discussion_topics.first.message, location: discussion_topic.asset_string.to_s)).to include("location=#{discussion_topic.asset_string}")
+        end
+      end
+    end
+
     describe "js_env" do
       before do
         allow(controller).to receive(:api_request?).and_return(false)
@@ -364,13 +391,16 @@ RSpec.describe ApplicationController do
                               cache_key: "key",
                               uuid: "bleh",
                               salesforce_id: "blah",
-                              horizon_domain: nil)
+                              horizon_domain: nil,
+                              suppress_assignments?: false,
+                              enable_content_a11y_checker?: true)
         allow(root_account).to receive(:kill_joy?).and_return(false)
         allow(HostUrl).to receive_messages(file_host: "files.example.com")
         controller.instance_variable_set(:@domain_root_account, root_account)
         expect(controller.js_env[:SETTINGS][:open_registration]).to be_truthy
         expect(controller.js_env[:SETTINGS][:can_add_pronouns]).to be_truthy
         expect(controller.js_env[:SETTINGS][:show_sections_in_course_tray]).to be_truthy
+        expect(controller.js_env[:SETTINGS][:enable_content_a11y_checker]).to be_truthy
         expect(controller.js_env[:KILL_JOY]).to be_falsey
       end
 
@@ -386,7 +416,9 @@ RSpec.describe ApplicationController do
                               cache_key: "key",
                               uuid: "blah",
                               salesforce_id: "bleh",
-                              horizon_domain: nil)
+                              horizon_domain: nil,
+                              enable_content_a11y_checker?: false,
+                              suppress_assignments?: false)
         allow(root_account).to receive(:kill_joy?).and_return(true)
         allow(HostUrl).to receive_messages(file_host: "files.example.com")
         controller.instance_variable_set(:@domain_root_account, root_account)
@@ -587,6 +619,22 @@ RSpec.describe ApplicationController do
           controller.instance_variable_set :@context, @user
           controller.instance_variable_set :@domain_root_account, Account.default
           expect(controller.js_env[:ACCOUNT_ID]).to eq Account.default.id
+        end
+      end
+
+      describe "CAREER_THEME_URL" do
+        before do
+          allow_any_instance_of(CanvasCareer::Config).to receive(:theme_url).and_return("https://theme.url")
+        end
+
+        it "is nil if career is not enabled" do
+          allow(CanvasCareer::ExperienceResolver).to receive(:career_affiliated_institution?).and_return(false)
+          expect(@controller.js_env[:CAREER_THEME_URL]).to be_nil
+        end
+
+        it "is set to the theme url if career is enabled" do
+          allow(CanvasCareer::ExperienceResolver).to receive(:career_affiliated_institution?).and_return(true)
+          expect(@controller.js_env[:CAREER_THEME_URL]).to eq "https://theme.url"
         end
       end
     end
@@ -922,6 +970,40 @@ RSpec.describe ApplicationController do
         allow(CanvasSecurity::PageViewJwt).to receive(:decode).and_return(page_view_info)
         allow(PageView).to receive(:find_for_update).and_return(page_view)
         expect { controller.send(:add_interaction_seconds) }.not_to raise_error
+      end
+
+      context "when page view update is disabled" do
+        before do
+          Setting.set("skip_pageview_updates", "true")
+          Setting.set("enable_page_views", "true")
+        end
+
+        after do
+          Setting.set("skip_pageview_updates", "false")
+          Setting.set("enable_page_views", "false")
+        end
+
+        it "sets created_at for the page view thus allowing the interaction token to be generated correctly" do
+          Timecop.freeze do
+            request_id = "31877f1c-7bfc-4389-8daa-3adb48d98829"
+            interaction_seconds = 12
+            created_at = Time.zone.now
+            expected_interaction_token = "#{request_id}|#{created_at.iso8601(2)}|#{interaction_seconds}"
+            controller.response = double("response", headers: {})
+            controller.params[:page_view_token] = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpIjoiMzE4NzdmMWMtN2JmYy00Mzg5LThkYWEtM2FkYjQ4ZDk4ODI5IiwidSI6bnVsbCwiYyI6bnVsbH0.IltPMbU08FUf-Kr_5vYzie4HnSW2tW8qFfYJunR9Z4o"
+            controller.params[:interaction_seconds] = interaction_seconds
+            allow(controller.request).to receive_messages(xhr?: 0, put?: true)
+            allow(controller.response).to receive(:headers).and_return({})
+            expect(RequestContext::Generator).to receive(:add_meta_header).with("r", expected_interaction_token)
+
+            controller.send(:add_interaction_seconds)
+
+            jwt_from_url = controller.response.headers["X-Canvas-Page-View-Update-Url"].split("=").last
+            page_view = CanvasSecurity::PageViewJwt.decode(jwt_from_url)
+            expect(page_view[:request_id]).to eq request_id
+            expect(page_view[:created_at]).to be_truthy
+          end
+        end
       end
     end
 
@@ -1819,15 +1901,15 @@ RSpec.describe ApplicationController do
 
       it "doesn't return tools that are mapped to disabled feature flags -- course navigation" do
         @course = course_model
-        tool = analytics_2_tool_factory(context: @course)
+        tool = admin_analytics_tool_factory(context: @course)
 
         allow(controller).to receive(:polymorphic_url).and_return("http://example.com")
         external_tools = controller.external_tools_display_hashes(:course_navigation, @course)
-        expect(external_tools).not_to include({ title: "Analytics 2", base_url: "http://example.com", icon_url: nil, canvas_icon_class: "icon-analytics", tool_id: ContextExternalTool::ANALYTICS_2 })
+        expect(external_tools).not_to include({ title: "Admin Analytics", base_url: "http://example.com", icon_url: nil, canvas_icon_class: "icon-analytics", tool_id: ContextExternalTool::ADMIN_ANALYTICS })
 
         @course.enable_feature!(:analytics_2)
         external_tools = controller.external_tools_display_hashes(:course_navigation, @course)
-        expect(external_tools).to include({ id: tool.id, title: "Analytics 2", base_url: "http://example.com", icon_url: nil, canvas_icon_class: "icon-analytics", tool_id: ContextExternalTool::ANALYTICS_2 })
+        expect(external_tools).to include({ id: tool.id, title: "Admin Analytics", base_url: "http://example.com", icon_url: nil, canvas_icon_class: "icon-analytics", tool_id: ContextExternalTool::ADMIN_ANALYTICS })
       end
 
       it "doesn't return tools that are mapped to disabled feature flags -- account navigation" do
@@ -1887,6 +1969,7 @@ RSpec.describe ApplicationController do
         @tool = @course.context_external_tools.new(name: "bob", consumer_key: "test", shared_secret: "secret", url: "http://example.com")
 
         @tool_settings = %i[
+          top_navigation
           user_navigation
           course_navigation
           account_navigation
@@ -1974,6 +2057,80 @@ RSpec.describe ApplicationController do
         end
       end
 
+      context "when type is :submission_type_selection" do
+        before do
+          @tool.submission_type_selection = {
+            description: "Select a file to submit.",
+            require_resource_selection: true
+          }
+          @tool.save!
+        end
+
+        it "includes submission type selection details" do
+          hash = controller.external_tool_display_hash(@tool, :submission_type_selection)
+          expect(hash[:description]).to eq "Select a file to submit."
+          expect(hash[:require_resource_selection]).to be true
+        end
+      end
+
+      context "when type is :top_navigation" do
+        it "includes the pinned status" do
+          allow(@tool).to receive(:top_nav_favorite_in_context?).with(@course).and_return(true)
+          hash = controller.external_tool_display_hash(@tool, :top_navigation)
+          expect(hash[:pinned]).to be true
+
+          allow(@tool).to receive(:top_nav_favorite_in_context?).with(@course).and_return(false)
+          hash = controller.external_tool_display_hash(@tool, :top_navigation)
+          expect(hash[:pinned]).to be false
+        end
+
+        context "for the allow_fullscreen setting" do
+          before do
+            @tool.settings["top_navigation"]["allow_fullscreen"] = true
+            @tool.save!
+          end
+
+          it "includes allow_fullscreen ONLY when the type is :top_navigation" do
+            top_nav_hash = controller.external_tool_display_hash(@tool, :top_navigation)
+            expect(top_nav_hash).to include(:allow_fullscreen)
+
+            course_nav_hash = controller.external_tool_display_hash(@tool, :course_navigation)
+            expect(course_nav_hash.keys).not_to include(:allow_fullscreen)
+          end
+        end
+      end
+
+      context "with optional parameters" do
+        it "appends url_params to the base_url" do
+          params_to_add = { custom_param: "value123" }
+          hash = controller.external_tool_display_hash(@tool, :course_navigation, params_to_add)
+          expect(hash[:base_url]).to include("custom_param=value123")
+        end
+
+        it "adds keys from custom_settings" do
+          custom = [:base_title, :external_url]
+          hash = controller.external_tool_display_hash(@tool, :course_navigation, {}, @course, custom)
+          expect(hash[:base_title]).to eq @tool.name
+          expect(hash[:external_url]).to eq @tool.url
+        end
+      end
+
+      context "for other initial hash keys" do
+        it "includes allow_fullscreen when set" do
+          @tool.settings["top_navigation"] = { "allow_fullscreen" => true }
+          @tool.save!
+          hash = controller.external_tool_display_hash(@tool, :top_navigation)
+          expect(hash[:allow_fullscreen]).to be true
+        end
+
+        it "omits tool_id when it is not present" do
+          @tool.tool_id = nil
+          @tool.save!
+          hash = controller.external_tool_display_hash(@tool, :course_navigation)
+          expect(hash.keys).not_to include(:tool_id)
+        end
+      end
+
       it "includes launch_method if set" do
         @tool_settings.each do |setting|
           setting_hash = tool_settings(setting, true).merge(launch_method: "tray")
@@ -2057,6 +2214,59 @@ RSpec.describe ApplicationController do
         end
       end
     end
+
+    describe "#check_restricted_file_access_for_students" do
+      context "when current_user is not present" do
+        it "does nothing" do
+          expect(controller).not_to receive(:render_unauthorized_action)
+          expect(controller.send(:check_restricted_file_access_for_students)).to be_nil
+        end
+      end
+
+      context "when current_user is present" do
+        before do
+          user_factory
+          controller.instance_variable_set(:@current_user, @user)
+        end
+
+        context "when context_account is not present" do
+          it "does nothing" do
+            expect(controller).not_to receive(:render_unauthorized_action)
+            expect(controller.send(:check_restricted_file_access_for_students)).to be_nil
+          end
+        end
+
+        context "when context_account is present" do
+          let(:account) { Account.default }
+
+          before do
+            controller.instance_variable_set(:@context_account, account)
+          end
+
+          context "when account does not have restricted file access for user" do
+            before do
+              allow(account).to receive(:restricted_file_access_for_user?).with(@user).and_return(false)
+            end
+
+            it "does nothing" do
+              expect(controller).not_to receive(:render_unauthorized_action)
+              expect(controller.send(:check_restricted_file_access_for_students)).to be_nil
+            end
+          end
+
+          context "when account has restricted file access for user" do
+            before do
+              allow(account).to receive(:restricted_file_access_for_user?).with(@user).and_return(true)
+            end
+
+            it "renders unauthorized action" do
+              expect(controller).to receive(:render_unauthorized_action)
+              controller.send(:check_restricted_file_access_for_students)
+            end
+          end
+        end
+      end
+    end
   end
 
   describe "flash_notices" do
@@ -2084,6 +2294,121 @@ RSpec.describe ApplicationController do
     it "detects Word 2011 for mac" do
       controller.request.user_agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X) Word/14.57.0"
       expect(controller.send(:ms_office?)).to be true
+    end
+  end
+
+  describe "#native_app?" do
+    context "with iOS Canvas apps" do
+      it "detects Canvas iOS Teacher app" do
+        controller.request.user_agent = "iosTeacher/1.0"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+
+      it "detects Canvas iOS Teacher app with version" do
+        controller.request.user_agent = "iosTeacher/2.1.0 (iOS 15.0; iPhone)"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+
+      it "detects Canvas iOS Parent app" do
+        controller.request.user_agent = "iosParent/1.0"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+
+      it "detects Canvas iOS Parent app with version" do
+        controller.request.user_agent = "iosParent/3.2.1 (iOS 16.0; iPad)"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+
+      it "detects iCanvas app" do
+        controller.request.user_agent = "iCanvas/1.0"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+
+      it "detects iCanvas app with version" do
+        controller.request.user_agent = "iCanvas/4.0.0 (iOS 14.0; iPhone)"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+    end
+
+    context "with Android Canvas apps" do
+      it "detects Canvas Android Student app" do
+        controller.request.user_agent = "candroid/1.0"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+
+      it "detects Canvas Android Student app with version" do
+        controller.request.user_agent = "candroid/2.5.0 (Android 12; Samsung Galaxy)"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+
+      it "detects Canvas Android Parent app" do
+        controller.request.user_agent = "androidParent/1.0"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+
+      it "detects Canvas Android Parent app with version" do
+        controller.request.user_agent = "androidParent/1.5.0 (Android 13; Pixel 6)"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+
+      it "detects Canvas Android Teacher app" do
+        controller.request.user_agent = "androidTeacher/1.0"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+
+      it "detects Canvas Android Teacher app with version" do
+        controller.request.user_agent = "androidTeacher/3.1.0 (Android 11; OnePlus 9)"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+    end
+
+    context "with case insensitive matching" do
+      it "detects apps with mixed case" do
+        controller.request.user_agent = "IOSTeacher/1.0"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+
+      it "detects apps with all caps" do
+        controller.request.user_agent = "CANDROID/1.0"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+
+      it "detects apps with lowercase" do
+        controller.request.user_agent = "iosparent/1.0"
+        expect(controller.send(:native_app?)).to be_truthy
+      end
+    end
+
+    context "with non-Canvas apps" do
+      it "does not detect regular mobile Safari" do
+        controller.request.user_agent = "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1"
+        expect(controller.send(:native_app?)).to be_falsy
+      end
+
+      it "does not detect Chrome mobile" do
+        controller.request.user_agent = "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/96.0.4664.45 Mobile Safari/537.36"
+        expect(controller.send(:native_app?)).to be_falsy
+      end
+
+      it "does not detect desktop Chrome" do
+        controller.request.user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/96.0.4664.110 Safari/537.36"
+        expect(controller.send(:native_app?)).to be_falsy
+      end
+
+      it "does not detect Firefox" do
+        controller.request.user_agent = "Mozilla/5.0 (X11; Linux x86_64; rv:95.0) Gecko/20100101 Firefox/95.0"
+        expect(controller.send(:native_app?)).to be_falsy
+      end
+
+      it "returns false for nil user agent" do
+        controller.request.user_agent = nil
+        expect(controller.send(:native_app?)).to be_falsy
+      end
+
+      it "returns false for empty user agent" do
+        controller.request.user_agent = ""
+        expect(controller.send(:native_app?)).to be_falsy
+      end
     end
   end
 
@@ -2509,6 +2834,12 @@ RSpec.describe ApplicationController do
         expect(controller.send(:show_student_view_button?)).to be_truthy
       end
 
+      it "returns true on files_v2 page" do
+        controller.params[:controller] = "files"
+        controller.params[:action] = "react_files"
+        expect(controller.send(:show_student_view_button?)).to be_truthy
+      end
+
       it "returns false if context is not set" do
         controller.instance_variable_set(:@context, nil)
         controller.params[:controller] = "courses"
@@ -2701,6 +3032,59 @@ RSpec.describe ApplicationController do
       it "sets new_math_equation_handling to false" do
         expect(@controller.use_new_math_equation_handling?).to be_falsey
         expect(@controller.js_env[:FEATURES][:new_math_equation_handling]).to be_falsey
+      end
+    end
+  end
+
+  describe "show_career_switch? helper" do
+    let(:available_apps) { [] }
+    let(:resolver_double) { instance_double(CanvasCareer::ExperienceResolver, available_apps:) }
+
+    before do
+      @root_account = Account.default
+      controller.instance_variable_set(:@domain_root_account, @root_account)
+      controller.instance_variable_set(:@context, nil)
+      allow(CanvasCareer::ExperienceResolver).to receive(:new).and_return(resolver_double)
+    end
+
+    context "when current user is nil" do
+      it "returns false" do
+        controller.instance_variable_set(:@current_user, nil)
+        expect(controller.show_career_switch?).to be false
+      end
+    end
+
+    context "when feature flags are disabled" do
+      before do
+        @root_account.disable_feature!(:horizon_learner_app)
+        @root_account.disable_feature!(:horizon_learning_provider_app_on_contextless_routes)
+      end
+
+      let(:available_apps) { [CanvasCareer::Constants::App::CAREER_LEARNER] }
+
+      it "returns false even if resolver includes career apps" do
+        controller.instance_variable_set(:@current_user, user_factory)
+        expect(controller.show_career_switch?).to be false
+      end
+    end
+
+    context "when available_apps has a career option" do
+      let(:available_apps) { [CanvasCareer::Constants::App::CAREER_LEARNER] }
+
+      it "returns true" do
+        @root_account.enable_feature!(:horizon_learner_app)
+        controller.instance_variable_set(:@current_user, user_factory)
+        expect(controller.show_career_switch?).to be true
+      end
+    end
+
+    context "when available_apps lacks career option" do
+      let(:available_apps) { [CanvasCareer::Constants::App::ACADEMIC] }
+
+      it "returns false" do
+        @root_account.enable_feature!(:horizon_learner_app)
+        controller.instance_variable_set(:@current_user, user_factory)
+        expect(controller.show_career_switch?).to be false
       end
     end
   end
@@ -3041,7 +3425,7 @@ describe CoursesController do
 
     it "does not affect api requests that use an access token with an unscoped developer key" do
       user = user_model
-      developer_key = DeveloperKey.create!
+      developer_key = DeveloperKey.create!(name: "dev key")
       token = AccessToken.create!(user:, developer_key:)
       controller.instance_variable_set(:@access_token, token)
       allow(controller).to receive(:request).and_return(double({
@@ -3053,7 +3437,7 @@ describe CoursesController do
 
     it "raises AccessTokenScopeError if scopes do not match" do
       user = user_model
-      developer_key = DeveloperKey.create!(require_scopes: true)
+      developer_key = DeveloperKey.create!(name: "dev key", require_scopes: true)
       token = AccessToken.create!(user:, developer_key:)
       controller.instance_variable_set(:@access_token, token)
       allow(controller).to receive(:request).and_return(double({
@@ -3065,7 +3449,7 @@ describe CoursesController do
     end
 
     context "with valid scopes on dev key" do
-      let(:developer_key) { DeveloperKey.create!(require_scopes: true, scopes: ["url:GET|/api/v1/accounts"]) }
+      let(:developer_key) { DeveloperKey.create!(name: "dev key", require_scopes: true, scopes: ["url:GET|/api/v1/accounts"]) }
 
       it "allows adequately scoped requests through" do
         user = user_model
@@ -3107,7 +3491,7 @@ describe CoursesController do
     end
 
     context "with valid scopes and allow includes on dev key" do
-      let(:developer_key) { DeveloperKey.create!(require_scopes: true, allow_includes: true, scopes: ["url:GET|/api/v1/accounts"]) }
+      let(:developer_key) { DeveloperKey.create!(name: "dev key", require_scopes: true, allow_includes: true, scopes: ["url:GET|/api/v1/accounts"]) }
 
       it "keeps includes for adequately scoped requests" do
         user = user_model
@@ -3394,5 +3778,6 @@ RSpec.describe ApplicationController, "#cached_js_env_account_features" do
     flags = controller.cached_js_env_account_features
 
     expect(flags).to have_key(:course_pace_pacing_with_mastery_paths)
+    expect(flags).to have_key(:rce_studio_embed_improvements)
   end
 end

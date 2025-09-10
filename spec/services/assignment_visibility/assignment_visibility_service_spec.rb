@@ -297,22 +297,22 @@ describe AssignmentVisibility::AssignmentVisibilityService do
             end
 
             it "sees the assignment" do
-              visible_assignment_ids = AssignmentVisibility::AssignmentVisibilityService.assignments_visible_to_students(user_ids: @student.id, course_ids: @course.id).map(&:assignment_id)
-              expect(visible_assignment_ids.map(&:to_i).include?(@assignment.id)).to be_truthy
+              visible_assignment_ids = AssignmentVisibility::AssignmentVisibilityService.assignments_visible_to_students(user_ids: @student.id, course_ids: @course.id).map { |x| x.assignment_id.to_i }
+              expect(visible_assignment_ids.include?(@assignment.id)).to be_truthy
             end
 
             it "does not see the assignment if the override is deleted" do
               @assignment.assignment_overrides.each(&:destroy)
 
-              visible_assignment_ids = AssignmentVisibility::AssignmentVisibilityService.assignments_visible_to_students(user_ids: @student.id, course_ids: @course.id).map(&:assignment_id)
-              expect(visible_assignment_ids.map(&:to_i).include?(@assignment.id)).to be_falsy
+              visible_assignment_ids = AssignmentVisibility::AssignmentVisibilityService.assignments_visible_to_students(user_ids: @student.id, course_ids: @course.id).map { |x| x.assignment_id.to_i }
+              expect(visible_assignment_ids.include?(@assignment.id)).to be_falsy
             end
 
             it "does not see the assignment if the feature flag is disabled" do
               @course.account.disable_feature!(:assign_to_differentiation_tags)
 
-              visible_assignment_ids = AssignmentVisibility::AssignmentVisibilityService.assignments_visible_to_students(user_ids: @student.id, course_ids: @course.id).map(&:assignment_id)
-              expect(visible_assignment_ids.map(&:to_i).include?(@assignment.id)).to be_falsy
+              visible_assignment_ids = AssignmentVisibility::AssignmentVisibilityService.assignments_visible_to_students(user_ids: @student.id, course_ids: @course.id).map { |x| x.assignment_id.to_i }
+              expect(visible_assignment_ids.include?(@assignment.id)).to be_falsy
             end
 
             it "does not show the assignment if course_ids is not present" do
@@ -559,6 +559,42 @@ describe AssignmentVisibility::AssignmentVisibilityService do
 
             ensure_user_does_not_see_assignment
           end
+
+          it "applies context module tags overrides" do
+            @course.account.enable_feature!(:assign_to_differentiation_tags)
+            @course.account.settings = { allow_assign_to_differentiation_tags: { value: true } }
+            @course.account.save
+            assignment_with_false_only_visible_to_overrides
+
+            diff_tag_cat = @course.group_categories.create!(context: @course, name: "Differentiation Tags", non_collaborative: true)
+            diff_tag = @course.groups.create!(context: @course, non_collaborative: true, group_category: diff_tag_cat, name: "Differentiation Tag Group 1")
+            enroll_user_in_group(diff_tag, { user: @user })
+
+            module1 = @course.context_modules.create!(name: "Module 1")
+            module1.assignment_overrides.create!(set_type: "Group", set_id: diff_tag.id)
+
+            @assignment.context_module_tags.create! context_module: module1, context: @course, tag_type: "context_module"
+
+            ensure_user_sees_assignment
+          end
+
+          it "does not show Assignment in the module if user does not belong to the tag" do
+            @course.account.enable_feature!(:assign_to_differentiation_tags)
+            @course.account.settings = { allow_assign_to_differentiation_tags: { value: true } }
+            @course.account.save
+
+            assignment_with_false_only_visible_to_overrides
+
+            diff_tag_cat = @course.group_categories.create!(context: @course, name: "Differentiation Tags", non_collaborative: true)
+            diff_tag = @course.groups.create!(context: @course, non_collaborative: true, group_category: diff_tag_cat, name: "Differentiation Tag Group 1")
+
+            module1 = @course.context_modules.create!(name: "Module 1")
+            module1.assignment_overrides.create!(set_type: "Group", set_id: diff_tag.id)
+
+            @assignment.context_module_tags.create! context_module: module1, context: @course, tag_type: "context_module"
+
+            ensure_user_does_not_see_assignment
+          end
         end
 
         context "assignments with modules" do
@@ -719,6 +755,180 @@ describe AssignmentVisibility::AssignmentVisibilityService do
       end
     end
 
+    context "discussion topics with section or adhoc overrides" do
+      before do
+        course_with_differentiated_assignments_enabled
+        add_multiple_sections
+        @student = user_model
+        @course.enroll_user(@student, "StudentEnrollment")
+        @course.save!
+      end
+
+      context "section specific discussion topics" do
+        it "shows an assignment if it's created for a section specific discussion where user has posted" do
+          # Create a discussion topic
+          @discussion_topic = @course.discussion_topics.create!(
+            title: "Section specific discussion",
+            message: "Discuss this topic"
+          )
+
+          # Create an assignment override for the discussion topic (limit to section_foo)
+          ao = AssignmentOverride.new
+          ao.discussion_topic = @discussion_topic
+          ao.set_type = "CourseSection"
+          ao.set_id = @section_foo.id
+          ao.workflow_state = "active"
+          ao.save!
+
+          # Enroll student in section_foo
+          enroller_user_in_section(@section_foo, { user: @student })
+
+          # Post in the discussion as the student
+          entry = @discussion_topic.discussion_entries.create!(
+            message: "I'm participating in this discussion",
+            user: @student
+          )
+          expect(entry.workflow_state).to eq "active"
+
+          # Now convert the discussion to an assignment
+          @assignment = @course.assignments.create!(
+            title: @discussion_topic.title,
+            submission_types: "discussion_topic",
+            only_visible_to_overrides: true
+          )
+          @discussion_topic.assignment = @assignment
+          @discussion_topic.save!
+
+          # The assignment should be visible to the student who has posted in the discussion
+          visible_assignment_ids = AssignmentVisibility::AssignmentVisibilityService
+                                   .assignments_visible_to_students(user_ids: @student.id, course_ids: @course.id)
+                                   .map { |x| x.assignment_id.to_i }
+
+          expect(visible_assignment_ids).to include(@assignment.id)
+        end
+
+        it "does not show an assignment if the student is not in the visible section" do
+          # Create a discussion topic
+          @discussion_topic = @course.discussion_topics.create!(
+            title: "Section specific discussion",
+            message: "Discuss this topic"
+          )
+
+          # Create an assignment override for the discussion topic (limit to section_foo)
+          ao = AssignmentOverride.new
+          ao.discussion_topic = @discussion_topic
+          ao.set_type = "CourseSection"
+          ao.set_id = @section_foo.id
+          ao.workflow_state = "active"
+          ao.save!
+
+          # Enroll student in section_bar (NOT in section_foo which has visibility)
+          enroller_user_in_section(@section_bar, { user: @student })
+
+          # Now create an assignment for the discussion
+          @assignment = @course.assignments.create!(
+            title: @discussion_topic.title,
+            submission_types: "discussion_topic",
+            only_visible_to_overrides: true
+          )
+          @discussion_topic.assignment = @assignment
+          @discussion_topic.save!
+
+          # The assignment should NOT be visible to the student in a different section
+          visible_assignment_ids = AssignmentVisibility::AssignmentVisibilityService
+                                   .assignments_visible_to_students(user_ids: @student.id, course_ids: @course.id)
+                                   .map { |x| x.assignment_id.to_i }
+
+          expect(visible_assignment_ids).not_to include(@assignment.id)
+        end
+      end
+
+      context "adhoc overridden discussion topics" do
+        it "shows an assignment if it's created for a discussion with adhoc overrides for the user" do
+          # Create a discussion topic
+          @discussion_topic = @course.discussion_topics.create!(
+            title: "Discussion with adhoc overrides",
+            message: "Discuss this topic"
+          )
+
+          # Create assignment override for the discussion topic
+          ao = AssignmentOverride.new
+          ao.discussion_topic = @discussion_topic
+          ao.title = "ADHOC OVERRIDE"
+          ao.workflow_state = "active"
+          ao.set_type = "ADHOC"
+          ao.save!
+
+          # Add the student to the override
+          override_student = ao.assignment_override_students.build
+          override_student.user = @student
+          override_student.save!
+
+          # Post in the discussion as the student
+          entry = @discussion_topic.discussion_entries.create!(
+            message: "I'm participating in this discussion with adhoc override",
+            user: @student
+          )
+          expect(entry.workflow_state).to eq "active"
+
+          # Now convert the discussion to an assignment
+          @assignment = @course.assignments.create!(
+            title: @discussion_topic.title,
+            submission_types: "discussion_topic",
+            only_visible_to_overrides: true
+          )
+          @discussion_topic.assignment = @assignment
+          @discussion_topic.save!
+
+          # The assignment should be visible to the student with adhoc override
+          visible_assignment_ids = AssignmentVisibility::AssignmentVisibilityService
+                                   .assignments_visible_to_students(user_ids: @student.id, course_ids: @course.id)
+                                   .map { |x| x.assignment_id.to_i }
+
+          expect(visible_assignment_ids).to include(@assignment.id)
+        end
+
+        it "does not show an assignment if student has no adhoc override for the discussion" do
+          # Create a discussion topic
+          @discussion_topic = @course.discussion_topics.create!(
+            title: "Discussion with adhoc overrides",
+            message: "Discuss this topic"
+          )
+
+          # Create assignment override for the discussion topic but for a different student
+          ao = AssignmentOverride.new
+          ao.discussion_topic = @discussion_topic
+          ao.title = "ADHOC OVERRIDE"
+          ao.workflow_state = "active"
+          ao.set_type = "ADHOC"
+          ao.save!
+
+          # Add a different student to the override
+          other_student = user_model
+          @course.enroll_user(other_student, "StudentEnrollment")
+          override_student = ao.assignment_override_students.build
+          override_student.user = other_student
+          override_student.save!
+
+          # Now convert the discussion to an assignment
+          @assignment = @course.assignments.create!(
+            title: @discussion_topic.title,
+            submission_types: "discussion_topic",
+            only_visible_to_overrides: true
+          )
+          @discussion_topic.assignment = @assignment
+          @discussion_topic.save!
+
+          # The assignment should NOT be visible to our student without adhoc override
+          visible_assignment_ids = AssignmentVisibility::AssignmentVisibilityService
+                                   .assignments_visible_to_students(user_ids: @student.id, course_ids: @course.id)
+                                   .map { |x| x.assignment_id.to_i }
+
+          expect(visible_assignment_ids).not_to include(@assignment.id)
+        end
+      end
+    end
+
     context "with caching" do
       specs_require_cache(:redis_cache_store)
 
@@ -823,6 +1033,36 @@ describe AssignmentVisibility::AssignmentVisibilityService do
           assignment_only_visible_to_overrides.only_visible_to_overrides = false
           assignment_only_visible_to_overrides.save!
           assignments_with_visibilities
+        end
+
+        it "preloads override data for assignments to optimize performance" do
+          # Test that DatesOverridable.preload_override_data_for_objects is called
+          expect(DatesOverridable).to receive(:preload_override_data_for_objects)
+            .with([assignment, assignment_only_visible_to_overrides])
+            .and_call_original
+
+          assignments_with_visibilities
+        end
+
+        it "works correctly with preloaded override data" do
+          # Manually preload the data first
+          assignments = [assignment, assignment_only_visible_to_overrides]
+          DatesOverridable.preload_override_data_for_objects(assignments)
+
+          # Verify that the assignments have preloaded data
+          expect(assignment.preloaded_overrides).not_to be_nil
+          expect(assignment_only_visible_to_overrides.preloaded_overrides).not_to be_nil
+
+          # The method should still return correct results with preloaded data
+          expected_visibilities = {
+            assignment.id => [],
+            assignment_only_visible_to_overrides.id => [first_student.id]
+          }
+
+          result = AssignmentVisibility::AssignmentVisibilityService
+                   .assignments_with_user_visibilities(course, assignments)
+
+          expect(result).to eq expected_visibilities
         end
       end
     end

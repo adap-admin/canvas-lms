@@ -27,6 +27,7 @@ jest.mock('@canvas/images/react/EmptyDesert', () => {
 const mockFlashScreenReaderHolder = () => {
   const div = document.createElement('div')
   div.id = 'flash_screenreader_holder'
+  div.setAttribute('role', 'alert')
   document.body.appendChild(div)
   return div
 }
@@ -78,7 +79,7 @@ describe('NoResultsFound', () => {
     expect(getByText('Suggestions:')).toBeInTheDocument()
     expect(getByText('Check spelling')).toBeInTheDocument()
     expect(getByText('Try different keywords')).toBeInTheDocument()
-    expect(getByText('Enter at least 3 letters in the search box')).toBeInTheDocument()
+    expect(getByText('Enter at least 2 characters in the search box')).toBeInTheDocument()
   })
 
   it('includes additional explanatory text', () => {

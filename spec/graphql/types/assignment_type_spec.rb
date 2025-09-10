@@ -40,6 +40,12 @@ describe Types::AssignmentType do
   let(:teacher_assignment_type) { GraphQLTypeTester.new(assignment, current_user: teacher) }
   let(:admin_user_assignment_type) { GraphQLTypeTester.new(assignment, current_user: admin_user) }
 
+  let(:assignment_visibility) do
+    AssignmentVisibility::AssignmentVisibilityService.assignments_with_user_visibilities(
+      course, [assignment]
+    )[assignment.id].map(&:to_s)
+  end
+
   it "works" do
     expect(assignment_type.resolve("_id")).to eq assignment.id.to_s
     expect(assignment_type.resolve("name")).to eq assignment.name
@@ -62,6 +68,9 @@ describe Types::AssignmentType do
     expect(assignment_type.resolve("postManually")).to eq assignment.post_manually?
     expect(assignment_type.resolve("published")).to eq assignment.published?
     expect(assignment_type.resolve("importantDates")).to eq assignment.important_dates
+    expect(assignment_type.resolve("isNewQuiz")).to eq assignment.quiz_lti?
+    expect(assignment_type.resolve("muted")).to eq assignment.muted?
+    expect(assignment_type.resolve("hasRubric")).to eq assignment.active_rubric_association?
   end
 
   describe "graded_submissions_exist" do
@@ -177,6 +186,7 @@ describe Types::AssignmentType do
 
     it "is not returned if the association is soft-deleted" do
       @rubric_association.destroy!
+      expect(assignment_type.resolve("rubric { _id }")).to be_nil
       expect(assignment_type.resolve("rubricAssociation { _id }")).to be_nil
     end
   end
@@ -322,7 +332,7 @@ describe Types::AssignmentType do
 
   context "description" do
     before do
-      assignment.update description: %(Hi <img src="/courses/#{course.id}/files/12/download"<h1>Content</h1>)
+      assignment.update(description: %(Hi <img src="/courses/#{course.id}/files/12/download"<h1>Content</h1>), saving_user: teacher)
     end
 
     it "includes description when lock settings allow" do
@@ -340,7 +350,7 @@ describe Types::AssignmentType do
     end
 
     it "works for assignments in public courses" do
-      course.update! is_public: true
+      course.update!(is_public: true, saving_user: teacher)
       expect(
         assignment_type.resolve(
           "description",
@@ -357,10 +367,10 @@ describe Types::AssignmentType do
     end
 
     it "tags attachments with location when file_association_access is enabled" do
-      assignment_type =  GraphQLTypeTester.new(assignment, current_user: student, domain_root_account: course.root_account)
+      assignment_type =  GraphQLTypeTester.new(assignment, current_user: teacher, domain_root_account: course.root_account)
       course.root_account.enable_feature!(:file_association_access)
       attachment = attachment_model(context: course)
-      assignment.update(description: "<img src='/courses/#{course.id}/files/#{attachment.id}/download'>")
+      assignment.update(description: "<img src='/courses/#{course.id}/files/#{attachment.id}/download'>", saving_user: teacher)
       expect(
         assignment_type.resolve("description", request: ActionDispatch::TestRequest.create)
       ).to include "http://test.host/courses/#{course.id}/files/#{attachment.id}/download?location=#{assignment.asset_string}"
@@ -384,15 +394,27 @@ describe Types::AssignmentType do
   end
 
   describe "gradingStandard" do
-    it "returns the grading standard" do
-      grading_standard = course.grading_standards.create!(title: "Win/Lose", data: [["Winner", 0.94], ["Loser", 0]])
-      assignment.update(grading_type: "letter_grade", grading_standard_id: grading_standard.id)
-      assignment.save!
-      expect(assignment_type.resolve("gradingStandard { title }")).to eq grading_standard.title
+    context "is set" do
+      before do
+        @grading_standard = course.grading_standards.create!(title: "Win/Lose", data: [["Winner", 0.94], ["Loser", 0]])
+        assignment.update(grading_type: "letter_grade", grading_standard_id: @grading_standard.id)
+        assignment.save!
+      end
+
+      it "returns the grading standard id" do
+        expect(assignment_type.resolve("gradingStandardId")).to eq @grading_standard.id.to_s
+      end
+
+      it "returns the grading standard" do
+        expect(assignment_type.resolve("gradingStandard { title }")).to eq @grading_standard.title
+      end
     end
 
-    it "returns null if no grading standard is set" do
-      expect(assignment_type.resolve("gradingStandard { title }")).to be_nil
+    context "is not set" do
+      it "returns null if no grading standard is set" do
+        expect(assignment_type.resolve("gradingStandardId")).to be_nil
+        expect(assignment_type.resolve("gradingStandard { title }")).to be_nil
+      end
     end
   end
 
@@ -536,21 +558,17 @@ describe Types::AssignmentType do
       end
 
       it "returns submissions only for the given section" do
-        section1_submission_ids = assignment_type.resolve(<<~GQL, current_user: teacher)
-          submissionsConnection(filter: {sectionIds: [#{section1.id}]}) {
+        gql = "submissionsConnection(filter: {sectionIds: [#{section1.id}]}) {
             edges { node { _id } }
-          }
-        GQL
+          }"
+        section1_submission_ids = assignment_type.resolve(gql, current_user: teacher)
         expect(section1_submission_ids.map(&:to_i)).to contain_exactly(@section1_student_submission.id)
       end
 
       it "respects visibility for limited teachers" do
         teacher.enrollments.first.update! course_section: section2,
                                           limit_privileges_to_course_section: true
-
-        submissions = assignment_type.resolve(<<~GQL, current_user: teacher)
-          submissionsConnection { nodes { _id } }
-        GQL
+        submissions = assignment_type.resolve("submissionsConnection { nodes { _id } }", current_user: teacher)
 
         expect(submissions).not_to include @section1_student_submission.id.to_s
         expect(submissions).to include @section2_student_submission.id.to_s
@@ -868,6 +886,172 @@ describe Types::AssignmentType do
     end
   end
 
+  describe "lti_asset_processors_connection" do
+    let(:assignment) { course.assignments.create! }
+    let(:course) { Course.create!(workflow_state: "available") }
+    let(:student) { course.enroll_user(User.create!, "StudentEnrollment", enrollment_state: "active").user }
+    let(:teacher) { course.enroll_user(User.create!, "TeacherEnrollment", enrollment_state: "active").user }
+
+    context "when lti_asset_processor feature flag is disabled" do
+      before { course.root_account.disable_feature!(:lti_asset_processor) }
+
+      it "returns null" do
+        resolver = GraphQLTypeTester.new(assignment, current_user: teacher)
+        expect(resolver.resolve("ltiAssetProcessorsConnection { edges { node { _id } } }")).to be_nil
+      end
+    end
+
+    context "when user has manage_grades permission" do
+      let(:context) { { current_user: teacher } }
+
+      it "returns lti asset processors" do
+        asset_processor = lti_asset_processor_model(assignment:)
+        resolver = GraphQLTypeTester.new(assignment, context)
+        result = resolver.resolve("ltiAssetProcessorsConnection { edges { node { _id } } }")
+        expect(result).to eq([asset_processor.id.to_s])
+      end
+
+      it "returns empty collection when no asset processors exist" do
+        resolver = GraphQLTypeTester.new(assignment, context)
+        result = resolver.resolve("ltiAssetProcessorsConnection { edges { node { _id } } }")
+        expect(result).to eq([])
+      end
+    end
+
+    context "when user does not have manage_grades permission" do
+      let(:context) { { current_user: student } }
+      let!(:asset_processor) { lti_asset_processor_model(assignment:) }
+
+      context "when student can read their own grade" do
+        it "returns lti asset processors" do
+          allow_any_instance_of(Submission).to receive(:user_can_read_grade?).with(student).and_return(true)
+
+          resolver = GraphQLTypeTester.new(assignment, context)
+          result = resolver.resolve("ltiAssetProcessorsConnection { edges { node { _id } } }")
+          expect(result).to eq([asset_processor.id.to_s])
+        end
+      end
+
+      context "when student cannot read their own grade" do
+        it "returns null" do
+          allow_any_instance_of(Submission).to receive(:user_can_read_grade?).with(student).and_return(false)
+
+          resolver = GraphQLTypeTester.new(assignment, context)
+          expect(resolver.resolve("ltiAssetProcessorsConnection { edges { node { _id } } }")).to be_nil
+        end
+      end
+    end
+  end
+
+  describe "provisional_grading_locked" do
+    let(:moderated_assignment) do
+      course.assignments.create!(
+        title: "moderated assignment",
+        moderated_grading: true,
+        grader_count: 2,
+        final_grader: teacher
+      )
+    end
+
+    let(:moderated_assignment_type) { GraphQLTypeTester.new(moderated_assignment, current_user: teacher) }
+
+    context "when user is a student" do
+      it "returns false" do
+        student_type = GraphQLTypeTester.new(moderated_assignment, current_user: student)
+        expect(student_type.resolve("provisionalGradingLocked")).to be false
+      end
+    end
+
+    context "when user is the final grader" do
+      it "returns false" do
+        expect(moderated_assignment_type.resolve("provisionalGradingLocked")).to be false
+      end
+    end
+
+    context "when grades are published" do
+      it "returns false" do
+        other_teacher = teacher_in_course(course:, active_all: true).user
+        other_teacher_type = GraphQLTypeTester.new(moderated_assignment, current_user: other_teacher)
+
+        moderated_assignment.update!(grades_published_at: Time.now.utc)
+
+        expect(other_teacher_type.resolve("provisionalGradingLocked")).to be false
+      end
+    end
+
+    context "when user is already a provisional grader" do
+      it "returns false" do
+        other_teacher = teacher_in_course(course:, active_all: true).user
+        other_teacher_type = GraphQLTypeTester.new(moderated_assignment, current_user: other_teacher)
+
+        moderated_assignment.moderation_graders.create!(user: other_teacher, anonymous_id: "abcde")
+
+        expect(other_teacher_type.resolve("provisionalGradingLocked")).to be false
+      end
+    end
+
+    context "when grader limit is not reached" do
+      it "returns false" do
+        other_teacher = teacher_in_course(course:, active_all: true).user
+        other_teacher_type = GraphQLTypeTester.new(moderated_assignment, current_user: other_teacher)
+
+        expect(other_teacher_type.resolve("provisionalGradingLocked")).to be false
+      end
+    end
+
+    context "when grader limit is reached" do
+      it "returns true for a teacher who is not already a grader" do
+        grader1 = teacher_in_course(course:, active_all: true).user
+        grader2 = teacher_in_course(course:, active_all: true).user
+        extra_teacher = teacher_in_course(course:, active_all: true).user
+
+        moderated_assignment.moderation_graders.create!(user: grader1, anonymous_id: "abcde")
+        moderated_assignment.moderation_graders.create!(user: grader2, anonymous_id: "fghij")
+
+        extra_teacher_type = GraphQLTypeTester.new(moderated_assignment, current_user: extra_teacher)
+        expect(extra_teacher_type.resolve("provisionalGradingLocked")).to be true
+      end
+    end
+  end
+
+  describe "grading_role" do
+    context "when user does not have grading permissions" do
+      it "returns nil" do
+        expect(assignment_type.resolve("gradingRole")).to be_nil
+      end
+    end
+
+    context "when user has grading permissions" do
+      let(:moderated_assignment) do
+        course.assignments.create!(
+          title: "moderated assignment",
+          moderated_grading: true,
+          grader_count: 2,
+          final_grader: teacher
+        )
+      end
+
+      let(:moderated_assignment_type) { GraphQLTypeTester.new(moderated_assignment, current_user: teacher) }
+
+      it "returns 'moderator' when user is the final grader and grades are not published" do
+        expect(moderated_assignment_type.resolve("gradingRole")).to eq "moderator"
+      end
+
+      it "returns 'provisional_grader' when user is not the final grader and grades are not published" do
+        other_teacher = teacher_in_course(course:, active_all: true).user
+        other_teacher_assignment_type = GraphQLTypeTester.new(moderated_assignment, current_user: other_teacher)
+
+        expect(other_teacher_assignment_type.resolve("gradingRole")).to eq "provisional_grader"
+      end
+
+      it "returns 'grader' when grades are published" do
+        moderated_assignment.update!(grades_published_at: Time.now.utc)
+
+        expect(moderated_assignment_type.resolve("gradingRole")).to eq "grader"
+      end
+    end
+  end
+
   describe "restrictQuantitativeData" do
     it "returns false when restrictQuantitativeData is off" do
       expect(
@@ -952,7 +1136,7 @@ describe Types::AssignmentType do
         end
 
         it "checkpoints returns the points possible" do
-          expect(assignment_type.resolve("checkpoints {pointsPossible}")).to match_array [@c1.points_possible, @c2.points_possible]
+          expect(assignment_type.resolve("checkpoints {pointsPossible}")).to eq [@c1.points_possible, @c2.points_possible]
         end
 
         it "checkpoints returns the due at" do
@@ -1202,7 +1386,7 @@ describe Types::AssignmentType do
     end
 
     def format_timestamps(timestamp)
-      timestamp.map { |t| t&.strftime("%Y-%m-%dT%H:%M:%SZ") } # rubocop:disable Specs/NoStrftime
+      timestamp.map { |t| t&.strftime("%Y-%m-%dT%H:%M:%SZ") }
     end
 
     def sorted_results(field, sort_by, direction = "ascending")
@@ -1340,6 +1524,538 @@ describe Types::AssignmentType do
           result = resolver.resolve("anonymousStudentIdentities {anonymousId}")
           expect(result).to match_array(assignment.submissions.pluck(:anonymous_id))
         end
+      end
+    end
+  end
+
+  describe "assignmentVisibility" do
+    it "returns assignment visiblity for teachers" do
+      expect(teacher_assignment_type.resolve("assignmentVisibility")).to eq assignment_visibility
+    end
+
+    it "returns nil as assignment visiblity for non-authorized users" do
+      expect(assignment_type.resolve("assignmentVisibility")).to be_nil
+    end
+  end
+
+  describe "module_items" do
+    let_once(:module_1) { course.context_modules.create!(name: "module 1") }
+    let_once(:module_2) { course.context_modules.create!(name: "module 2") }
+
+    let(:regular_assignment) do
+      assignment = course.assignments.create!(
+        title: "regular assignment",
+        submission_types: "online_text_entry"
+      )
+      module_1.add_item(type: "assignment", id: assignment.id)
+      assignment
+    end
+
+    let(:multi_module_assignment) do
+      assignment = course.assignments.create!(
+        title: "multi module assignment",
+        submission_types: "online_text_entry,online_upload"
+      )
+      module_1.add_item(type: "assignment", id: assignment.id)
+      module_2.add_item(type: "assignment", id: assignment.id)
+      assignment
+    end
+
+    let(:quiz_assignment) do
+      quiz = course.quizzes.create!(title: "test quiz")
+      quiz.publish!
+      module_1.add_item(type: "quiz", id: quiz.id)
+      quiz.assignment
+    end
+
+    let(:discussion_assignment) do
+      discussion = course.discussion_topics.create!(
+        title: "test discussion",
+        assignment: course.assignments.create!
+      )
+      module_1.add_item(type: "discussion_topic", id: discussion.id)
+      discussion.assignment
+    end
+
+    let(:orphaned_assignment) do
+      course.assignments.create!(title: "orphaned assignment")
+    end
+
+    it "returns module items for regular assignment" do
+      resolver = GraphQLTypeTester.new(regular_assignment, current_user: teacher)
+      expect(resolver.resolve("moduleItems { _id }")).to eq(regular_assignment.context_module_tags.map { |tag| tag.id.to_s })
+      expect(resolver.resolve("moduleItems { position }")).to eq(regular_assignment.context_module_tags.map(&:position))
+      expect(resolver.resolve("moduleItems { content { type } }")).to eq ["Assignment"]
+      expect(resolver.resolve("moduleItems { module { _id } }")).to eq [module_1.id.to_s]
+    end
+
+    it "returns module items for quiz assignment" do
+      resolver = GraphQLTypeTester.new(quiz_assignment, current_user: teacher)
+      expect(resolver.resolve("moduleItems { _id }")).to eq(quiz_assignment.quiz.context_module_tags.map { |tag| tag.id.to_s })
+      expect(resolver.resolve("moduleItems { position }")).to eq(quiz_assignment.quiz.context_module_tags.map(&:position))
+      expect(resolver.resolve("moduleItems { content { type } }")).to eq ["Quizzes::Quiz"]
+      expect(resolver.resolve("moduleItems { module { _id } }")).to eq [module_1.id.to_s]
+    end
+
+    it "returns module items for discussion assignment" do
+      resolver = GraphQLTypeTester.new(discussion_assignment, current_user: teacher)
+      expect(resolver.resolve("moduleItems { _id }")).to eq(discussion_assignment.discussion_topic.context_module_tags.map { |tag| tag.id.to_s })
+      expect(resolver.resolve("moduleItems { position }")).to eq(discussion_assignment.discussion_topic.context_module_tags.map(&:position))
+      expect(resolver.resolve("moduleItems { content { type } }")).to eq ["DiscussionTopic"]
+      expect(resolver.resolve("moduleItems { module { _id } }")).to eq [module_1.id.to_s]
+    end
+
+    it "returns empty array when assignment is not in any module" do
+      resolver = GraphQLTypeTester.new(orphaned_assignment, current_user: teacher)
+      module_items = resolver.resolve("moduleItems { id }")
+
+      expect(module_items).to eq []
+    end
+
+    it "returns multiple module items for an assignment in multiple modules" do
+      resolver = GraphQLTypeTester.new(multi_module_assignment, current_user: teacher)
+
+      expect(resolver.resolve("moduleItems { _id }")).to eq(multi_module_assignment.context_module_tags.map { |tag| tag.id.to_s })
+      expect(resolver.resolve("moduleItems { position }")).to eq(multi_module_assignment.context_module_tags.map(&:position))
+      expect(resolver.resolve("moduleItems { content { type } }")).to eq ["Assignment", "Assignment"]
+      expect(resolver.resolve("moduleItems { module { _id } }")).to eq [module_1.id.to_s, module_2.id.to_s]
+    end
+  end
+
+  describe "assigned_students" do
+    let(:regular_assignment) do
+      course.assignments.create!(
+        title: "regular assignment",
+        submission_types: "online_text_entry"
+      )
+    end
+
+    let_once(:student2) do
+      user = user_factory(name: "First Last", account: @account)
+      student_in_course(course:, user:, active_all: true).user
+    end
+
+    let_once(:fake_student) { course.student_view_student }
+
+    it "returns students with assignment visibility when user has :manage_grades permission" do
+      resolver = GraphQLTypeTester.new(regular_assignment, current_user: teacher)
+      expect(resolver.resolve("assignedStudents { nodes { _id } }")).to match_array [student.id.to_s, student2.id.to_s]
+    end
+
+    it "returns nil when user doesn't have :manage_grades permission" do
+      resolver = GraphQLTypeTester.new(regular_assignment, current_user: student)
+      expect(resolver.resolve("assignedStudents { nodes { _id } }")).to be_nil
+    end
+
+    it "doesn't include fake students" do
+      resolver = GraphQLTypeTester.new(regular_assignment, current_user: teacher)
+      expect(resolver.resolve("assignedStudents { nodes { _id } }")).not_to include(fake_student.id.to_s)
+    end
+
+    it "filters by search term" do
+      resolver = GraphQLTypeTester.new(regular_assignment, current_user: teacher)
+      expect(resolver.resolve("assignedStudents (filter: { searchTerm: \"First\" }) { edges { node { name } } }")).to include(student2.name)
+    end
+
+    it "raises an error if search term is too short" do
+      resolver = GraphQLTypeTester.new(regular_assignment, current_user: teacher)
+      expect_error = "search term must be at least"
+      expect do
+        resolver.resolve("assignedStudents (filter: { searchTerm: \"a\" }) { edges { node { name } } }")
+      end.to raise_error(GraphQLTypeTester::Error, /#{Regexp.escape(expect_error)}/)
+    end
+
+    it "only returns students who have visibility for the assignment" do
+      create_adhoc_override_for_assignment(regular_assignment, student2)
+      regular_assignment.update!(only_visible_to_overrides: true)
+      resolver = GraphQLTypeTester.new(regular_assignment, current_user: teacher)
+      result = resolver.resolve("assignedStudents { nodes { _id } }")
+      expect(result).to eq [student2.id.to_s]
+      expect(result).not_to include(student.id.to_s)
+    end
+  end
+
+  describe "graderIdentitiesConnection" do
+    before(:once) do
+      @admin = account_admin_user(account: @account, name: "Admin")
+      @grader_teacher = user_factory(active_all: true, name: "Grader Teacher")
+      @student = user_factory(active_all: true, name: "Student")
+      @moderator = user_factory(active_all: true, name: "Moderator")
+      @course = course_factory(active_all: true)
+      @course.enroll_teacher(@grader_teacher, enrollment_state: "active")
+      @course.enroll_student(@student, enrollment_state: "active")
+      @course.enroll_teacher(@moderator, enrollment_state: "active")
+
+      @assignment = @course.assignments.create!(name: "assignment")
+
+      @moderated_assignment = @course.assignments.create!(
+        name: "moderated assignment",
+        moderated_grading: true,
+        grader_count: 2,
+        final_grader: @moderator
+      )
+      @moderated_assignment.grade_student(@student, grader: @grader_teacher, provisional: true, score: 10)
+      @moderated_assignment.grade_student(@student, grader: @moderator, provisional: true, score: 20)
+    end
+
+    def type(assignment, current_user)
+      GraphQLTypeTester.new(assignment, current_user:)
+    end
+
+    it "returns nil for non-moderated assignments" do
+      res = type(@assignment, @moderator).resolve("graderIdentitiesConnection { nodes { name } }")
+      expect(res).to be_nil
+    end
+
+    it "returns nil for non-authorized users" do
+      res = type(@moderated_assignment, @student).resolve("graderIdentitiesConnection { nodes { name } }")
+      expect(res).to be_nil
+    end
+
+    %w[admin moderator grader_teacher].each do |user_type|
+      it "returns all provisional grades for #{user_type}s" do
+        user = instance_variable_get("@#{user_type}")
+        res = type(@moderated_assignment, user).resolve("graderIdentitiesConnection { nodes { name } }")
+        expect(res).to match_array(["Moderator", "Grader Teacher"])
+      end
+    end
+
+    context "when grader names are anonymous to final grader" do
+      before(:once) do
+        @moderated_assignment.update!(grader_names_visible_to_final_grader: false)
+      end
+
+      it "final grader sees anonymous names" do
+        res = type(@moderated_assignment, @moderator).resolve("graderIdentitiesConnection { nodes { name } }")
+        expect(res).to eq ["Grader 1", "Grader 2"]
+      end
+
+      it "provisional grader sees non-anonymous names" do
+        res = type(@moderated_assignment, @grader_teacher).resolve("graderIdentitiesConnection { nodes { name } }")
+        expect(res).not_to eq ["Grader 1", "Grader 2"]
+        expect(res).to match_array(["Moderator", "Grader Teacher"])
+      end
+    end
+
+    shared_examples "grader name visibility" do
+      it "final grader sees non-anonymous names" do
+        res = type(@moderated_assignment, @moderator).resolve("graderIdentitiesConnection { nodes { name } }")
+
+        expect(res).not_to eq ["Grader 1", "Grader 2"]
+        expect(res).to match_array(["Moderator", "Grader Teacher"])
+      end
+
+      it "provisional grader sees anonymous names" do
+        res = type(@moderated_assignment, @grader_teacher).resolve("graderIdentitiesConnection { nodes { name } }")
+        expect(res).to eq ["Grader 1", "Grader 2"]
+      end
+    end
+
+    context "when grader comments are anonymous to graders" do
+      before(:once) do
+        @moderated_assignment.update!(grader_comments_visible_to_graders: false)
+      end
+
+      it_behaves_like "grader name visibility"
+    end
+
+    context "when grader names are anonymous to graders" do
+      before(:once) do
+        @moderated_assignment.update!(graders_anonymous_to_graders: true)
+      end
+
+      it_behaves_like "grader name visibility"
+    end
+  end
+
+  describe "assignedToDates field" do
+    it "includes assignment overrides when present" do
+      override = assignment_override_model(assignment:, due_at: 2.weeks.from_now)
+      override.assignment_override_students.build(user: student)
+      override.save!
+
+      result = assignment_type.resolve("assignedToDates { id dueAt title base }")
+      expect(result).to be_an(Array)
+      expect(result.length).to eq(1)
+    end
+  end
+
+  describe "N+1 query prevention" do
+    it "prevents N+1 queries when accessing assignment overrides and dates" do
+      # Create assignments with context modules
+      module1 = course.context_modules.create!(name: "Module 1")
+      assignments = []
+      5.times do |i|
+        assignment = course.assignments.create!(title: "Assignment #{i}")
+        assignment.context_module_tags.create!(context_module: module1, context: course, tag_type: "context_module")
+        assignments << assignment
+      end
+
+      # Create some overrides
+      module1.assignment_overrides.create!
+
+      # Build GraphQL query that accesses fields that could cause N+1 queries
+      query = <<~GQL
+        query {
+          course(id: "#{course.id}") {
+            assignmentsConnection {
+              nodes {
+                id
+                visibleToEveryone
+                assignmentOverrides {
+                  nodes {
+                    id
+                  }
+                }
+              }
+            }
+          }
+        }
+      GQL
+
+      # Track N+1 queries to module_ids/assignment_context_modules
+      module_query_count = 0
+      override_query_count = 0
+
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _start, _finish, _id, payload|
+        # Check for module_ids N+1 queries
+        if /FROM\s+["`]?context_modules["`]?\s+WHERE.*context_modules\.workflow_state.*context_modules\.id.*IN.*SELECT.*context_module_id/i.match?(payload[:sql])
+          module_query_count += 1
+        end
+        # Check for assignment override N+1 queries
+        if /FROM\s+["`]?assignment_overrides["`]?\s+WHERE.*assignment_overrides\.assignment_id.*LIMIT\s+1/i.match?(payload[:sql])
+          override_query_count += 1
+        end
+      end
+
+      # Execute the GraphQL query
+      result = CanvasSchema.execute(query, context: { current_user: teacher, request: ActionDispatch::TestRequest.create })
+
+      # Should be bulk loading, not N+1 queries
+      expect(module_query_count).to be <= 1
+      expect(override_query_count).to be <= 1
+
+      # Verify the query succeeded
+      expect(result["errors"]).to be_nil
+      expect(result.dig("data", "course", "assignmentsConnection", "nodes")).to be_present
+
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+    end
+
+    it "prevents N+1 queries when accessing overridden date fields (OverrideAssignmentLoader)" do
+      # Create multiple assignments with different due dates
+      assignments = []
+      5.times do |i|
+        assignment = course.assignments.create!(
+          title: "Assignment #{i}",
+          due_at: (i + 1).days.from_now,
+          lock_at: (i + 2).days.from_now,
+          unlock_at: i.days.from_now
+        )
+        assignments << assignment
+      end
+
+      # Create some overrides that would trigger the loader logic
+      assignments.first.assignment_overrides.create!(
+        due_at: 1.week.from_now,
+        set_type: "CourseSection",
+        set_id: course.course_sections.first.id
+      )
+
+      # Build GraphQL query that accesses overridden date fields
+      query = <<~GQL
+        query {
+          course(id: "#{course.id}") {
+            assignmentsConnection {
+              nodes {
+                _id
+                dueAt
+                lockAt
+                unlockAt
+              }
+            }
+          }
+        }
+      GQL
+
+      # Track queries that would indicate N+1 issues in override calculations
+      override_query_count = 0
+      student_query_count = 0
+
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _start, _finish, _id, payload|
+        sql = payload[:sql]
+
+        # Check for individual assignment override queries (N+1 pattern)
+        if /assignment_overrides.*WHERE.*assignment_id.*= \?.*LIMIT/i.match?(sql) ||
+           /assignment_overrides.*WHERE.*assignment_overrides\.assignment_id IN \(\?\)/i.match?(sql)
+          override_query_count += 1
+        end
+
+        # Check for individual assignment override student queries (N+1 pattern)
+        if /assignment_override_students.*assignment_override_id.*= \?/i.match?(sql)
+          student_query_count += 1
+        end
+      end
+
+      # Execute the GraphQL query
+      result = CanvasSchema.execute(query, context: { current_user: teacher, request: ActionDispatch::TestRequest.create })
+
+      # Should use bulk loading from OverrideAssignmentLoader, not individual queries per assignment
+      expect(override_query_count).to be <= 2, "Expected ≤2 bulk override queries, got #{override_query_count} (indicates N+1)"
+      expect(student_query_count).to be <= 2, "Expected ≤2 bulk student queries, got #{student_query_count} (indicates N+1)"
+
+      # Verify the query succeeded and returned data
+      expect(result["errors"]).to be_nil
+      expect(result.dig("data", "course", "assignmentsConnection", "nodes")).to be_present
+      expect(result.dig("data", "course", "assignmentsConnection", "nodes").length).to eq 5
+
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+    end
+  end
+
+  describe "allocation_rules_connection" do
+    let(:assignment_with_peer_reviews) do
+      course.assignments.create!(
+        title: "Peer Review Assignment",
+        points_possible: 10,
+        submission_types: ["online_text_entry"],
+        peer_reviews: true,
+        peer_review_count: 2
+      )
+    end
+
+    let(:student1) { student_in_course(course:, active_all: true).user }
+    let(:student2) { student_in_course(course:, active_all: true).user }
+    let(:student3) { student_in_course(course:, active_all: true).user }
+    let(:ta) { ta_in_course(course:, active_all: true).user }
+    let(:observer) { observer_in_course(course:, active_all: true).user }
+
+    before do
+      course.enable_feature!(:peer_review_allocation_and_grading)
+
+      @allocation_rule_1 = AllocationRule.create!(
+        course:,
+        assignment: assignment_with_peer_reviews,
+        assessor: student1,
+        assessee: student2,
+        must_review: true,
+        review_permitted: true,
+        applies_to_assessor: true
+      )
+
+      @allocation_rule_2 = AllocationRule.create!(
+        course:,
+        assignment: assignment_with_peer_reviews,
+        assessor: student2,
+        assessee: student3,
+        must_review: true,
+        review_permitted: true,
+        applies_to_assessor: true
+      )
+      @teacher_assignment_type = GraphQLTypeTester.new(assignment_with_peer_reviews, current_user: teacher)
+      @ta_assignment_type = GraphQLTypeTester.new(assignment_with_peer_reviews, current_user: ta)
+      @student_assignment_type = GraphQLTypeTester.new(assignment_with_peer_reviews, current_user: student1)
+      @observer_assignment_type = GraphQLTypeTester.new(assignment_with_peer_reviews, current_user: observer)
+    end
+
+    context "when user has grading permissions" do
+      it "returns allocation rules connection for teachers" do
+        result = @teacher_assignment_type.resolve("allocationRulesConnection { nodes { _id } }")
+
+        expect(result).to eq([@allocation_rule_1.id.to_s, @allocation_rule_2.id.to_s])
+      end
+
+      it "allows access to nested assessor and assessee information" do
+        assessors = @teacher_assignment_type.resolve("allocationRulesConnection { nodes { assessor { _id } } }")
+        assessees = @teacher_assignment_type.resolve("allocationRulesConnection { nodes { assessee { _id } } }")
+
+        expect(assessors).to eq([@allocation_rule_1.assessor.id.to_s, @allocation_rule_2.assessor.id.to_s])
+        expect(assessees).to eq([@allocation_rule_1.assessee.id.to_s, @allocation_rule_2.assessee.id.to_s])
+      end
+
+      it "allows TAs with grading permissions to access allocation rules" do
+        result = @ta_assignment_type.resolve("allocationRulesConnection { nodes { _id } }")
+
+        expect(result).to eq([@allocation_rule_1.id.to_s, @allocation_rule_2.id.to_s])
+      end
+
+      it "paginates results" do
+        expect(@teacher_assignment_type.resolve("allocationRulesConnection (first: 1) { edges { node { _id } } }").length).to eq 1
+        expect(@teacher_assignment_type.resolve("allocationRulesConnection (first: 1) { pageInfo { hasNextPage } }")).to be true
+        expect(@teacher_assignment_type.resolve("allocationRulesConnection (first: 2) { edges { node { _id } } }").length).to eq 2
+        expect(@teacher_assignment_type.resolve("allocationRulesConnection (first: 2) { pageInfo { hasNextPage } }")).to be false
+      end
+    end
+
+    context "when user lacks grading permissions" do
+      it "returns nil for students" do
+        result = @student_assignment_type.resolve("allocationRulesConnection { nodes { _id } }")
+
+        expect(result).to be_nil
+      end
+
+      it "returns nil for observers" do
+        result = @observer_assignment_type.resolve("allocationRulesConnection { nodes { _id } }")
+
+        expect(result).to be_nil
+      end
+    end
+
+    context "when feature flag is disabled" do
+      before do
+        course.disable_feature!(:peer_review_allocation_and_grading)
+      end
+
+      it "returns nil even for teachers" do
+        result = @teacher_assignment_type.resolve("allocationRulesConnection { nodes { _id } }")
+
+        expect(result).to be_nil
+      end
+    end
+
+    context "when peer reviews are disabled" do
+      let(:assignment_without_peer_reviews) do
+        course.assignments.create!(
+          title: "Regular Assignment",
+          points_possible: 10,
+          submission_types: ["online_text_entry"],
+          peer_reviews: false
+        )
+      end
+
+      it "returns nil even for teachers" do
+        peer_reviews_disabled_type = GraphQLTypeTester.new(assignment_without_peer_reviews, current_user: teacher)
+        result = peer_reviews_disabled_type.resolve("allocationRulesConnection { nodes { _id } }")
+
+        expect(result).to be_nil
+      end
+    end
+
+    context "when assignment has no allocation rules" do
+      let(:empty_assignment) do
+        course.assignments.create!(
+          title: "Empty Peer Review Assignment",
+          points_possible: 10,
+          submission_types: ["online_text_entry"],
+          peer_reviews: true
+        )
+      end
+
+      it "returns empty connection" do
+        empty_type = GraphQLTypeTester.new(empty_assignment, current_user: teacher)
+        result = empty_type.resolve("allocationRulesConnection { nodes { _id } }")
+
+        expect(result).to be_empty
+      end
+    end
+
+    context "with deleted allocation rules" do
+      it "only returns active allocation rules" do
+        AllocationRule.first.destroy
+        result = @teacher_assignment_type.resolve("allocationRulesConnection { nodes { workflowState } }")
+
+        expect(result.size).to eq 1
+        expect(result.first).to eq "active"
       end
     end
   end

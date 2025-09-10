@@ -102,14 +102,24 @@ new_quizzes_report_failed_duplicates:
   display_name: Report failed duplicates to Sentry when importing New Quizzes
   description: If enabled, Canvas will report failed duplicates to Sentry
   applies_to: SiteAdmin
-hide_quiz_migration_text_no_question_warning:
-  state: hidden
-  display_name: Hide Text No Question has moved to a Stimulus warning after quiz migration
-  description: If enabled, the "Text No Question has moved to a Stimulus" warning will be hidden after quiz migration
-  applies_to: SiteAdmin
-  shadow: true
 new_quizzes_navigation_updates:
   display_name: New Quizzes Navigation Updates
   description: If enabled, New Quizzes will launch in a display type that includes breadcrumbs and left-side menu
+  state: hidden
+  applies_to: SiteAdmin
+new_quizzes_separators:
+  display_name: New Quizzes Separators
+  description: If enabled, users can set decimal and thousands separators for New Quizzes
+  state: allowed
+  applies_to: SiteAdmin
+new_quizzes_ai_quiz_generation:
+  display_name: AI Quiz Generation
+  description: If enabled, the "Generate With AI" button will appear, allowing AI-based quiz creation for institutions in the Early Adopter Program
+  state: hidden
+  shadow: true
+  applies_to: Course
+new_quizzes_scanning_youtube_links:
+  display_name: Scanning Youtube links in New Quizzes
+  description: Enabling the YouTube Migration - New Quizzes feature adds the scanning ability and the convert option on Youtube embeddings in New Quizzes.
   state: hidden
   applies_to: SiteAdmin

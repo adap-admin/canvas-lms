@@ -6,7 +6,7 @@ PATH
 GEM
   remote: https://rubygems.org/
   specs:
-    diff-lcs (1.6.1)
+    diff-lcs (1.6.2)
     rspec (3.13.0)
       rspec-core (~> 3.13.0)
       rspec-expectations (~> 3.13.0)
@@ -33,7 +33,7 @@ DEPENDENCIES
   stringify_ids!
 
 RUBY VERSION
-   ruby 3.3.3p89
+   ruby 3.4.1p0
 
 BUNDLED WITH
    2.6.7

@@ -28,10 +28,13 @@ export type Rubric = {
   title: string
   workflowState?: string
   unassessed?: boolean
+  canUpdateRubric?: boolean
   hasRubricAssociations?: boolean
 }
 
 export type RubricAssociation = {
+  associationType: 'Assignment' | 'Account' | 'Course'
+  associationId: string
   hidePoints: boolean
   hideScoreTotal: boolean
   useForGrading: boolean
@@ -79,7 +82,7 @@ export type RubricAssessmentData = {
   criterionId: string
   learningOutcomeId?: string
   comments: string
-  commentsEnabled: boolean
+  commentsEnabled?: boolean
   description: string
   ignoreForScoring?: boolean
   rubricSavedComments?: string[]
@@ -124,4 +127,16 @@ export type RubricImport = {
 export type RubricSubmissionUser = {
   name?: string
   avatarUrl?: string
+}
+
+export type RubricSelfAssessmentData = {
+  score: number
+  data: (Omit<RubricAssessmentData, 'points'> & {
+    criterion_id: string
+    points: {
+      text: string | undefined
+      valid: boolean
+      value: number | undefined
+    }
+  })[]
 }

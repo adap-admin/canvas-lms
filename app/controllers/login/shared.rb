@@ -38,7 +38,7 @@ module Login::Shared
             session[:return_to] = url
           elsif (target_account == domain_root_account) ||
                 (target_account && target_account != domain_root_account &&
-                pseudonym.works_for_account?(target_account, true))
+                pseudonym&.works_for_account?(target_account, true))
             token = SessionToken.new(pseudonym.global_id,
                                      current_user_id: pseudonym.global_user_id).to_s
             uri.query&.concat("&")
@@ -76,6 +76,8 @@ module Login::Shared
     redirect_to unknown_user_url || login_url
   end
 
+  def finalize_login(_user, _pseudonym); end
+
   def successful_login(user, pseudonym, otp_passed = false)
     reset_authenticity_token!
     Auditors::Authentication.record(pseudonym, "login")
@@ -106,18 +108,9 @@ module Login::Shared
     # there
     session.delete(:shown_instfs_pixel)
 
-    if pseudonym.account_id != @domain_root_account.id
-      # they have no reason to be at this account; send them to where they belong
-      if (session[:return_to].blank? || session[:return_to] == "/") &&
-         session[:oauth2].blank? &&
-         @domain_root_account.user_account_associations.where(user_id: pseudonym.user_id).none? &&
-         !@domain_root_account.grants_right?(user, :read)
-        return redirect_to dashboard_url(host: HostUrl.context_host(pseudonym.account, request.host_with_port), cross_domain_login: request.host_with_port)
-      end
-
-      flash[:notice] = t("You are logged in at %{institution1} using your credentials from %{institution2}",
-                         institution1: @domain_root_account.name,
-                         institution2: pseudonym.account.name)
+    # redirect if user shouldn’t be at this account; otherwise set flash notice
+    if redirect_if_wrong_account(user, pseudonym)
+      return
     end
 
     if pseudonym.account_id == Account.site_admin.id && Account.site_admin.delegated_authentication?
@@ -131,6 +124,8 @@ module Login::Shared
     session[:require_terms] = true if @domain_root_account.require_acceptance_of_terms?(user)
     @current_user = user
     @current_pseudonym = pseudonym
+
+    finalize_login(user, pseudonym)
 
     respond_to do |format|
       if (oauth = session[:oauth2])
@@ -192,6 +187,12 @@ module Login::Shared
     Canvas::LiveEvents.logged_out
     Lti::LogoutService.queue_callbacks(@current_pseudonym)
     super
+    session[:just_logged_out] = Time.now.utc if @current_pseudonym&.account&.feature_enabled?(:force_login_after_logout)
+  end
+
+  def force_login_after_logout?
+    t = session.delete(:just_logged_out)
+    t && t > 1.minute.ago
   end
 
   def forbid_on_files_domain
@@ -203,6 +204,7 @@ module Login::Shared
   end
 
   include PseudonymSessionsController
+
   def remember_me_cookie_domain
     otp_remember_me_cookie_domain
   end
@@ -211,24 +213,38 @@ module Login::Shared
     uri
   end
 
-  def need_email_verification?(unique_ids, auth_provider)
-    old_login_attribute = auth_provider.settings["old_login_attribute"]
-    if old_login_attribute.present? &&
-       auth_provider.login_attribute != old_login_attribute &&
-       unique_ids.is_a?(Hash) &&
-       unique_ids.key?(old_login_attribute) &&
-       unique_ids.key?(auth_provider.login_attribute)
-      pseudonym = @domain_root_account.pseudonyms.for_auth_configuration(unique_ids[old_login_attribute], auth_provider)
-      if pseudonym
-        pseudonym.begin_login_attribute_migration!(unique_ids)
-        redirect_to login_email_verify_show_url(d: CanvasSecurity.create_jwt({ i: pseudonym.id, e: pseudonym.email }, 15.minutes.from_now))
-        return true
+  private
+
+  def redirect_if_wrong_account(user, pseudonym)
+    return false if pseudonym.account_id == @domain_root_account.id
+
+    # they have no reason to be at this account; send them to where they belong
+    if (session[:return_to].blank? || session[:return_to] == "/") &&
+       session[:oauth2].blank? &&
+       @domain_root_account.user_account_associations.where(user_id: pseudonym.user_id).none? &&
+       !@domain_root_account.grants_right?(user, :read)
+
+      home_account_url = dashboard_url(
+        host: HostUrl.context_host(pseudonym.account, request.host_with_port),
+        cross_domain_login: request.host_with_port
+      )
+
+      respond_to do |format|
+        format.html { redirect_to home_account_url }
+        format.json { render json: { location: home_account_url }, status: :ok }
       end
+
+      return true
     end
+
+    flash[:notice] = t(
+      "You are logged in at %{institution1} using your credentials from %{institution2}",
+      institution1: @domain_root_account.name,
+      institution2: pseudonym.account.name
+    )
+
     false
   end
-
-  private
 
   def increment_statsd(counter, tags: {}, action: nil, reason: nil, authentication_provider: nil)
     action ||= params[:action]
@@ -239,7 +255,7 @@ module Login::Shared
     tags ||= {}
     tags = tags.reverse_merge({ auth_type:, domain: request.host })
 
-    tags[:target_auth_type] = target_provider.auth_type if target_provider
+    tags[:target_auth_type] = target_provider&.auth_type || auth_type
     tags[:auth_provider_id] = authentication_provider.global_id if authentication_provider
     tags[:reason] = reason if reason
 

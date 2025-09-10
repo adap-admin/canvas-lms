@@ -17,20 +17,18 @@
 # You should have received a copy of the GNU Affero General Public License along
 # with this program. If not, see <http://www.gnu.org/licenses/>.
 
-require "spec_helper"
-
-RSpec.describe Accessibility::Rules::HasLangEntryRule, type: :feature do
+describe Accessibility::Rules::HasLangEntryRule do
   def find_issues(elem, id)
     rule_class = self.class.described_class
-    if rule_class.test(elem)
+    rule = rule_class.new
+    if rule.test(elem).nil?
       []
     else
       [{
         rule_id: rule_class.id,
-        message: rule_class.message,
-        why: rule_class.why,
+        message: rule.message,
+        why: rule.why,
         link: rule_class.link,
-        link_text: rule_class.link_text,
         data: {
           id:
         }

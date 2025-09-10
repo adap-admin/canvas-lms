@@ -311,7 +311,7 @@ describe UsersController, type: :request do
     @context = @course
     attachment = attachment_model(context: @course, content_type: "application/pdf")
     attachment.root_account.enable_feature!(:file_association_access)
-    discussion_topic_model(message: "<img src='/users/#{@user.id}/files/#{attachment.id}' />")
+    discussion_topic_model(message: "<img src='/users/#{@user.id}/files/#{attachment.id}' />", user: @user)
 
     json = api_call(:get,
                     "/api/v1/users/activity_stream.json",
@@ -358,7 +358,7 @@ describe UsersController, type: :request do
   it "translates user content in discussion topic" do
     should_translate_user_content(@course) do |user_content|
       @context = @course
-      discussion_topic_model(message: user_content)
+      discussion_topic_model(message: user_content, user: @user)
       json = api_call(:get,
                       "/api/v1/users/activity_stream.json",
                       { controller: "users", action: "activity_stream", format: "json" })
@@ -369,7 +369,7 @@ describe UsersController, type: :request do
   it "translates user content in discussion topic without verifiers" do
     should_translate_user_content(@course, false) do |user_content|
       @context = @course
-      discussion_topic_model(message: user_content)
+      discussion_topic_model(message: user_content, user: @user)
       json = api_call(:get,
                       "/api/v1/users/activity_stream.json",
                       { controller: "users", action: "activity_stream", format: "json", no_verifiers: true })
@@ -436,7 +436,7 @@ describe UsersController, type: :request do
   it "translates user content in announcement messages" do
     should_translate_user_content(@course) do |user_content|
       @context = @course
-      announcement_model(message: user_content)
+      announcement_model(message: user_content, user: @user)
       json = api_call(:get,
                       "/api/v1/users/activity_stream.json",
                       { controller: "users", action: "activity_stream", format: "json" })
@@ -447,7 +447,7 @@ describe UsersController, type: :request do
   it "translates user content in announcement messages without verifiers" do
     should_translate_user_content(@course, false) do |user_content|
       @context = @course
-      announcement_model(message: user_content)
+      announcement_model(message: user_content, user: @user)
       json = api_call(:get,
                       "/api/v1/users/activity_stream.json",
                       { controller: "users", action: "activity_stream", format: "json", no_verifiers: true })
@@ -729,7 +729,8 @@ describe UsersController, type: :request do
         "license" => nil,
         "homeroom_course" => false,
         "course_color" => nil,
-        "friendly_name" => nil
+        "friendly_name" => nil,
+        "template" => false
       },
 
       "user" => {
@@ -874,7 +875,8 @@ describe UsersController, type: :request do
         "license" => nil,
         "homeroom_course" => false,
         "course_color" => nil,
-        "friendly_name" => nil
+        "friendly_name" => nil,
+        "template" => false
       },
 
       "user" => {

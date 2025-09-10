@@ -40,6 +40,7 @@ import {findCriterionMatchingRatingId, htmlEscapeCriteriaLongDescription} from '
 import {possibleString} from '../Points'
 import {OutcomeTag} from './OutcomeTag'
 import {SelfAssessmentComment} from './SelfAssessmentComment'
+import {useGetRubricOutcome} from './queries/useGetRubricOutcome'
 
 const I18n = createI18nScope('rubrics-assessment-tray')
 
@@ -77,6 +78,8 @@ export const ModernView = ({
   onUpdateAssessmentData,
   validationErrors,
 }: ModernViewProps) => {
+  const [selectedLearningOutcomeId, setSelectedLearningOutcomeId] = useState<string>()
+
   return (
     <View as="div" margin="0" overflowX="hidden">
       {criteria.map((criterion, index) => {
@@ -104,6 +107,8 @@ export const ModernView = ({
             rubricSavedComments={rubricSavedComments?.[criterion.id] ?? []}
             onUpdateAssessmentData={onUpdateAssessmentData}
             isFreeFormCriterionComments={isFreeFormCriterionComments}
+            selectedLearningOutcomeId={selectedLearningOutcomeId}
+            selectLearningOutcome={setSelectedLearningOutcomeId}
             validationErrors={validationErrors}
             submissionUser={submissionUser}
           />
@@ -127,6 +132,8 @@ type CriterionRowProps = {
   criterionSelfAssessment?: RubricAssessmentData
   selectedViewMode: ModernViewModes
   rubricSavedComments: string[]
+  selectedLearningOutcomeId?: string
+  selectLearningOutcome: (id: string | undefined) => void
   submissionUser?: RubricSubmissionUser
   onUpdateAssessmentData: (params: UpdateAssessmentData) => void
   validationErrors?: string[]
@@ -145,6 +152,8 @@ export const CriterionRow = ({
   criterionSelfAssessment,
   selectedViewMode,
   rubricSavedComments,
+  selectedLearningOutcomeId,
+  selectLearningOutcome,
   submissionUser,
   onUpdateAssessmentData,
   validationErrors,
@@ -186,6 +195,8 @@ export const CriterionRow = ({
       inputRef.current.focus()
     }
   }, [criterion.id, hasRatingValidationError, hasScoreValidationError, validationErrors])
+
+  const {data: outcome} = useGetRubricOutcome(selectedLearningOutcomeId)
 
   const updateAssessmentData = (params: Partial<UpdateAssessmentData>) => {
     const updatedCriterionAssessment: UpdateAssessmentData = {
@@ -229,6 +240,7 @@ export const CriterionRow = ({
     if (selectedViewMode === 'horizontal' && ratings.length <= 5) {
       return (
         <HorizontalButtonDisplay
+          hidePoints={hidePoints}
           isPreviewMode={isPreviewMode}
           isSelfAssessment={isSelfAssessment}
           ratings={ratings}
@@ -246,6 +258,7 @@ export const CriterionRow = ({
 
     return (
       <VerticalButtonDisplay
+        hidePoints={hidePoints}
         isPreviewMode={isPreviewMode}
         isSelfAssessment={isSelfAssessment}
         ratings={ratings}
@@ -261,9 +274,10 @@ export const CriterionRow = ({
 
   const pointsInputValue = pointsInput?.toString() ?? ''
   const totalPointsValue = criterion.points.toString()
-  const instructorPointsText = I18n.t(
-    'Instructor Points %{pointsInputValue} out of %{totalPointsValue}',
-    {pointsInputValue, totalPointsValue},
+  const pointsPrefix = isSelfAssessment ? I18n.t('Self Assessment') : I18n.t('Instructor')
+  const pointsLabelText = I18n.t(
+    '%{pointsPrefix} Points %{pointsInputValue} out of %{totalPointsValue}',
+    {pointsPrefix, pointsInputValue, totalPointsValue},
   )
 
   const grabFailedValidationMessage = () => {
@@ -291,11 +305,17 @@ export const CriterionRow = ({
         {!hidePoints && (
           <Flex data-testid="modern-view-out-of-points">
             <Flex.Item shouldGrow={true}>
-              {criterion.learningOutcomeId && <OutcomeTag displayName={criterion.description} />}
+              {criterion.learningOutcomeId && (
+                <OutcomeTag
+                  displayName={criterion.description}
+                  outcome={outcome}
+                  onClick={() => selectLearningOutcome(criterion.learningOutcomeId)}
+                />
+              )}
             </Flex.Item>
             <Flex.Item margin={isPreviewMode ? '0 0 0 x-small' : '0'}>
               {isPreviewMode ? (
-                <Text size="small" weight="bold" aria-label={instructorPointsText}>
+                <Text size="small" weight="bold" aria-label={pointsLabelText}>
                   {pointsInputValue}
                 </Text>
               ) : criterion.ignoreForScoring ? (
@@ -303,7 +323,7 @@ export const CriterionRow = ({
               ) : (
                 <TextInput
                   autoComplete="off"
-                  renderLabel={<ScreenReaderContent>{instructorPointsText}</ScreenReaderContent>}
+                  renderLabel={<ScreenReaderContent>{pointsLabelText}</ScreenReaderContent>}
                   placeholder="--"
                   width="3.375rem"
                   height="2.375rem"

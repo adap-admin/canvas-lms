@@ -52,17 +52,17 @@ describe "new login Sign In page" do
       f('[data-testid="username-input"]').send_keys("invalid@example.com")
       f('[data-testid="password-input"]').send_keys("wrongpassword123Ω")
       f('[data-testid="login-button"]').click
-      alert = fxpath("//*[contains(text(), 'Please verify your email or password and try again.')]")
-      expect(alert).to be_displayed
+      expect(fxpath("//*[text()='Please verify your email or password and try again.']")).to be_displayed
+      expect(f('[data-testid="password-input"]').attribute("value")).to eq("")
     end
 
     it "logs in with correct credentials and redirects" do
       user_with_pseudonym(
         active_user: true,
-        username: "test1@example.com",
+        username: "test@example.com",
         password: "correctpassword123"
       )
-      f('[data-testid="username-input"]').send_keys(@pseudonym.unique_id)
+      f('[data-testid="username-input"]').send_keys("test@example.com")
       f('[data-testid="password-input"]').send_keys("correctpassword123")
       f('[data-testid="login-button"]').click
       wait_for(method: :login_redirect) do
@@ -72,13 +72,13 @@ describe "new login Sign In page" do
       expect(f("#dashboard h1.screenreader-only").text).to eq("Dashboard")
     end
 
-    it "logs in with Remember Me checked" do
+    it "logs in with “Remember me” checked" do
       user_with_pseudonym(
         active_user: true,
-        username: "test2@example.com",
+        username: "test@example.com",
         password: "correctpassword123"
       )
-      f('[data-testid="username-input"]').send_keys(@pseudonym.unique_id)
+      f('[data-testid="username-input"]').send_keys("test@example.com")
       f('[data-testid="password-input"]').send_keys("correctpassword123")
       f('[data-testid="remember-me-checkbox"] + label').click
       f('[data-testid="login-button"]').click
@@ -89,12 +89,17 @@ describe "new login Sign In page" do
     end
 
     it "rejects login without CSRF token" do
+      user_with_pseudonym(
+        active_user: true,
+        username: "test@example.com",
+        password: "correctpassword123"
+      )
       driver.manage.delete_cookie("_csrf_token")
       f('[data-testid="username-input"]').send_keys("test@example.com")
       f('[data-testid="password-input"]').send_keys("correctpassword123")
       f('[data-testid="login-button"]').click
-      alert = fxpath("//*[contains(text(), 'Please verify your email or password and try again.')]")
-      expect(alert).to be_displayed
+      expect(fxpath("//*[text()='Please verify your email or password and try again.']")).to be_displayed
+      expect(f('[data-testid="password-input"]').attribute("value")).to eq("")
     end
   end
 
@@ -148,6 +153,63 @@ describe "new login Sign In page" do
       )
       expect(element_exists?("#new_login_safe_to_mount")).to be false
       expect(element_exists?('[data-testid="username-input"]')).to be false
+    end
+  end
+
+  describe "xss and weird character handling" do
+    let(:xss_string)             { %{" onmouseover="alert('xss')} }
+    let(:xss_string_with_script) { "<script>alert('xss')</script>" }
+    let(:weird_unicode)          { "string with 𝒲𝒺𝒾𝓇𝒹 chars 💣" }
+    let(:updated_login_logo)     { "canvas-logo@2x.png" }
+
+    before do
+      brand_config = BrandConfig.for(
+        # using the 2x image from public/images/login/ to avoid CORS issues
+        # this will trigger the helper to use the new login logo as it differs from the default
+        variables: { "ic-brand-Login-logo" => updated_login_logo }
+      )
+      brand_config.save!
+      Account.default.brand_config_md5 = brand_config.md5
+      Account.default.settings[:help_link_name] = xss_string_with_script
+      Account.default.settings[:login_handle_name] = xss_string
+      Account.default.name = "#{xss_string_with_script} #{weird_unicode}"
+      Account.default.save!
+    end
+
+    it "renders unsafe characters in attributes and visible text safely" do
+      get "/login/canvas"
+
+      el = f("#new_login_data")
+
+      login_logo = f("[data-testid='login-logo-img']")
+
+      help_link_attr = el.attribute("data-help-link")
+      help_link_attr_parsed = JSON.parse(help_link_attr)
+
+      login_handle_attr = el.attribute("data-login-handle-name")
+
+      help_button = f("button[data-testid='help-link']")
+      # intentionally inspecting raw outerHTML to verify that XSS vectors
+      # (e.g., onmouseover) are not injected into rendered output
+      # this can’t be validated through normal user interactions
+      # rubocop:disable Specs/NoExecuteScript
+      help_button_outer_html = driver.execute_script("return arguments[0].outerHTML;", help_button)
+      # rubocop:enable Specs/NoExecuteScript
+
+      aggregate_failures "XSS protections in rendered DOM" do
+        expect(login_logo[:src]).to include(updated_login_logo)
+        expect(login_logo[:alt]).to include(xss_string_with_script)
+        expect(login_logo[:alt]).to include(weird_unicode)
+
+        expect(help_link_attr_parsed["text"]).to eq(xss_string_with_script)
+
+        expect(login_handle_attr).to eq(xss_string)
+        expect(login_handle_attr).not_to include("<")
+        expect(login_handle_attr).not_to include(">")
+
+        expect(help_button.text).to include(xss_string_with_script)
+        expect(help_button_outer_html).not_to include("onmouseover=")
+      end
     end
   end
 end

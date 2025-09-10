@@ -172,8 +172,22 @@ RSpec.describe Mutations::UpdateDiscussionTopic do
     args << "forCheckpoints: #{assignment[:forCheckpoints]}" if assignment[:forCheckpoints]
     args << "lockAt: \"#{assignment[:lockAt]}\"" if assignment[:lockAt]
     args << "unlockAt: \"#{assignment[:unlockAt]}\"" if assignment[:unlockAt]
+    args << "assetProcessors: #{to_gql(assignment[:assetProcessors])}" if assignment[:assetProcessors]
 
     "assignment: { #{args.join(", ")} }"
+  end
+
+  def to_gql(obj)
+    case obj
+    when Array
+      "[#{obj.map { |item| to_gql(item) }.join(", ")}]"
+    when Hash
+      "{ #{obj.map { |k, v| "#{k}: #{to_gql(v)}" }.join(", ")} }"
+    when String, Numeric, TrueClass, FalseClass, NilClass
+      obj.to_json
+    else
+      raise ArgumentError, "Unsupported type: #{obj.class}"
+    end
   end
 
   def checkpoints_str(checkpoints)
@@ -271,11 +285,12 @@ RSpec.describe Mutations::UpdateDiscussionTopic do
   it "updates the discussion topic" do
     delayed_post_at = 5.days.from_now.iso8601
     lock_at = 10.days.from_now.iso8601
+    aa_test_data = AttachmentAssociationsSpecHelper.new(@course.account, @course)
 
     updated_params = {
       id: @topic.id,
       title: "Updated Title",
-      message: "Updated Message",
+      message: aa_test_data.replaced_html.gsub('"', '\"'),
       require_initial_post: true,
       specific_sections: "all",
       delayed_post_at: delayed_post_at.to_s,
@@ -286,7 +301,7 @@ RSpec.describe Mutations::UpdateDiscussionTopic do
     expect(result["errors"]).to be_nil
     @topic.reload
     expect(@topic.title).to eq "Updated Title"
-    expect(@topic.message).to eq "Updated Message"
+    expect(@topic.message).to include "<p>Here is a link to the audio:"
     expect(@topic.require_initial_post).to be true
     expect(@topic.is_section_specific).to be false
     expect(@topic.delayed_post_at).to eq delayed_post_at
@@ -704,6 +719,99 @@ RSpec.describe Mutations::UpdateDiscussionTopic do
       expect(DiscussionTopic.last.id).to eq(@topic.id)
     end
 
+    it "can add asset processors to a new assignment" do
+      tool = lti_registration_with_tool(account: @course.account).deployments.first
+      result = run_mutation(
+        id: @topic.id,
+        assignment: {
+          assetProcessors: [
+            {
+              newContentItem: {
+                contextExternalToolId: tool.id,
+                url: "https://example.com/lti-tool",
+                title: "My AP",
+                text: "My AP Text",
+                icon: { url: "https://example.com/icon.png", width: 50, height: 50 },
+                window: { targetName: "_blank", width: 800, height: 600, windowFeatures: "width=800,height=600" },
+                iframe: { width: 800, height: 600 },
+                custom: { custom_param_1: "custom_value_1", custom_param_2: "custom_value_2" },
+                report: {
+                  url: "https://example.com/report-url",
+                  custom: { report_param_1: "report_value_1" }
+                }
+              }
+            },
+          ]
+        }
+      )
+      expect(result["errors"]).to be_nil
+      expect(@topic.reload.assignment.lti_asset_processors.count).to eq 1
+      asset_processor = @topic.assignment.lti_asset_processors.first
+      expect(asset_processor.context_external_tool_id).to eq tool.id
+      expect(asset_processor.url).to eq "https://example.com/lti-tool"
+      expect(asset_processor.title).to eq "My AP"
+      expect(asset_processor.text).to eq "My AP Text"
+      expect(asset_processor.icon).to eq({
+                                           "url" => "https://example.com/icon.png",
+                                           "width" => 50,
+                                           "height" => 50
+                                         })
+      expect(asset_processor.window).to eq({
+                                             "targetName" => "_blank",
+                                             "windowFeatures" => "width=800,height=600",
+                                             "width" => 800,
+                                             "height" => 600
+                                           })
+      expect(asset_processor.custom).to eq({ "custom_param_1" => "custom_value_1", "custom_param_2" => "custom_value_2" })
+      expect(asset_processor.report).to eq({
+                                             "url" => "https://example.com/report-url",
+                                             "custom" => { "report_param_1" => "report_value_1" }
+                                           })
+    end
+
+    it "deletes the asset processors when the group is no longer graded" do
+      assignment = @topic.assignment
+      tool = lti_registration_with_tool(account: @course.account).deployments.first
+      ap = lti_asset_processor_model(assignment:, context_external_tool: tool)
+
+      result = run_mutation(id: @topic.id, assignment: { setAssignment: false })
+      expect(result["errors"]).to be_nil
+
+      expect(Assignment.find(@discussion_assignment.id).workflow_state).to eq "deleted"
+      expect(ap.reload.workflow_state).to eq "deleted"
+    end
+
+    it "can add, retain, and delete asset processors for an existing assignment" do
+      assignment = @topic.assignment
+      tool1 = lti_registration_with_tool(account: @course.account).deployments.first
+      tool2 = lti_registration_with_tool(account: @course.account).deployments.first
+
+      ap1 = lti_asset_processor_model(assignment:, context_external_tool: tool1)
+      ap2 = lti_asset_processor_model(assignment:, context_external_tool: tool2)
+
+      result = run_mutation(
+        id: @topic.id,
+        assignment: {
+          assetProcessors: [
+            {
+              newContentItem: {
+                contextExternalToolId: ap1.context_external_tool_id,
+                title: "Episode IV: A New AP",
+              }
+            },
+            { existingId: ap2.id }
+          ]
+        }
+      )
+      expect(result["errors"]).to be_nil
+      expect(@topic.reload.assignment.lti_asset_processors.count).to eq 2
+      asset_processors = @topic.assignment.lti_asset_processors
+      expect(asset_processors.map(&:id)).to include(ap2.id)
+      expect(asset_processors.map(&:id)).to_not include(ap1.id)
+      expect(asset_processors.map(&:title)).to include("Episode IV: A New AP", ap2.title)
+      expect(ap1.reload.workflow_state).to eq "deleted"
+    end
+
     it "updates the group category id" do
       group_category_old = @course.group_categories.create!(name: "Old Group Category")
       group_category_new = @course.group_categories.create!(name: "New Group Category")
@@ -834,11 +942,20 @@ RSpec.describe Mutations::UpdateDiscussionTopic do
       end
     end
 
+    it "successfully updates a discussion topic with checkpoints with a html content message with attachments" do
+      aa_test_data = AttachmentAssociationsSpecHelper.new(@course.account, @course)
+
+      run_mutation(id: @graded_topic.id, message: aa_test_data.replaced_html.gsub('"', '\"'))
+      @graded_topic.reload
+      expect(@graded_topic.message).to include "<p>Here is a link to the audio:"
+    end
+
     it "successfully updates a discussion topic with checkpoints" do
       new_lock_at = 12.days.from_now
       new_unlock_at = 1.day.from_now
+      new_grading_type = "pass_fail"
 
-      result = run_mutation(id: @graded_topic.id, assignment: { forCheckpoints: true }, checkpoints: [
+      result = run_mutation(id: @graded_topic.id, assignment: { forCheckpoints: true, gradingType: new_grading_type }, checkpoints: [
                               { checkpointLabel: CheckpointLabels::REPLY_TO_TOPIC, dates: [{ type: "everyone", dueAt: @due_at1.iso8601, lockAt: new_lock_at.iso8601, unlockAt: new_unlock_at.iso8601 }], pointsPossible: 6 },
                               { checkpointLabel: CheckpointLabels::REPLY_TO_ENTRY, dates: [{ type: "everyone", dueAt: @due_at2.iso8601, lockAt: new_lock_at.iso8601, unlockAt: new_unlock_at.iso8601 }], pointsPossible: 8, repliesRequired: 5 }
                             ])
@@ -850,10 +967,13 @@ RSpec.describe Mutations::UpdateDiscussionTopic do
 
       expect(Assignment.last.unlock_at).to be_within(1.second).of(new_unlock_at)
       expect(Assignment.last.lock_at).to be_within(1.second).of(new_lock_at)
+      expect(Assignment.last.grading_type).to eq(new_grading_type)
       expect(Assignment.last.sub_assignments.first.unlock_at).to be_within(1.second).of(new_unlock_at)
       expect(Assignment.last.sub_assignments.first.lock_at).to be_within(1.second).of(new_lock_at)
+      expect(Assignment.last.sub_assignments.first.grading_type).to eq(new_grading_type)
       expect(Assignment.last.sub_assignments.last.unlock_at).to be_within(1.second).of(new_unlock_at)
       expect(Assignment.last.sub_assignments.last.lock_at).to be_within(1.second).of(new_lock_at)
+      expect(Assignment.last.sub_assignments.last.grading_type).to eq(new_grading_type)
 
       aggregate_failures do
         expect(result["errors"]).to be_nil
@@ -1220,32 +1340,21 @@ RSpec.describe Mutations::UpdateDiscussionTopic do
       expect_error(result, "The value of possible points for this assignment cannot exceed 999999999.")
     end
 
-    it "returns an error when attempting add a group category to a discussion with checkpoints" do
-      @course.account.disable_feature!(:checkpoints_group_discussions)
+    it "can turn a checkpointed discussion into a group discussion as well" do
       group_category = @course.group_categories.create!(name: "My Group Category")
-      # even though @graded_topic has checkpoints, we still need to pass in the actual checkpoints so they are not cleared out
+      @course.groups.create!(name: "g1", group_category:)
+      @course.groups.create!(name: "g2", group_category:)
+
       result = run_mutation(id: @graded_topic.id, group_category_id: group_category.id, assignment: { forCheckpoints: true, groupCategoryId: group_category.id }, checkpoints: [
                               { checkpointLabel: CheckpointLabels::REPLY_TO_TOPIC, dates: [{ type: "everyone", dueAt: @due_at1.iso8601 }], pointsPossible: 6 },
                               { checkpointLabel: CheckpointLabels::REPLY_TO_ENTRY, dates: [{ type: "everyone", dueAt: @due_at2.iso8601 }], pointsPossible: 8, repliesRequired: 5 }
                             ])
 
-      expect_error(result, "Group discussions cannot have checkpoints.")
+      expect(result["errors"]).to be_nil
+      expect(@graded_topic.child_topics.count).to eq 2
     end
 
-    it "returns an error when attempting to add checkpoints to a graded group discussion" do
-      @course.account.disable_feature!(:checkpoints_group_discussions)
-      group_category = @course.group_categories.create!(name: "My Group Category")
-      topic = group_discussion_assignment
-
-      result = run_mutation(id: topic.id, group_category_id: group_category.id, assignment: { forCheckpoints: true, groupCategoryId: group_category.id }, checkpoints: [
-                              { checkpointLabel: CheckpointLabels::REPLY_TO_TOPIC, dates: [{ type: "everyone", dueAt: @due_at1.iso8601 }], pointsPossible: 6 },
-                              { checkpointLabel: CheckpointLabels::REPLY_TO_ENTRY, dates: [{ type: "everyone", dueAt: @due_at2.iso8601 }], pointsPossible: 8, repliesRequired: 5 }
-                            ])
-
-      expect_error(result, "Group discussions cannot have checkpoints.")
-    end
-
-    it "group discussions can still become checkpointed if checkpoints_group_discussions feature is enabled" do
+    it "group discussions can still become checkpointed" do
       group_category = @course.group_categories.create!(name: "My Group Category")
       topic = group_discussion_assignment
 

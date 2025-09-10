@@ -16,7 +16,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-import React, {useState, useMemo} from 'react'
+import React, {useState, useMemo, useEffect, useRef} from 'react'
 import {Flex} from '@instructure/ui-flex'
 import {Text} from '@instructure/ui-text'
 import {View} from '@instructure/ui-view'
@@ -36,6 +36,8 @@ export interface TagCategoryCardProps {
   onEditCategory: (id: number) => void
   onDeleteFocusFallback?: () => void
   focusElRef?: React.MutableRefObject<(HTMLElement | null)[]>
+  newlyCreatedCategoryId: number | null
+  onEditButtonBlur: () => void
 }
 
 function TagCategoryCard({
@@ -43,12 +45,29 @@ function TagCategoryCard({
   onEditCategory,
   onDeleteFocusFallback,
   focusElRef,
+  newlyCreatedCategoryId,
+  onEditButtonBlur,
 }: TagCategoryCardProps) {
   const {name, groups = []} = category
 
   const deleteMutation = useDeleteDifferentiationTagCategory()
   const [isWarningModalOpen, setIsWarningModalOpen] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const editButtonRef = useRef<HTMLButtonElement | null>(null)
+
+  useEffect(() => {
+    if (newlyCreatedCategoryId === category.id && editButtonRef.current) {
+      const editButton = editButtonRef.current
+      editButton.focus()
+
+      const handleBlur = () => onEditButtonBlur()
+      editButton.addEventListener('blur', handleBlur)
+
+      return () => {
+        editButton.removeEventListener('blur', handleBlur)
+      }
+    }
+  }, [newlyCreatedCategoryId, category.id, onEditButtonBlur])
 
   const mode = useMemo(() => {
     if (groups.length === 0) {
@@ -99,10 +118,11 @@ function TagCategoryCard({
         margin="small 0"
         display="block"
         borderWidth="small"
+        borderRadius="medium"
         role="group"
         aria-label={name}
       >
-        <Flex justifyItems="space-between" width="100%">
+        <Flex direction="column" width="100%">
           <Flex.Item shouldGrow shouldShrink>
             <Flex direction="column">
               <Flex.Item>
@@ -120,53 +140,69 @@ function TagCategoryCard({
                 )}
 
                 {mode === 'SINGLE_TAG_MODE' && (
-                  <View margin="0 0 small 0" as="div">
-                    <Text size="small" color="secondary">
-                      {I18n.t('Single tag')}
-                    </Text>
-                  </View>
+                  <Flex justifyItems="space-between" margin="0 0 small 0" as="div">
+                    <Flex.Item>
+                      <Text
+                        size="small"
+                        color="secondary"
+                        aria-label={I18n.t(
+                          {one: 'Single tag - 1 student', other: 'Single tag - %{count} students'},
+                          {count: groups[0].members_count},
+                        )}
+                        data-testid="single-tag-text"
+                      >
+                        {I18n.t('Single tag')}
+                      </Text>
+                    </Flex.Item>
+                    <Flex.Item>
+                      <TagInfo tags={groups} multiMode={false} />
+                    </Flex.Item>
+                  </Flex>
                 )}
               </Flex.Item>
             </Flex>
           </Flex.Item>
-
-          <Flex.Item align="start" margin="0 0 0 small" shouldShrink={false}>
-            <Flex>
-              <Flex.Item margin="0 x-small 0 0">
-                <IconButton
-                  color="primary"
-                  size="small"
-                  withBackground={false}
-                  withBorder={false}
-                  screenReaderLabel={I18n.t('Edit')}
-                  onClick={handleEdit}
-                  aria-label={I18n.t('Edit tag set: %{name}', {name})}
-                >
-                  <IconEditLine />
-                </IconButton>
-              </Flex.Item>
-              <Flex.Item>
-                <IconButton
-                  elementRef={el => {
-                    if (focusElRef?.current && el instanceof HTMLElement) {
-                      focusElRef.current[category.id] = el
-                    }
-                  }}
-                  color="primary"
-                  size="small"
-                  withBackground={false}
-                  withBorder={false}
-                  screenReaderLabel={I18n.t('Delete')}
-                  onClick={handleDelete}
-                >
-                  <IconTrashLine />
-                </IconButton>
-              </Flex.Item>
-            </Flex>
+        </Flex>
+        {mode === 'MULTI_TAG_MODE' && <TagInfo tags={groups} multiMode={true} />}
+        <Flex margin="xx-small 0 0 0">
+          <Flex.Item margin="0 x-small 0 0">
+            <IconButton
+              color="primary"
+              size="small"
+              withBackground={false}
+              withBorder={false}
+              screenReaderLabel={I18n.t('Edit')}
+              onClick={handleEdit}
+              aria-label={I18n.t('Edit tag set: %{name}', {name})}
+              elementRef={el => {
+                editButtonRef.current = el as HTMLButtonElement | null
+                editButtonRef.current?.setAttribute(
+                  'data-testid',
+                  `edit-button-tag-cat-${category.id}`,
+                )
+              }}
+            >
+              <IconEditLine />
+            </IconButton>
+          </Flex.Item>
+          <Flex.Item>
+            <IconButton
+              elementRef={el => {
+                if (focusElRef?.current && el instanceof HTMLElement) {
+                  focusElRef.current[category.id] = el
+                }
+              }}
+              color="primary"
+              size="small"
+              withBackground={false}
+              withBorder={false}
+              screenReaderLabel={I18n.t('Delete %{name}', {name})}
+              onClick={handleDelete}
+            >
+              <IconTrashLine />
+            </IconButton>
           </Flex.Item>
         </Flex>
-
-        <TagInfo tags={groups} onEdit={handleEdit} multiMode={mode === 'MULTI_TAG_MODE'} />
       </View>
 
       <DeleteTagWarningModal

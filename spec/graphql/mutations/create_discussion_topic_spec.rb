@@ -156,9 +156,10 @@ describe Mutations::CreateDiscussionTopic do
   end
 
   it "successfully creates the discussion topic" do
+    aa_test_data = AttachmentAssociationsSpecHelper.new(@course.account, @course)
     context_type = "Course"
     title = "Test Title"
-    message = "A message"
+    message = aa_test_data.base_html
     published = false
     require_initial_post = true
 
@@ -166,13 +167,14 @@ describe Mutations::CreateDiscussionTopic do
       contextId: "#{@course.id}"
       contextType: #{context_type}
       title: "#{title}"
-      message: "#{message}"
+      message: "#{message.gsub('"', '\"')}"
       published: #{published}
       requireInitialPost: #{require_initial_post}
       anonymousState: off
     GQL
 
     result = execute_with_input(query)
+
     created_discussion_topic = result.dig("data", "createDiscussionTopic", "discussionTopic")
 
     expect(result["errors"]).to be_nil
@@ -180,7 +182,7 @@ describe Mutations::CreateDiscussionTopic do
 
     expect(created_discussion_topic["contextType"]).to eq context_type
     expect(created_discussion_topic["title"]).to eq title
-    expect(created_discussion_topic["message"]).to eq message
+    expect(created_discussion_topic["message"]).to include "<p>Here is a link to a file:"
     expect(created_discussion_topic["published"]).to eq published
     expect(created_discussion_topic["requireInitialPost"]).to be true
     expect(created_discussion_topic["anonymousState"]).to be_nil
@@ -747,7 +749,7 @@ describe Mutations::CreateDiscussionTopic do
             ]
           GQL
           result = execute_with_input_with_assignment(query)
-          expect_error(result, "If RQD is enabled, checkpoints cannot be created")
+          expect_error(result, "If Restrict Quantitative Data is enabled, checkpoints cannot be created")
         end
       end
 
@@ -943,9 +945,10 @@ describe Mutations::CreateDiscussionTopic do
 
   context "graded discussion topics" do
     it "successfully creates a graded discussion topic" do
+      aa_test_data = AttachmentAssociationsSpecHelper.new(@course.account, @course)
       context_type = "Course"
       title = "Graded Discussion"
-      message = "Lorem ipsum..."
+      message = aa_test_data.base_html
       published = true
       student = @course.enroll_student(User.create!, enrollment_state: "active").user
       group_category = @course.group_categories.create! name: "foo"
@@ -955,7 +958,7 @@ describe Mutations::CreateDiscussionTopic do
         contextId: "#{@course.id}"
         contextType: #{context_type}
         title: "#{title}"
-        message: "#{message}"
+        message: "#{message.gsub('"', '\"')}"
         published: #{published}
         groupCategoryId: "#{group_category.id}"
         lockAt: null
@@ -1045,6 +1048,126 @@ describe Mutations::CreateDiscussionTopic do
         expect(override.assignment_id).to eq assignment.id
         expect(override.workflow_state).to eq "active"
       end
+    end
+
+    it "successfully creates a graded discussion topic with new LTI Asset Processors" do
+      tool = lti_registration_with_tool(account: @course.account).deployments.first
+
+      query = <<~GQL
+        contextId: "#{@course.id}"
+        contextType: Course
+        title: "Discussion"
+        assignment: {
+          courseId: "#{@course.id}"
+          name: "Discussion"
+          assetProcessors: [
+            {
+              newContentItem: {
+                contextExternalToolId: #{tool.id}
+                url: "https://example.com/lti-tool"
+                title: "My AP"
+                text: "My AP Text"
+                icon: { url: "https://example.com/icon.png", width: 50, height: 50 }
+                thumbnail: { url: "https://example.com/thumbnail.png", width: 50, height: 50 }
+                window: { targetName: "_blank", width: 800, height: 600, windowFeatures: "popup=true,left=0" }
+                iframe: { width: 800, height: 600 }
+                custom: { custom_param_1: "custom_value_1", custom_param_2: "custom_value_2" }
+                report: {
+                  url: "https://example.com/report-url"
+                  custom: { report_param_1: "report_value_1" }
+                }
+              }
+            }
+            {
+              newContentItem: {
+                contextExternalToolId: #{tool.id}
+                title: "My AP2"
+              }
+            }
+          ]
+        }
+      GQL
+
+      result = execute_with_input_with_assignment(query)
+      expect(result.dig("data", "createDiscussionTopic", "errors")).to be_nil
+      assignment = Assignment.last
+      expect(assignment.lti_asset_processors.count).to eq 2
+      aggregate_failures do
+        expect(result.dig("data", "createDiscussionTopic", "errors")).to be_nil
+        ap1 = assignment.lti_asset_processors.first
+        ap2 = assignment.lti_asset_processors.last
+        expect(ap1.context_external_tool_id).to eq tool.id
+        expect(ap1.url).to eq "https://example.com/lti-tool"
+        expect(ap1.title).to eq "My AP"
+        expect(ap1.text).to eq "My AP Text"
+        expect(ap1.icon).to eq({ "url" => "https://example.com/icon.png", "width" => 50, "height" => 50 })
+        # thumbnail accepted, but ignored
+        expect(ap1.window).to eq({ "targetName" => "_blank", "width" => 800, "height" => 600, "windowFeatures" => "popup=true,left=0" })
+        expect(ap1.iframe).to eq({ "width" => 800, "height" => 600 })
+        expect(ap1.custom).to eq({ "custom_param_1" => "custom_value_1", "custom_param_2" => "custom_value_2" })
+        expect(ap1.report).to eq({ "url" => "https://example.com/report-url", "custom" => { "report_param_1" => "report_value_1" } })
+        expect(ap2.context_external_tool_id).to eq tool.id
+        expect(ap2.title).to eq "My AP2"
+        expect(ap2.text).to be_nil
+      end
+    end
+
+    it "requires custom parameters values to be strings for LTI Asset Processors" do
+      tool = lti_registration_with_tool(account: @course.account).deployments.first
+
+      query = <<~GQL
+        contextId: "#{@course.id}"
+        contextType: Course
+        title: "Discussion"
+        assignment: {
+          courseId: "#{@course.id}"
+          name: "Discussion"
+          assetProcessors: [
+            {
+              newContentItem: {
+                contextExternalToolId: #{tool.id}
+                custom: { custom_param_1: 123, custom_param_2: true }
+                report: {
+                  custom: { report_param_1: { foo: "bar" } }
+                }
+              }
+            }
+          ]
+        }
+      GQL
+      expect do
+        result = execute_with_input_with_assignment(query)
+        expect(result["errors"]).not_to be_nil
+        expect(result["errors"][0]["message"]).to match(/custom_param_1.*StringMap/)
+        expect(result["errors"][1]["message"]).to match(/report_param_1.*StringMap/)
+      end.not_to change { Assignment.count }
+    end
+
+    it "does not create LTI asset processors if the feature flag is disabled" do
+      @course.account.disable_feature!(:lti_asset_processor_discussions)
+      tool = lti_registration_with_tool(account: @course.account).deployments.first
+
+      query = <<~GQL
+        contextId: "#{@course.id}"
+        contextType: Course
+        title: "Discussion"
+        assignment: {
+          courseId: "#{@course.id}"
+          name: "Discussion"
+          assetProcessors: [
+            {
+              newContentItem: {
+                contextExternalToolId: #{tool.id}
+              }
+            }
+          ]
+        }
+      GQL
+      expect do
+        result = execute_with_input_with_assignment(query)
+        expect(result["errors"]).to be_nil
+        expect(Assignment.last.lti_asset_processors.count).to eq 0
+      end.to change { Assignment.count }.by(1)
     end
 
     it "student fails to create graded discussion topic" do
@@ -1489,6 +1612,183 @@ describe Mutations::CreateDiscussionTopic do
         expect(student_ids).to match_array [@student1.global_id, @student2.global_id]
       end
     end
+
+    context "SIS due date validation" do
+      before(:once) do
+        @course.root_account.enable_feature!(:new_sis_integrations)
+        @course.root_account.settings[:sis_require_assignment_due_date] = { value: true }
+        @course.root_account.settings[:sis_syncing] = { value: true }
+        @course.root_account.save!
+      end
+
+      it "returns validation error when checkpoint has nil due_at and Post to Sis is enabled" do
+        context_type = "Course"
+        title = "Graded Discussion w/Checkpoints and SIS"
+        message = "Lorem ipsum..."
+        published = true
+
+        query = <<~GQL
+          contextId: "#{@course.id}"
+          contextType: #{context_type}
+          title: "#{title}"
+          message: "#{message}"
+          published: #{published}
+          assignment: {
+            courseId: "#{@course.id}",
+            name: "#{title}",
+            forCheckpoints: true,
+            postToSis: true
+          }
+          checkpoints: [
+            {
+              checkpointLabel: reply_to_topic,
+              pointsPossible: 10,
+              dates: [{ type: everyone, dueAt: null }]
+            },
+            {
+              checkpointLabel: reply_to_entry,
+              pointsPossible: 15,
+              dates: [{ type: everyone, dueAt: "#{10.days.from_now.iso8601}" }],
+              repliesRequired: 3
+            }
+          ]
+        GQL
+
+        result = execute_with_input_with_assignment(query)
+
+        expect(result.dig("data", "createDiscussionTopic", "discussionTopic")).to be_nil
+        expect(result.dig("data", "createDiscussionTopic", "errors")).to include(
+          hash_including("message" => "Due dates cannot be blank when Post to Sis is checked")
+        )
+      end
+
+      it "returns validation error when multiple checkpoints have nil due_at and Post to Sis is enabled" do
+        context_type = "Course"
+        title = "Graded Discussion w/Multiple Nil Due Dates"
+        message = "Lorem ipsum..."
+        published = true
+
+        query = <<~GQL
+          contextId: "#{@course.id}"
+          contextType: #{context_type}
+          title: "#{title}"
+          message: "#{message}"
+          published: #{published}
+          assignment: {
+            courseId: "#{@course.id}",
+            name: "#{title}",
+            forCheckpoints: true,
+            postToSis: true
+          }
+          checkpoints: [
+            {
+              checkpointLabel: reply_to_topic,
+              pointsPossible: 10,
+              dates: [{ type: everyone, dueAt: null }]
+            },
+            {
+              checkpointLabel: reply_to_entry,
+              pointsPossible: 15,
+              dates: [{ type: everyone, dueAt: null }],
+              repliesRequired: 3
+            }
+          ]
+        GQL
+
+        result = execute_with_input_with_assignment(query)
+
+        expect(result.dig("data", "createDiscussionTopic", "discussionTopic")).to be_nil
+        expect(result.dig("data", "createDiscussionTopic", "errors")).to include(
+          hash_including("message" => "Due dates cannot be blank when Post to Sis is checked")
+        )
+      end
+
+      it "succeeds when all checkpoints have due_at and Post to Sis is enabled" do
+        context_type = "Course"
+        title = "Graded Discussion w/Valid Due Dates"
+        message = "Lorem ipsum..."
+        published = true
+
+        query = <<~GQL
+          contextId: "#{@course.id}"
+          contextType: #{context_type}
+          title: "#{title}"
+          message: "#{message}"
+          published: #{published}
+          assignment: {
+            courseId: "#{@course.id}",
+            name: "#{title}",
+            forCheckpoints: true,
+            postToSis: true
+          }
+          checkpoints: [
+            {
+              checkpointLabel: reply_to_topic,
+              pointsPossible: 10,
+              dates: [{ type: everyone, dueAt: "#{5.days.from_now.iso8601}" }]
+            },
+            {
+              checkpointLabel: reply_to_entry,
+              pointsPossible: 15,
+              dates: [{ type: everyone, dueAt: "#{10.days.from_now.iso8601}" }],
+              repliesRequired: 3
+            }
+          ]
+        GQL
+
+        result = execute_with_input_with_assignment(query)
+        discussion_topic = result.dig("data", "createDiscussionTopic", "discussionTopic")
+
+        expect(result["errors"]).to be_nil
+        expect(result.dig("data", "createDiscussionTopic", "errors")).to be_nil
+        expect(discussion_topic).to be_present
+        expect(DiscussionTopic.last.assignment.post_to_sis).to be true
+        expect(discussion_topic["assignment"]["checkpoints"].length).to eq 2
+      end
+
+      it "succeeds when checkpoints have nil due_at but Post to Sis is disabled" do
+        context_type = "Course"
+        title = "Graded Discussion w/No SIS Posting"
+        message = "Lorem ipsum..."
+        published = true
+
+        query = <<~GQL
+          contextId: "#{@course.id}"
+          contextType: #{context_type}
+          title: "#{title}"
+          message: "#{message}"
+          published: #{published}
+          assignment: {
+            courseId: "#{@course.id}",
+            name: "#{title}",
+            forCheckpoints: true,
+            postToSis: false
+          }
+          checkpoints: [
+            {
+              checkpointLabel: reply_to_topic,
+              pointsPossible: 10,
+              dates: [{ type: everyone, dueAt: null }]
+            },
+            {
+              checkpointLabel: reply_to_entry,
+              pointsPossible: 15,
+              dates: [{ type: everyone, dueAt: null }],
+              repliesRequired: 3
+            }
+          ]
+        GQL
+
+        result = execute_with_input_with_assignment(query)
+        discussion_topic = result.dig("data", "createDiscussionTopic", "discussionTopic")
+
+        expect(result["errors"]).to be_nil
+        expect(result.dig("data", "createDiscussionTopic", "errors")).to be_nil
+        expect(discussion_topic).to be_present
+        expect(DiscussionTopic.last.assignment.post_to_sis).to be false
+        expect(discussion_topic["assignment"]["checkpoints"].length).to eq 2
+      end
+    end
   end
 
   context "group category id" do
@@ -1516,50 +1816,6 @@ describe Mutations::CreateDiscussionTopic do
       discussion_topics = DiscussionTopic.last(2)
       expect(discussion_topics[0].group_category_id).to eq gc.id
       expect(discussion_topics[1].group_category_id).to eq gc.id
-    end
-
-    it "returns an error when attempting to create a checkpointed discussion topic with a group category" do
-      @course.account.disable_feature!(:checkpoints_group_discussions)
-      context_type = "Course"
-      title = "Graded Discussion"
-      message = "Lorem ipsum..."
-      published = true
-      @course.enroll_student(User.create!, enrollment_state: "active").user
-      group_category = @course.group_categories.create! name: "foo"
-
-      query = <<~GQL
-        contextId: "#{@course.id}"
-        contextType: #{context_type}
-        title: "#{title}"
-        message: "#{message}"
-        published: #{published}
-        groupCategoryId: "#{group_category.id}"
-        assignment: {
-          courseId: "#{@course.id}",
-          name: "#{title}",
-          forCheckpoints: true,
-          groupCategoryId: "#{group_category.id}"
-        }
-        checkpoints: [
-          {
-            checkpointLabel: reply_to_topic,
-            pointsPossible: 10,
-            dates: [{ type: everyone, dueAt: "#{5.days.from_now.iso8601}" }]
-          },
-          {
-            checkpointLabel: reply_to_entry,
-            pointsPossible: 15,
-            dates: [{ type: everyone, dueAt: "#{10.days.from_now.iso8601}" }],
-            repliesRequired: 3
-          }
-        ]
-      GQL
-
-      result = execute_with_input_with_assignment(query)
-      Assignment.last
-      discussion_topic = result.dig("data", "createDiscussionTopic", "discussionTopic")
-      expect(discussion_topic).to be_nil
-      expect(result["data"]["createDiscussionTopic"]["errors"][0]["message"]).to eq "Group discussions cannot have checkpoints."
     end
 
     it "creates a checkpointed graded group discussion successfully" do
@@ -1737,30 +1993,6 @@ describe Mutations::CreateDiscussionTopic do
       result = execute_with_input(query)
       result = result.dig("data", "createDiscussionTopic")
       expect(result["errors"][0]["message"]).to match(/Cannot set default thread state locked, when threads are collapsed/)
-    end
-
-    it "sort order is not necessary when discussion_default_sort ff is off" do
-      Account.site_admin.disable_feature!(:discussion_default_sort)
-
-      context_type = "Course"
-      title = "Test Title"
-      message = "A message"
-      published = false
-      require_initial_post = true
-
-      query = <<~GQL
-        contextId: "#{@course.id}"
-        contextType: #{context_type}
-        title: "#{title}"
-        message: "#{message}"
-        published: #{published}
-        requireInitialPost: #{require_initial_post}
-      GQL
-
-      result = execute_with_input(query)
-      result = result.dig("data", "createDiscussionTopic")
-      expect(result["errors"]).to be_nil
-      expect(result["discussionTopic"]["sortOrder"]).to eq DiscussionTopic::SortOrder::DESC
     end
   end
 end

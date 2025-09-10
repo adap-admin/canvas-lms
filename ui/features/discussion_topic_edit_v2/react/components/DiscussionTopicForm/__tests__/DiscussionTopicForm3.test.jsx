@@ -69,6 +69,7 @@ describe('DiscussionTopicForm', () => {
       },
       FEATURES: {},
       PERMISSIONS: {},
+      SETTINGS: {},
       allow_student_anonymous_discussion_topics: false,
       USAGE_RIGHTS_REQUIRED: false,
       K5_HOMEROOM_COURSE: false,
@@ -78,6 +79,8 @@ describe('DiscussionTopicForm', () => {
       ASSIGNMENT_EDIT_PLACEMENT_NOT_ON_ANNOUNCEMENTS: false,
       context_is_not_group: true,
       RESTRICT_QUANTITATIVE_DATA: false,
+      context_type: 'Course',
+      context_id: '1',
     }
   })
 
@@ -107,18 +110,24 @@ describe('DiscussionTopicForm', () => {
         currentDiscussionTopic: DiscussionTopic.mock({anonymousState: 'full_anonymity'}),
       })
 
-      expect(document.queryByTestId('graded-checkbox')).toBeDisabled()
-      expect(document.queryByTestId('group-discussion-checkbox')).toBeDisabled()
+      expect(document.queryByTestId('graded-checkbox').querySelector('input')).toBeDisabled()
+      expect(
+        document.queryByTestId('group-discussion-checkbox').querySelector('input'),
+      ).toBeDisabled()
     })
 
     it('hides student ToDo, and ungraded options when Graded', () => {
       ENV = {
         FEATURES: {},
+        SETTINGS: {},
         STUDENT_PLANNER_ENABLED: true,
         DISCUSSION_TOPIC: {
           PERMISSIONS: {
             CAN_MANAGE_CONTENT: true,
             CAN_CREATE_ASSIGNMENT: true,
+          },
+          ATTRIBUTES: {
+            id: 1,
           },
         },
       }
@@ -249,6 +258,23 @@ describe('DiscussionTopicForm', () => {
       expect(queryByTestId('checkpoints-checkbox')).toBeInTheDocument()
     })
 
+    it('displays the suppress assignments checkbox whhen the Graded option is selected and suppress assignments setting is on', () => {
+      window.ENV.SETTINGS.suppress_assignments = true
+
+      const {queryByTestId, getByLabelText} = setup()
+
+      expect(queryByTestId('suppressed-assignment-checkbox')).not.toBeInTheDocument()
+
+      getByLabelText('Graded').click()
+
+      expect(queryByTestId('suppressed-assignment-checkbox')).toBeInTheDocument()
+    })
+
+    it('renders the cancel button', () => {
+      const {queryByTestId} = setup()
+      expect(queryByTestId('announcement-cancel-button')).toBeInTheDocument()
+    })
+
     it('does not display the checkpoints checkbox when the Graded option is not selected and discussion checkpoints flag is on', () => {
       const {queryByTestId} = setup()
 
@@ -292,27 +318,61 @@ describe('DiscussionTopicForm', () => {
         }),
       })
 
-      expect(queryByTestId('checkpoints-checkbox')).toBeDisabled()
+      expect(queryByTestId('checkpoints-checkbox').querySelector('input')).toBeDisabled()
     })
 
-    it('displays disabled "Allow Participants to Comment" when the setting is turned off', () => {
-      window.ENV.DISCUSSION_TOPIC.ATTRIBUTES.is_announcement = true
-      window.ENV.ANNOUNCEMENTS_COMMENTS_DISABLED = true
-
-      const {queryByLabelText} = setup()
-      const component = queryByLabelText('Allow Participants to Comment')
-
-      expect(component).toBeInTheDocument()
-      expect(component).toBeDisabled()
-    })
-
-    it('displays "Allow Participants to Comment" when the setting is turned on', () => {
+    it('displays "Allow Participants to Comment"', () => {
       window.ENV.DISCUSSION_TOPIC.ATTRIBUTES.is_announcement = true
       window.ENV.ANNOUNCEMENTS_COMMENTS_DISABLED = false
 
       const {queryByText} = setup()
 
       expect(queryByText('Allow Participants to Comment')).toBeInTheDocument()
+    })
+
+    describe('when ANNOUNCEMENTS_COMMENTS_DISABLED is true', () => {
+      beforeEach(() => {
+        window.ENV.DISCUSSION_TOPIC.ATTRIBUTES.is_announcement = true
+        window.ENV.ANNOUNCEMENTS_COMMENTS_DISABLED = true
+      })
+
+      it('displays disabled "Allow Participants to Comment"', () => {
+        const {queryByLabelText} = setup()
+        const component = queryByLabelText('Allow Participants to Comment')
+
+        expect(component).toBeInTheDocument()
+        expect(component).toBeDisabled()
+      })
+
+      describe('when GROUP_CONTEXT_TYPE is set to null', () => {
+        it('renders tooltip for "Allow Participants to Comment" with the correct message', () => {
+          window.ENV.GROUP_CONTEXT_TYPE = null
+
+          const {queryByText} = setup()
+          const component = queryByText('This option is locked in course settings')
+          expect(component).toBeInTheDocument()
+        })
+      })
+
+      describe('when GROUP_CONTEXT_TYPE is set to Course', () => {
+        it('renders tooltip for "Allow Participants to Comment" with the correct message', () => {
+          window.ENV.GROUP_CONTEXT_TYPE = 'Course'
+
+          const {queryByText} = setup()
+          const component = queryByText('This option is locked in course settings')
+          expect(component).toBeInTheDocument()
+        })
+      })
+
+      describe('when GROUP_CONTEXT_TYPE is set to Account', () => {
+        it('renders tooltip for "Allow Participants to Comment" with the correct message', () => {
+          window.ENV.GROUP_CONTEXT_TYPE = 'Account'
+
+          const {queryByText} = setup()
+          const component = queryByText('This option is locked in account settings')
+          expect(component).toBeInTheDocument()
+        })
+      })
     })
   })
 
@@ -321,7 +381,11 @@ describe('DiscussionTopicForm', () => {
       window.ENV.DISCUSSION_TOPIC.ATTRIBUTES.has_threaded_replies = false
       const {getByTestId} = setup({currentDiscussionTopic: {discussionType: 'side_comment'}})
 
-      const checkbox = getByTestId('disallow_threaded_replies')
+      const checkbox = getByTestId('disallow_threaded_replies').querySelector('input')
+      expect(getByTestId('disallow_threaded_replies')).toHaveAttribute(
+        'data-action-state',
+        'allowThreads',
+      )
       expect(checkbox.checked).toBe(true)
     })
 
@@ -329,7 +393,7 @@ describe('DiscussionTopicForm', () => {
       window.ENV.DISCUSSION_TOPIC.ATTRIBUTES.has_threaded_replies = true
       const {getByTestId} = setup({currentDiscussionTopic: {discussionType: 'side_comment'}})
 
-      const checkbox = getByTestId('disallow_threaded_replies')
+      const checkbox = getByTestId('disallow_threaded_replies').querySelector('input')
       expect(checkbox.disabled).toBe(true)
       expect(checkbox.checked).toBe(false)
     })
@@ -351,7 +415,11 @@ describe('DiscussionTopicForm', () => {
 
       const {getByTestId} = setup({currentDiscussionTopic: {discussionType: 'threaded'}})
 
-      const checkbox = getByTestId('disallow_threaded_replies')
+      const checkbox = getByTestId('disallow_threaded_replies').querySelector('input')
+      expect(getByTestId('disallow_threaded_replies')).toHaveAttribute(
+        'data-action-state',
+        'disallowThreads',
+      )
       expect(checkbox.disabled).toBe(false)
       expect(checkbox.checked).toBe(false)
     })

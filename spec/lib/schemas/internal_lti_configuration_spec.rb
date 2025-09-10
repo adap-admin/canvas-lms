@@ -363,6 +363,44 @@ describe Schemas::InternalLtiConfiguration do
       end
     end
 
+    describe "eula subsettings" do
+      let(:eula_settings) do
+        {
+          enabled: true,
+          target_link_uri: "https://example.com/eula",
+          custom_fields: { "foo" => "$Canvas.user.id" }
+        }
+      end
+
+      context "in ActivityAssetProcessor" do
+        let(:json) do
+          super().merge(
+            {
+              placements: [
+                { placement: "ActivityAssetProcessor", eula: eula_settings }
+              ]
+            }
+          )
+        end
+
+        it "returns no errors" do
+          expect(subject).to be_empty
+        end
+
+        context "with invalid eula custom_fields" do
+          let(:eula_settings) { { enabled: true, custom_fields: { "abc" => false } } }
+
+          it { expect(error_message).to include "eula" }
+        end
+
+        context "with eula missing enabled field" do
+          let(:eula_settings) { { custom_fields: { "abc" => "def" } } }
+
+          it { expect(error_message).to include "eula" }
+        end
+      end
+    end
+
     context "root_account_only" do
       context "in launch_settings" do
         let(:json) do
@@ -511,6 +549,35 @@ describe Schemas::InternalLtiConfiguration do
 
     it "transforms as expected" do
       expect(subject).to eq(expected)
+    end
+  end
+
+  describe ".to_sorted" do
+    subject { Schemas::InternalLtiConfiguration.to_sorted(config) }
+
+    let(:config) do
+      c = internal_lti_configuration.deep_dup
+      c[:scopes] = ["second", "first"]
+      c[:redirect_uris] = ["https://second-url.com", "https://first-url.com"]
+      c[:placements] = [
+        {
+          "placement" => "course_navigation",
+          "enabled" => true
+        },
+        {
+          "placement" => "account_navigation",
+          "enabled" => true
+        }
+      ]
+      c.with_indifferent_access
+    end
+
+    it "sorts all necessary properties" do
+      result = subject
+
+      expect(result[:scopes]).to eq(["first", "second"])
+      expect(result[:redirect_uris]).to eq(["https://first-url.com", "https://second-url.com"])
+      expect(result[:placements].pluck(:placement)).to eq(["account_navigation", "course_navigation"])
     end
   end
 end

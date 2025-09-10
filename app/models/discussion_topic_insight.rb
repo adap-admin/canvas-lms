@@ -42,6 +42,16 @@ class DiscussionTopicInsight < ActiveRecord::Base
     unprocessed_entries.any? || processed_entries.any? { |entry| entry.discussion_entry.workflow_state == "deleted" }
   end
 
+  def student_ids_needs_processing
+    unprocessed_entry_ids = unprocessed_entries.map { |entry, _| entry.user_id.to_s }
+    deleted_entry_ids =
+      processed_entries.filter_map do |entry|
+        entry.discussion_entry.user_id.to_s if entry.discussion_entry.workflow_state == "deleted"
+      end
+
+    (unprocessed_entry_ids + deleted_entry_ids).uniq
+  end
+
   def generate
     update!(workflow_state: "in_progress")
 
@@ -50,7 +60,11 @@ class DiscussionTopicInsight < ActiveRecord::Base
     pretty_locale = available_locales[locale] || "English"
 
     # TODO: chunking should probably be sliced based on total tokens
-    unprocessed_entries(should_preload: true).each_slice(BATCH_SIZE) do |batch|
+
+    unprocessed_entries_list = unprocessed_entries(should_preload: true)
+    InstStatsd::Statsd.distribution("discussion_topic.insight.entry_batch_count", unprocessed_entries_list.size)
+
+    unprocessed_entries_list.each_slice(BATCH_SIZE) do |batch|
       content = prompt_presenter.content_for_insight(entries: batch.map(&:first))
       prompt, options = llm_config.generate_prompt_and_options(substitutions: { CONTENT: content, LOCALE: pretty_locale })
 
@@ -158,7 +172,7 @@ class DiscussionTopicInsight < ActiveRecord::Base
   end
 
   def locale
-    discussion_topic.course.locale || I18n.default_locale.to_s || "en"
+    discussion_topic.course.locale || I18n.default_locale.to_s
   end
 
   def unprocessed_entries(should_preload: false)

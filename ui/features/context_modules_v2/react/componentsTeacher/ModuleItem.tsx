@@ -28,6 +28,7 @@ import ModuleItemTitle from './ModuleItemTitle'
 import ModuleItemSupplementalInfo from '../components/ModuleItemSupplementalInfo'
 import {
   ModuleItemContent,
+  ModuleItemMasterCourseRestrictionType,
   MasteryPathsData,
   ModuleAction,
   CompletionRequirement,
@@ -37,15 +38,19 @@ export interface ModuleItemProps {
   id: string
   _id: string
   url: string
+  title: string
   indent: number
   moduleId: string
   moduleTitle?: string
   index: number
   content: ModuleItemContent
+  masterCourseRestrictions: ModuleItemMasterCourseRestrictionType | null
   onClick?: () => void
+  position?: number
   published?: boolean
   canUnpublish?: boolean
   dragHandleProps?: any // For react-beautiful-dnd
+  focusTargetItemId?: string
   onEdit?: (id: string) => void
   onDuplicate?: (id: string) => void
   onRemove?: (id: string) => void
@@ -60,15 +65,19 @@ const ModuleItem: React.FC<ModuleItemProps> = ({
   _id,
   id,
   url,
+  title,
   moduleId,
   moduleTitle = '',
   indent,
   content,
+  masterCourseRestrictions,
   onClick,
   completionRequirements,
+  position,
   published,
   canUnpublish,
   dragHandleProps,
+  focusTargetItemId,
   setModuleAction,
   setSelectedModuleItem,
   setIsManageModuleContentTrayOpen,
@@ -95,18 +104,20 @@ const ModuleItem: React.FC<ModuleItemProps> = ({
 
   const masteryPathsData = getMasteryPathsData()
 
-  const itemIcon = useMemo(() => getItemIcon(content), [content])
+  const itemIcon = useMemo(() => getItemIcon(content, !!published), [content, published])
 
   const itemLeftMargin = useMemo(() => INDENT_LOOKUP[indent ?? 0], [indent])
 
   return (
     <View
-      id={`context_module_item_${_id}`}
       as="div"
+      id={`context_module_item_${_id}`}
+      className="context_module_item"
       padding="small medium small xxx-small"
       background="transparent"
       overflowX="hidden"
       data-item-id={_id}
+      data-position={position}
     >
       <Flex wrap="wrap">
         <Flex.Item margin="0 small 0 0">
@@ -128,7 +139,13 @@ const ModuleItem: React.FC<ModuleItemProps> = ({
                 <Flex alignItems="start" justifyItems="start" wrap="no-wrap" direction="column">
                   {/* Item Title */}
                   <Flex.Item shouldGrow={true}>
-                    <ModuleItemTitle content={content} url={url} onClick={onClick} />
+                    <ModuleItemTitle
+                      moduleItemId={_id}
+                      content={content}
+                      url={url}
+                      title={title}
+                      onClick={onClick}
+                    />
                   </Flex.Item>
                   {/* Due Date and Points Possible */}
                   <Flex.Item>
@@ -149,11 +166,14 @@ const ModuleItem: React.FC<ModuleItemProps> = ({
             moduleTitle={moduleTitle}
             itemId={_id}
             id={id}
+            title={title}
             indent={indent}
             content={content}
+            masterCourseRestrictions={masterCourseRestrictions}
             published={published || false}
             canBeUnpublished={canUnpublish || false}
             masteryPathsData={masteryPathsData}
+            focusTargetItemId={focusTargetItemId}
             setModuleAction={setModuleAction}
             setSelectedModuleItem={setSelectedModuleItem}
             setIsManageModuleContentTrayOpen={setIsManageModuleContentTrayOpen}

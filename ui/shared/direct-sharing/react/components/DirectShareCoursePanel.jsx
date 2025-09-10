@@ -24,10 +24,12 @@ import {Alert} from '@instructure/ui-alerts'
 import './DirectShareCoursePanel.css'
 
 import doFetchApi from '@canvas/do-fetch-api-effect'
+import {showFlashError} from '@canvas/alerts/react/FlashAlert'
 import contentSelectionShape from '../proptypes/contentSelection'
 import ConfirmActionButtonBar from './ConfirmActionButtonBar'
 import CourseAndModulePicker from './CourseAndModulePicker'
 import DirectShareOperationStatus from './DirectShareOperationStatus'
+import {queryClient} from '@canvas/query'
 
 const I18n = createI18nScope('direct_share_course_panel')
 
@@ -83,7 +85,15 @@ export default function DirectShareCoursePanel({
             insert_into_module_position: selectedPosition,
           },
         },
-      }),
+      })
+        .then(() => {
+          queryClient.invalidateQueries({queryKey: ['moduleItems', selectedModule?.id || '']})
+          queryClient.invalidateQueries({queryKey: ['modules', sourceCourseId | '']})
+        })
+        .catch(error => {
+          showFlashError(I18n.t('Failed to start copy operation. Please try again.'))(error)
+          throw error
+        }),
     )
   }
 
@@ -118,7 +128,7 @@ export default function DirectShareCoursePanel({
       />
       <Alert variant="warning" hasShadow={false}>
         {I18n.t(
-          'Importing the same course content more than once will overwrite any existing content in the course.',
+          'Previously imported content from the same course will be replaced. Manually added content will remain.',
         )}
       </Alert>
       <ConfirmActionButtonBar

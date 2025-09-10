@@ -17,17 +17,17 @@
  */
 
 import React, {useMemo} from 'react'
-import {Link} from '@instructure/ui-link'
-import {Text} from '@instructure/ui-text'
 import {View} from '@instructure/ui-view'
 import {Flex} from '@instructure/ui-flex'
-import {getItemIcon, INDENT_LOOKUP} from '../utils/utils'
+import {filterRequirementsMet, getItemIcon, getItemTypeText, INDENT_LOOKUP} from '../utils/utils'
 import {CompletionRequirement, ModuleItemContent, ModuleProgression} from '../utils/types'
 import ModuleItemSupplementalInfoStudent from './ModuleItemSupplementalInfoStudent'
 import ModuleItemStatusIcon from './ModuleItemStatusIcon'
+import ModuleItemTitleStudent from './ModuleItemTitleStudent'
 
 export interface ModuleItemStudentProps {
   _id: string
+  title: string
   url: string
   indent: number
   position: number
@@ -37,10 +37,12 @@ export interface ModuleItemStudentProps {
   onClick?: () => void
   completionRequirements?: CompletionRequirement[]
   progression?: ModuleProgression
+  smallScreen?: boolean
 }
 
 const ModuleItemStudent: React.FC<ModuleItemStudentProps> = ({
   _id,
+  title,
   url,
   indent,
   position,
@@ -49,84 +51,96 @@ const ModuleItemStudent: React.FC<ModuleItemStudentProps> = ({
   onClick,
   completionRequirements,
   progression,
+  smallScreen = false,
 }) => {
   // Hooks must be called unconditionally
   const itemIcon = useMemo(() => (content ? getItemIcon(content, true) : null), [content])
+  const itemTypeText = useMemo(() => (content ? getItemTypeText(content) : null), [content])
   const itemLeftMargin = useMemo(() => INDENT_LOOKUP[indent ?? 0], [indent])
+
+  const requirementsMet = useMemo(() => progression?.requirementsMet || [], [progression])
+
+  const completionRequirement = useMemo(
+    () => completionRequirements?.find(req => req.id === _id),
+    [completionRequirements, _id],
+  )
+
+  const filteredRequirementsMet = useMemo(() => {
+    return filterRequirementsMet(requirementsMet, completionRequirements ?? []).some(
+      req => req.id === _id,
+    )
+  }, [requirementsMet, completionRequirements, _id])
+
+  const isCompleted = useMemo(
+    () => filteredRequirementsMet && !!completionRequirement,
+    [filteredRequirementsMet, completionRequirement],
+  )
 
   // Early return after hooks
   if (!content) return null
 
+  const cr = completionRequirement
+  if (cr) {
+    cr.completed = isCompleted
+  }
+
   return (
     <View
       as="div"
-      padding="small small small x-small"
-      background="transparent"
+      className="context_module_item"
+      padding="paddingCardMedium"
+      background="primary"
       borderWidth="0"
-      borderRadius="medium"
+      borderRadius="large"
       overflowX="hidden"
       data-item-id={_id}
+      data-position={position}
+      margin="paddingCardMedium"
+      minHeight="5.125rem"
+      display="flex"
     >
-      <Flex wrap="wrap">
+      <Flex wrap="wrap" width="100%" gap="x-small" direction={smallScreen ? 'column' : 'row'}>
         <Flex.Item margin={itemIcon ? '0' : `0 small 0 0`} shouldGrow>
           <div style={{padding: `0 0 0 ${itemLeftMargin}`}}>
             <Flex alignItems="start" justifyItems="start" wrap="no-wrap" direction="column">
               {/* Item Title */}
-              <Flex.Item>
-                <Flex.Item shouldGrow={true}>
-                  {progression?.locked ||
-                  (requireSequentialProgress &&
-                    progression?.currentPosition &&
-                    progression?.currentPosition < position) ? (
-                    <Flex alignItems="center">
-                      <Text weight="light" color="secondary" data-testid="module-item-title-locked">
-                        {content?.title || 'Untitled Item'}
-                      </Text>
-                    </Flex>
-                  ) : (
-                    <Link href={url} isWithinText={false} onClick={onClick}>
-                      <Text weight="bold" color="primary" data-testid="module-item-title">
-                        {content?.title || 'Untitled Item'}
-                      </Text>
-                    </Link>
-                  )}
-                </Flex.Item>
+              <Flex.Item shouldGrow={true}>
+                <ModuleItemTitleStudent
+                  title={title}
+                  content={content}
+                  url={url}
+                  onClick={onClick}
+                  position={position}
+                  requireSequentialProgress={requireSequentialProgress}
+                  progression={progression}
+                />
               </Flex.Item>
               {/* Due Date and Points Possible */}
-              <Flex.Item>
-                <Flex wrap="wrap">
-                  {/* Item Type Icon */}
-                  {itemIcon && (
-                    <>
-                      <Flex.Item margin="0 small 0 0">
-                        <View as="div">{itemIcon}</View>
-                      </Flex.Item>
-                      <Flex.Item margin="0 small 0 0">
-                        <Text size="x-small">{content?.type}</Text>
-                      </Flex.Item>
-                    </>
-                  )}
-                  <Flex.Item>
-                    <ModuleItemSupplementalInfoStudent
-                      contentTagId={_id}
-                      content={content}
-                      completionRequirement={completionRequirements?.find(req => req.id === _id)}
-                    />
-                  </Flex.Item>
-                </Flex>
-              </Flex.Item>
+              {content.type !== 'SubHeader' && (
+                <Flex.Item>
+                  <Flex wrap="wrap" direction="column">
+                    <Flex.Item>
+                      <ModuleItemSupplementalInfoStudent
+                        contentTagId={_id}
+                        content={content}
+                        itemIcon={itemIcon}
+                        itemTypeText={itemTypeText}
+                        completionRequirement={cr}
+                        checkpoints={content.checkpoints}
+                        replyToEntryRequiredCount={content.replyToEntryRequiredCount}
+                      />
+                    </Flex.Item>
+                  </Flex>
+                </Flex.Item>
+              )}
             </Flex>
           </div>
         </Flex.Item>
-        <Flex.Item>
-          <ModuleItemStatusIcon
-            itemId={_id || ''}
-            moduleCompleted={progression?.completed || false}
-            completionRequirements={completionRequirements}
-            requirementsMet={progression?.requirementsMet || []}
-            content={content}
-          />
-        </Flex.Item>
+        {content.type !== 'SubHeader' && (
+          <Flex.Item margin={smallScreen ? 'x-small 0 0 0' : '0 0 0 small'}>
+            <ModuleItemStatusIcon moduleCompleted={isCompleted} content={content} />
+          </Flex.Item>
+        )}
       </Flex>
     </View>
   )

@@ -265,6 +265,12 @@ module SIS
               next
             end
 
+            # In some scenarios, the user may have had a SIS import to delete them attempted
+            # when the user sync flag was in an off state.
+            #
+            # Re-sync the deleted users to ensure retrying that SIS import succeeds.
+            record_sync_for(user)
+
             # if the pseudonym is already deleted, we're done.
             next if pseudo.workflow_state == "deleted"
 
@@ -289,7 +295,11 @@ module SIS
           pseudo.account = @root_account
           unless pseudo.stuck_sis_fields.include?(:workflow_state)
             pseudo.workflow_state = status
-            pseudo.deleted_at = Time.now.utc if status == "deleted"
+            pseudo.deleted_at = if status == "deleted"
+                                  Time.now.utc
+                                else
+                                  nil
+                                end
           end
           if pseudo.new_record? && status != "deleted"
             should_add_account_associations = true
@@ -316,10 +326,13 @@ module SIS
 
           begin
             User.transaction(requires_new: true) do
-              if user.changed?
+              sticky_opts = user.sis_stickiness_options
+              if user.changed? || (sticky_opts[:override_sis_stickiness] && sticky_opts[:clear_sis_stickiness] &&
+                 user["stuck_sis_fields"].present?)
                 user_touched = true
                 user_saved = user.save
-                record_sync_for(user) if user_saved # need to call save first so we can get the user id
+                # need to call save first so we can get the user id
+                record_sync_for(user) if user_saved && user.changed?
                 if !user_saved && !user.errors.empty?
                   message = generate_user_warning(user.errors.first.join(" "), user_row.user_id, user_row.login_id)
                   raise ImportError, message
@@ -514,8 +527,12 @@ module SIS
         end
       end
 
+      def user_can_still_log_in?(to:, user:, sis_user_id:)
+        to.pseudonyms.active.where(user_id: user).where("sis_user_id != ? OR sis_user_id IS NULL", sis_user_id).exists?
+      end
+
       def remove_enrollments_if_last_login(user, user_id)
-        return false if @root_account.pseudonyms.active.where(user_id: user).where("sis_user_id != ? OR sis_user_id IS NULL", user_id).exists?
+        return false if user_can_still_log_in?(to: @root_account, user:, sis_user_id: user_id)
 
         enrollments = @root_account.enrollments.active.where(user_id: user)
                                    .select(:id, :type, :course_id, :course_section_id, :user_id, :workflow_state).to_a

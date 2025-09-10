@@ -26,6 +26,9 @@ module Users
     class InvalidVerifier < RuntimeError
     end
 
+    class JtiReused < RuntimeError
+    end
+
     def self.generate(claims)
       return {} unless claims[:user]
 
@@ -45,6 +48,8 @@ module Users
       jwt_claims.merge!(claims.slice(:oauth_host, :return_url, :fallback_url))
 
       expires = TTL_MINUTES.minutes.from_now
+      jwt_claims[:jti] = SecureRandom.uuid if Account.site_admin.feature_enabled?(:safe_files_jti)
+      Rails.cache.write("sf_verifier:#{jwt_claims[:jti]}", true, expires_at: expires)
       key = nil # use default key
       { sf_verifier: Canvas::Security.create_jwt(jwt_claims, expires, key, :HS512) }
     end
@@ -53,10 +58,14 @@ module Users
       return {} if fields[:sf_verifier].blank?
 
       claims = Canvas::Security.decode_jwt(fields[:sf_verifier])
+      raise JtiReused if claims[:jti].present? && !Rails.cache.delete("sf_verifier:#{claims[:jti]}")
 
       if claims[:attachment_id].present?
         attachment_id = fields[:attachment_id] || fields[:file_id] || fields[:id]
-        raise InvalidVerifier unless attachment_id == Attachment.find_by(id: claims[:attachment_id])&.id&.to_s
+        verifier_attachment = Attachment.find_by(id: claims[:attachment_id])
+        raise InvalidVerifier unless attachment_id == verifier_attachment&.id&.to_s ||
+                                     attachment_id == verifier_attachment&.global_id&.to_s ||
+                                     (verifier_attachment&.global_id && attachment_id == Shard.short_id_for(verifier_attachment.global_id))
       end
 
       real_user = user = User.where(id: claims[:user_id]).first
@@ -73,17 +82,17 @@ module Users
         raise InvalidVerifier unless root_account
       end
 
-      oauth_host = claims[:oauth_host]
-      return_url = claims[:return_url]
-
       {
         user:,
         real_user:,
         developer_key:,
         root_account:,
-        oauth_host:,
-        return_url:
-      }
+        oauth_host: claims[:oauth_host],
+        return_url: claims[:return_url],
+        fallback_url: claims[:fallback_url],
+        attachment_id: claims[:attachment_id],
+        permission: claims[:permission],
+      }.with_indifferent_access
     rescue Canvas::Security::InvalidToken
       raise InvalidVerifier
     end

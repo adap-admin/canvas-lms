@@ -87,6 +87,8 @@ import {SendEditNotificationModal} from '../SendEditNotificationModal'
 import {Views, DiscussionTopicFormViewSelector} from './DiscussionTopicFormViewSelector'
 import {MasteryPathsReactWrapper} from '@canvas/conditional-release-editor/react/MasteryPathsReactWrapper'
 import {showPostToSisFlashAlert} from '@canvas/due-dates/util/differentiatedModulesUtil'
+import {existingAttachedAssetProcessorFromGraphql} from '@canvas/lti/model/AssetProcessor'
+import {useAssetProcessorsState} from '@canvas/lti-asset-processor/react/hooks/AssetProcessorsState'
 
 const I18n = createI18nScope('discussion_create')
 
@@ -149,6 +151,7 @@ function DiscussionTopicForm({
     ENV.CONDITIONAL_RELEASE_SERVICE_ENABLED &&
     ENV.IN_PACED_COURSE &&
     ENV.FEATURES.course_pace_pacing_with_mastery_paths
+  const userIsRestricted = ENV.USER_HAS_RESTRICTED_VISIBILITY
 
   const announcementAlertProps = () => {
     if (isUnpublishedAnnouncement) {
@@ -211,10 +214,15 @@ function DiscussionTopicForm({
     !currentDiscussionTopic?.isSectionSpecific ||
     currentDiscussionTopic?.courseSections?.length > 0
   ) {
-    sectionsDefault =
-      currentDiscussionTopic?.courseSections?.length > 0
-        ? currentDiscussionTopic.courseSections.map(section => section._id)
-        : ['all']
+    if (currentDiscussionTopic?.courseSections?.length > 0) {
+      sectionsDefault = currentDiscussionTopic.courseSections.map(section => section._id)
+    } else {
+      if (userIsRestricted) {
+        sectionsDefault = sections.map(section => section.id)
+      } else {
+        sectionsDefault = ['all']
+      }
+    }
   }
 
   const [sectionIdsToPostTo, setSectionIdsToPostTo] = useState(sectionsDefault)
@@ -273,6 +281,16 @@ function DiscussionTopicForm({
   const [pointsPossible, setPointsPossible] = useState(
     currentDiscussionTopic?.assignment?.pointsPossible || 0,
   )
+
+  const assetProcessors = useAssetProcessorsState(s => s.attachedProcessors)
+  const setFromExistingAttachedProcessors = useAssetProcessorsState(
+    s => s.setFromExistingAttachedProcessors,
+  )
+  useEffect(() => {
+    const graphqlAps = currentDiscussionTopic?.assignment?.ltiAssetProcessorsConnection?.nodes || []
+    setFromExistingAttachedProcessors(graphqlAps.map(existingAttachedAssetProcessorFromGraphql))
+  }, [currentDiscussionTopic?.assignment?.assetProcessors, setFromExistingAttachedProcessors])
+
   const [displayGradeAs, setDisplayGradeAs] = useState(
     currentDiscussionTopic?.assignment?.gradingType || 'points',
   )
@@ -305,6 +323,12 @@ function DiscussionTopicForm({
   )
 
   const [abGuid, setAbGuid] = useState(null)
+
+  // Suppressed assignment state
+  const [suppressedAssignment, setSuppressedAssignment] = useState(
+    (currentDiscussionTopic?.assignment?.suppressAssignment && ENV.SETTINGS.suppress_assignments) ||
+      false,
+  )
 
   // Checkpoints states
   const [isCheckpoints, setIsCheckpoints] = useState(
@@ -406,6 +430,14 @@ function DiscussionTopicForm({
     postToSis: postToSisForCards.current,
   }
 
+  const getSectionList = () => {
+    const sectionsForUser = [...sections]
+    if (!userIsRestricted) {
+      sectionsForUser.push(allSectionsOption)
+    }
+    return sectionsForUser
+  }
+
   useEffect(() => {
     // Expects to force the focus the errors on re-render once
     if (shouldForceFocusAfterRenderRef.current) {
@@ -474,13 +506,6 @@ function DiscussionTopicForm({
     )
   }, [gradingSchemeId, displayGradeAs, pointsPossible, isGraded])
 
-  useEffect(() => {
-    if (isCheckpoints && !ENV.CHECKPOINTS_GROUP_DISCUSSIONS_ENABLED) {
-      setIsGroupDiscussion(false)
-      setGroupCategoryId(null)
-    }
-  }, [isCheckpoints])
-
   addToStudentToDoDateRef?.setAttribute('data-testid', 'add-to-student-to-do-date')
   addToStudentToDoTimeRef?.setAttribute('data-testid', 'add-to-student-to-do-time')
 
@@ -489,7 +514,6 @@ function DiscussionTopicForm({
     shouldShowPostToSectionOption,
     shouldShowAnonymousOptions,
     shouldShowViewSettings,
-    shouldShowAnnouncementOnlyOptions,
     shouldShowGroupOptions,
     shouldShowGradedDiscussionOptions,
     shouldShowUsageRightsOption,
@@ -501,6 +525,8 @@ function DiscussionTopicForm({
     shouldShowCheckpointsOptions,
     shouldShowAssignToForUngradedDiscussions,
     shouldShowAllowParticipantsToCommentOption,
+    shouldShowSuppressAssignmentOption,
+    groupContextType,
   } = useShouldShowContent(
     isGraded,
     isAnnouncement,
@@ -533,8 +559,8 @@ function DiscussionTopicForm({
       published: shouldPublish,
       isAnnouncement,
       fileId: attachment?._id,
-      delayedPostAt: availableFrom,
-      lockAt: availableUntil,
+      delayedPostAt: isCheckpoints ? null : availableFrom,
+      lockAt: isCheckpoints ? null : availableUntil,
       // Conditional payload properties
       assignment: prepareAssignmentPayload(
         abGuid,
@@ -557,6 +583,8 @@ function DiscussionTopicForm({
         importantDates,
         isCheckpoints,
         currentDiscussionTopic?.assignment,
+        suppressedAssignment,
+        assetProcessors,
       ),
       checkpoints: prepareCheckpointsPayload(
         assignedInfoList,
@@ -567,7 +595,7 @@ function DiscussionTopicForm({
       ),
       groupCategoryId: isGroupDiscussion ? groupCategoryId : null,
       specificSections: shouldShowPostToSectionOption ? sectionIdsToPostTo.join() : 'all',
-      locked: shouldShowAnnouncementOnlyOptions ? locked : false,
+      locked: isAnnouncement ? locked : false,
       // we allow requireInitial posts for group discussions created from the course,
       // just not from discussions created from within the group context directly
       requireInitialPost: ENV.context_is_not_group ? requireInitialPost : false,
@@ -592,7 +620,7 @@ function DiscussionTopicForm({
           masteryPathsOption,
         ),
       )
-    } else if (isGraded && !isGroupDiscussion && ENV.context_type !== 'Group') {
+    } else if (isGraded && !isGroupDiscussion && ENV.context_type !== 'Group' && !isCheckpoints) {
       // Well, its fairly lame to call prepUngraded inside if isGraded, but availableUntil/From is ignored by selective release, so we need to fetch it somehow.
       const {delayedPostAt, lockAt} = prepareUngradedDiscussionOverridesPayload(
         assignedInfoList,
@@ -666,6 +694,7 @@ function DiscussionTopicForm({
       assignedInfoList,
       postToSis,
       showPostToSisFlashAlert('manage-assign-to', false),
+      isCheckpoints,
     )
 
   const continueSubmitForm = (shouldPublish, shouldNotifyUsers = false) => {
@@ -682,7 +711,11 @@ function DiscussionTopicForm({
       // Not validate override dates for announcements or ungraded group discussions
       !(isAnnouncement || (isGroupDiscussion && !isGraded) || ENV?.context_type === 'Group')
     ) {
-      const aDueDateMissing = assignedInfoList.some(assignee => !assignee.dueDate)
+      const aDueDateMissing = isCheckpoints
+        ? assignedInfoList.some(
+            assignee => !assignee.replyToTopicDueDate && !assignee.requiredRepliesDueDate,
+          )
+        : assignedInfoList.some(assignee => !assignee.dueDate)
       const postToSisEnabled = isGraded && postToSis && ENV.DUE_DATE_REQUIRED_FOR_ACCOUNT
 
       const isPacedDiscussion = ENV.IN_PACED_COURSE
@@ -691,8 +724,10 @@ function DiscussionTopicForm({
           'manage-assign-to-container',
         )?.reactComponentInstance
         // Runs custom validation for all cards with the current post to sis selection without re-renders
-        formIsValid =
-          formIsValid && sectionViewRef?.allCardsValidCustom({dueDateRequired: postToSisEnabled})
+        if (!isCheckpoints) {
+          formIsValid =
+            formIsValid && sectionViewRef?.allCardsValidCustom({dueDateRequired: postToSisEnabled})
+        }
       }
 
       // If hasAfterRenderIssue is true, a useEffect hook will be responsible to run the focus logic
@@ -731,6 +766,12 @@ function DiscussionTopicForm({
           assignedTo == `course_${ENV.context_id}`,
       )
 
+      const sectionViewRef = document.getElementById(
+        'manage-assign-to-container',
+      )?.reactComponentInstance
+      sectionViewRef?.focusErrors()
+      if (sectionViewRef?.mustConvertTags()) return false
+
       if (!isEveryoneOrEveryoneElseSelected && !masteryPathsWithCoursePaces) {
         const selectedSectionIds = selectedAssignedTo
           .filter(assignedTo => String(assignedTo).startsWith('course_section_'))
@@ -753,14 +794,21 @@ function DiscussionTopicForm({
   }
 
   const getPublishStatus = () => {
-    return published ? (
-      <Text color="success" weight="normal">
-        <IconPublishSolid /> {I18n.t('Published')}
-      </Text>
-    ) : (
-      <Text color="secondary" weight="normal">
-        <IconUnpublishedLine /> {I18n.t('Not Published')}
-      </Text>
+    return (
+      <div
+        aria-label={published ? I18n.t('Published') : I18n.t('Not Published')}
+        style={{display: 'inline-flex', alignItems: 'center'}}
+      >
+        {published ? (
+          <Text color="success" weight="normal">
+            <IconPublishSolid aria-hidden="true" /> {I18n.t('Published')}
+          </Text>
+        ) : (
+          <Text color="secondary" weight="normal">
+            <IconUnpublishedLine aria-hidden="true" /> {I18n.t('Not Published')}
+          </Text>
+        )}
+      </div>
     )
   }
 
@@ -768,7 +816,11 @@ function DiscussionTopicForm({
     return (
       <Flex justifyItems="space-between">
         <Flex.Item>{I18n.t('Topic Title')}</Flex.Item>
-        {!isAnnouncement && !instUINavEnabled() && <Flex.Item>{getPublishStatus()}</Flex.Item>}
+        {!isAnnouncement && !instUINavEnabled() && (
+          <Flex.Item style={{marginLeft: '1rem', whiteSpace: 'nowrap'}}>
+            {getPublishStatus()}
+          </Flex.Item>
+        )}
       </Flex>
     )
   }
@@ -831,6 +883,8 @@ function DiscussionTopicForm({
               setIntraGroupPeerReviews={setIntraGroupPeerReviews}
               isCheckpoints={isCheckpoints && ENV.DISCUSSION_CHECKPOINTS_ENABLED}
               canManageAssignTo={ENV.DISCUSSION_TOPIC?.PERMISSIONS?.CAN_MANAGE_ASSIGN_TO_GRADED}
+              // assetProcessors are managed in Zustand store used here and by
+              // AssetProcessors component, no need to pass them down
             />
           </DiscussionDueDatesContext.Provider>
         </View>
@@ -868,6 +922,7 @@ function DiscussionTopicForm({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    assetProcessors,
     assignmentDueDateContext,
     assignmentGroup,
     assignmentGroups,
@@ -903,8 +958,13 @@ function DiscussionTopicForm({
   const renderAllowParticipantsToComment = useCallback(() => {
     if (!isAnnouncement) return
     if (!shouldShowAllowParticipantsToCommentOption) {
+      const tooltipText =
+        groupContextType === 'Account'
+          ? I18n.t('This option is locked in account settings')
+          : I18n.t('This option is locked in course settings')
+
       return (
-        <Tooltip renderTip={I18n.t('This setting is locked in course settings')}>
+        <Tooltip renderTip={tooltipText}>
           <Checkbox
             label={I18n.t('Allow Participants to Comment')}
             value="enable-participants-commenting"
@@ -942,6 +1002,7 @@ function DiscussionTopicForm({
       setTodoDate(null)
     } else {
       setIsCheckpoints(false)
+      setSuppressedAssignment(false)
     }
   }
 
@@ -962,8 +1023,9 @@ function DiscussionTopicForm({
           <TextInput
             data-testid="discussion-topic-title"
             renderLabel={renderLabelWithPublishStatus()}
-            type={I18n.t('text')}
+            aria-label={I18n.t('Topic Title')}
             placeholder={I18n.t('Topic Title')}
+            type="text"
             value={title}
             ref={textInputRef}
             onChange={(_event, value) => {
@@ -1039,7 +1101,7 @@ function DiscussionTopicForm({
                   sectionInputRef.current = ref
                 }}
               >
-                {[allSectionsOption, ...sections].map(({id, name: label}) => (
+                {getSectionList().map(({id, name: label}) => (
                   <CanvasMultiSelect.Option
                     id={id}
                     value={`opt-${id}`}
@@ -1088,9 +1150,13 @@ function DiscussionTopicForm({
           <FormFieldGroup description="" rowSpacing="small">
             {renderAllowParticipantsToComment()}
             {!isStudent && (!isAnnouncement || (isAnnouncement && !locked)) && (
-              <View display="inline-block" padding={isAnnouncement ? '0 0 0 medium' : '0'}>
+              <View
+                display="inline-block"
+                padding={isAnnouncement ? '0 0 0 medium' : '0'}
+                data-testid="disallow_threaded_replies"
+                data-action-state={isThreaded ? 'disallowThreads' : 'allowThreads'}
+              >
                 <Checkbox
-                  data-testid="disallow_threaded_replies"
                   label={I18n.t('Disallow threaded replies')}
                   value="disallow-threaded-replies"
                   inline={true}
@@ -1109,9 +1175,15 @@ function DiscussionTopicForm({
             )}
 
             {((!isGroupContext && !isAnnouncement) || (isAnnouncement && !locked)) && (
-              <View display="inline-block" padding={isAnnouncement ? '0 0 0 medium' : '0'}>
+              <View
+                display="inline-block"
+                padding={isAnnouncement ? '0 0 0 medium' : '0'}
+                data-testid="require-initial-post-checkbox"
+                data-action-state={
+                  requireInitialPost ? 'disableInitiatorRequirement' : 'enableInitiatorRequirement'
+                }
+              >
                 <Checkbox
-                  data-testid="require-initial-post-checkbox"
                   label={I18n.t(
                     'Participants must respond to the topic before viewing other replies',
                   )}
@@ -1124,19 +1196,32 @@ function DiscussionTopicForm({
             )}
 
             {shouldShowPodcastFeedOption && (
-              <Checkbox
-                label={I18n.t('Enable podcast feed')}
-                value="enable-podcast-feed"
-                inline={true}
-                checked={enablePodcastFeed}
-                onChange={() => {
-                  setIncludeRepliesInFeed(!enablePodcastFeed && includeRepliesInFeed)
-                  setEnablePodcastFeed(!enablePodcastFeed)
-                }}
-              />
+              <View
+                display="inline-block"
+                data-testid="enable-podcast-checkbox"
+                data-action-state={enablePodcastFeed ? 'disablePodcast' : 'enablePodcast'}
+              >
+                <Checkbox
+                  label={I18n.t('Enable podcast feed')}
+                  value="enable-podcast-feed"
+                  inline={true}
+                  checked={enablePodcastFeed}
+                  onChange={() => {
+                    setIncludeRepliesInFeed(!enablePodcastFeed && includeRepliesInFeed)
+                    setEnablePodcastFeed(!enablePodcastFeed)
+                  }}
+                />
+              </View>
             )}
             {enablePodcastFeed && !isGroupContext && (
-              <View display="block" padding="none none none medium">
+              <View
+                display="block"
+                padding="none none none medium"
+                data-testid="include-replies-in-podcast-checkbox"
+                data-action-state={
+                  includeRepliesInFeed ? 'disableRepliesInFeed' : 'includeRepliesInFeed'
+                }
+              >
                 <Checkbox
                   label={I18n.t('Include student replies in podcast feed')}
                   value="include-student-replies-in-podcast-feed"
@@ -1147,23 +1232,32 @@ function DiscussionTopicForm({
               </View>
             )}
             {shouldShowGradedDiscussionOptions && (
-              <Checkbox
+              <View
+                display="inline-block"
                 data-testid="graded-checkbox"
-                data-pendo="graded-checkbox"
-                label={I18n.t('Graded')}
-                value="graded"
-                inline={true}
-                checked={isGraded}
-                onChange={handleGradedCheckboxChange}
-                disabled={discussionAnonymousState !== 'off'}
-                // disabled={sectionIdsToPostTo === [allSectionsOption._id]}
-              />
+                data-action-state={isGraded ? 'disableGrades' : 'enableGrades'}
+              >
+                <Checkbox
+                  data-pendo="graded-checkbox"
+                  label={I18n.t('Graded')}
+                  value="graded"
+                  inline={true}
+                  checked={isGraded}
+                  onChange={handleGradedCheckboxChange}
+                  disabled={discussionAnonymousState !== 'off'}
+                  // disabled={sectionIdsToPostTo === [allSectionsOption._id]}
+                />
+              </View>
             )}
             {shouldShowCheckpointsOptions && (
               <>
-                <View display="inline-block" padding="0 0 0 medium">
+                <View
+                  display="inline-block"
+                  padding="0 0 0 medium"
+                  data-testid="checkpoints-checkbox"
+                  data-action-state={isCheckpoints ? 'disableCheckpoints' : 'enableCheckpoints'}
+                >
                   <Checkbox
-                    data-testid="checkpoints-checkbox"
                     data-pendo="checkpoints-checkbox"
                     label={I18n.t('Assign graded checkpoints')}
                     value="checkpoints"
@@ -1188,20 +1282,54 @@ function DiscussionTopicForm({
                 </Tooltip>
               </>
             )}
-            {shouldShowLikingOption && (
-              <>
+            {shouldShowSuppressAssignmentOption && (
+              <View
+                display="inline-block"
+                padding="0 0 0 medium"
+                data-testid="suppressed-assignment-checkbox"
+                data-action-state={
+                  suppressedAssignment ? 'suppressFromGradebook' : 'shownInGradebook'
+                }
+              >
                 <Checkbox
-                  label={I18n.t('Allow liking')}
-                  value="allow-liking"
+                  data-pendo="suppressed-assignment-checkbox"
+                  label={I18n.t('Hide from gradebook view and student grades view')}
+                  value="suppress_from_gradebook"
                   inline={true}
-                  checked={allowLiking}
+                  checked={suppressedAssignment}
                   onChange={() => {
-                    setOnlyGradersCanLike(!allowLiking && onlyGradersCanLike)
-                    setAllowLiking(!allowLiking)
+                    setSuppressedAssignment(!suppressedAssignment)
                   }}
                 />
+              </View>
+            )}
+            {shouldShowLikingOption && (
+              <>
+                <View
+                  data-testid="like-checkbox"
+                  data-action-state={allowLiking ? 'disallowLiking' : 'allowLiking'}
+                  display="block"
+                >
+                  <Checkbox
+                    label={I18n.t('Allow liking')}
+                    value="allow-liking"
+                    inline={true}
+                    checked={allowLiking}
+                    onChange={() => {
+                      setOnlyGradersCanLike(!allowLiking && onlyGradersCanLike)
+                      setAllowLiking(!allowLiking)
+                    }}
+                  />
+                </View>
                 {allowLiking && (
-                  <View display="block" padding="small none none medium">
+                  <View
+                    display="block"
+                    padding="small none none medium"
+                    data-testid="exclude-non-graders-checkbox"
+                    data-action-state={
+                      onlyGradersCanLike ? 'allowNonGradersLiking' : 'excludeNonGradersLiking'
+                    }
+                  >
                     <FormFieldGroup description="" rowSpacing="small">
                       <Checkbox
                         label={I18n.t('Only graders can like')}
@@ -1217,16 +1345,22 @@ function DiscussionTopicForm({
             )}
             {shouldShowTodoSettings && (
               <>
-                <Checkbox
-                  label={I18n.t('Add to student to-do')}
-                  value="add-to-student-to-do"
-                  inline={true}
-                  checked={addToTodo}
-                  onChange={() => {
-                    setTodoDate(!addToTodo ? todoDate : null)
-                    setAddToTodo(!addToTodo)
-                  }}
-                />
+                <View
+                  data-testid="add-todo-checkbox"
+                  data-action-state={addToTodo ? 'dontAddToTodo' : 'addToTodo'}
+                  display="inline-block"
+                >
+                  <Checkbox
+                    label={I18n.t('Add to student to-do')}
+                    value="add-to-student-to-do"
+                    inline={true}
+                    checked={addToTodo}
+                    onChange={() => {
+                      setTodoDate(!addToTodo ? todoDate : null)
+                      setAddToTodo(!addToTodo)
+                    }}
+                  />
+                </View>
                 {addToTodo && (
                   <View
                     display="block"
@@ -1258,31 +1392,38 @@ function DiscussionTopicForm({
               </>
             )}
             {shouldShowGroupOptions && (
-              <Checkbox
-                id="has_group_category"
+              <View
                 data-testid="group-discussion-checkbox"
-                label={I18n.t('This is a Group Discussion')}
-                value="group-discussion"
-                inline={true}
-                checked={isGroupDiscussion}
-                messages={groupDiscussionErrors}
-                onChange={() => {
-                  if (hasGroupOverrides()) {
-                    setGroupDiscussionErrors([
-                      {
-                        type: 'error',
-                        text: I18n.t(
-                          'You must remove any groups from the Assign Access section to change this setting.',
-                        ),
-                      },
-                    ])
-                    return
-                  }
-                  setGroupCategoryId(!isGroupDiscussion ? '' : groupCategoryId)
-                  setIsGroupDiscussion(!isGroupDiscussion)
-                }}
-                disabled={!canGroupDiscussion || discussionAnonymousState !== 'off'}
-              />
+                data-action-state={
+                  isGroupDiscussion ? 'removeGroupDiscussion' : 'addGroupDiscussion'
+                }
+                display="inline-block"
+              >
+                <Checkbox
+                  id="has_group_category"
+                  label={I18n.t('This is a Group Discussion')}
+                  value="group-discussion"
+                  inline={true}
+                  checked={isGroupDiscussion}
+                  messages={groupDiscussionErrors}
+                  onChange={() => {
+                    if (hasGroupOverrides()) {
+                      setGroupDiscussionErrors([
+                        {
+                          type: 'error',
+                          text: I18n.t(
+                            'You must remove any groups from the Assign Access section to change this setting.',
+                          ),
+                        },
+                      ])
+                      return
+                    }
+                    setGroupCategoryId(!isGroupDiscussion ? '' : groupCategoryId)
+                    setIsGroupDiscussion(!isGroupDiscussion)
+                  }}
+                  disabled={!canGroupDiscussion || discussionAnonymousState !== 'off'}
+                />
+              </View>
             )}
             {shouldShowGroupOptions && isGroupDiscussion && (
               <View display="block" padding="none none none medium">

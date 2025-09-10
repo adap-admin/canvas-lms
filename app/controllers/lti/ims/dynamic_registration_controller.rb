@@ -21,8 +21,8 @@ module Lti
   module IMS
     # @API LTI Dynamic Registrations
     # @internal
-    # Implements the 1EdTech LTI 1.3 Dynamic Registration <a href="/doc/api/registration.html">spec</a>.
-    # See the <a href="/doc/api/registration.html">Registration guide</a> for how to use this API.
+    # Implements the 1EdTech LTI 1.3 Dynamic Registration <a href="file.registration.html">spec</a>.
+    # See the <a href="file.registration.html">Registration guide</a> for how to use this API.
     class DynamicRegistrationController < ApplicationController
       REGISTRATION_TOKEN_EXPIRATION = 1.hour
 
@@ -168,14 +168,15 @@ module Lti
         end
 
         Schemas::Lti::IMS::OidcRegistration.to_model_attrs(params.to_unsafe_h) =>
-          {errors:, registration_attrs:}
+          { errors:, registration_attrs: }
         return render status: :unprocessable_entity, json: { errors: } if errors.present?
 
         registration_url = jwt["registration_url"]
 
         root_account.shard.activate do
+          current_user = User.find(jwt["user_id"])
           developer_key = DeveloperKey.new(
-            current_user: User.find(jwt["user_id"]),
+            current_user:,
             name: registration_attrs["client_name"],
             account: root_account.site_admin? ? nil : root_account,
             redirect_uris: registration_attrs["redirect_uris"],
@@ -183,10 +184,11 @@ module Lti
             oidc_initiation_url: registration_attrs["initiate_login_uri"],
             is_lti_key: true,
             scopes: registration_attrs["scopes"],
-            icon_url: registration_attrs["logo_uri"]
+            icon_url: registration_attrs["logo_uri"],
+            skip_lti_sync: true
           )
 
-          registration = Lti::IMS::Registration.new(
+          ims_registration = Lti::IMS::Registration.new(
             developer_key:,
             root_account_id: root_account.id,
             guid: jwt["uuid"],
@@ -195,13 +197,30 @@ module Lti
             **registration_attrs
           )
 
+          registration = Lti::Registration.new(
+            developer_key:,
+            account: root_account,
+            created_by: current_user,
+            updated_by: current_user,
+            admin_nickname: registration_attrs["client_name"],
+            name: registration_attrs["client_name"],
+            vendor: ims_registration.vendor,
+            ims_registration:
+          )
+
+          deployment = nil
+
           ActiveRecord::Base.transaction do
             developer_key.save!
+            ims_registration.save!
             registration.save!
-            registration.lti_registration.update!(vendor: registration.vendor)
+
+            if root_account.feature_enabled?(:lti_registrations_next)
+              deployment = registration.new_external_tool(root_account, current_user:, available: false)
+            end
           end
 
-          render_registration(registration, developer_key) if registration.persisted?
+          render_registration(ims_registration, developer_key, deployment) if ims_registration.persisted?
         end
       end
 
@@ -235,7 +254,7 @@ module Lti
 
       private
 
-      def render_registration(registration, developer_key)
+      def render_registration(registration, developer_key, deployment)
         render json: {
           client_id: developer_key.global_id.to_s,
           application_type: Lti::IMS::Registration::REQUIRED_APPLICATION_TYPE,
@@ -253,7 +272,8 @@ module Lti
               "https://#{Lti::IMS::Registration::CANVAS_EXTENSION_LABEL}/lti/registration_config_url": lti_registration_config_url(registration.global_id),
             }
           ),
-        }
+          deployment_id: deployment&.deployment_id
+        }.compact
       end
 
       def respond_with_error(status_code, message)

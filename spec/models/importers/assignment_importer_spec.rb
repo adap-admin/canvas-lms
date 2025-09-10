@@ -221,6 +221,24 @@ describe "Importing assignments" do
     expect(ra.hide_outcome_results).to be true
   end
 
+  it "does not update the association count when importing an assignment" do
+    file_data = get_import_data("", "assignment")
+    context = get_import_context("")
+    migration = context.content_migrations.create!
+
+    assignment_hash = file_data.find { |h| h["migration_id"] == "4469882339231" }.with_indifferent_access
+    rubric_model({ context:, migration_id: assignment_hash[:grading][:rubric_id] })
+    assignment_hash[:rubric_use_for_grading] = true
+    assignment_hash[:rubric_hide_points] = true
+    assignment_hash[:rubric_hide_outcome_results] = true
+
+    expect(Rubric).not_to receive(:update_association_count)
+    Importers::AssignmentImporter.import_from_migration(assignment_hash, context, migration)
+    rubric = Rubric.find(@rubric.id)
+    expect(rubric.association_count).to eq 0
+    expect(rubric.read_only).to be false
+  end
+
   describe "migrate_assignment_group_categories" do
     context "with feature off" do
       it "imports group category into existing group with same name when marked as a group assignment" do
@@ -558,17 +576,10 @@ describe "Importing assignments" do
     context "and the tool uses LTI 1.3" do
       let(:tool_id) { tool.id }
       let(:tool_url) { tool.url }
+      let(:registration) { lti_registration_with_tool(account: course.root_account, created_by: user_model) }
       let(:dev_key) { DeveloperKey.create! }
       let(:tool) do
-        course.context_external_tools.create!(
-          consumer_key: "key",
-          shared_secret: "secret",
-          name: "test tool",
-          url: "http://www.tool.com/launch",
-          lti_version: "1.3",
-          workflow_state: "public",
-          developer_key: dev_key
-        )
+        registration.deployments.first
       end
       let(:assignment) do
         course.assignments.create!(
@@ -1061,6 +1072,24 @@ describe "Importing assignments" do
             assignment.reload
             expect(assignment.assignment_configuration_tool_lookups.count).to eq 0
           end
+        end
+      end
+
+      context "when vendor_code and product_code are empty" do
+        let(:vendor_code) { "" }
+        let(:product_code) { "" }
+        let(:resource_type_code) { "" }
+
+        before do
+          Account.site_admin.enable_feature!(:exclude_deleted_lti2_tools_on_assignment_export)
+        end
+
+        it "adds a meaningful warning to the migration without an active tool_proxy" do
+          course_model
+          migration = @course.content_migrations.create!
+          @course.assignments.create!(title: "test", due_at: Time.zone.now, unlock_at: 1.day.ago, lock_at: 1.day.from_now, peer_reviews_due_at: 2.days.from_now, migration_id:)
+          expect(migration).to receive(:add_warning).with("The export had an improperly attached similarity detection tool, so the import won't include it")
+          Importers::AssignmentImporter.import_from_migration(assign_hash, @course, migration)
         end
       end
     end
@@ -1691,6 +1720,129 @@ describe "Importing assignments" do
       Importers::AssignmentImporter.import_from_migration(assignment_hash, course, migration)
 
       assignment = course.assignments.where(migration_id:).first
+      expect(assignment.assignment_group.name).to eq("Imported Assignments")
+    end
+  end
+
+  describe "assignment group association on wiki page assignment and conditional release course" do
+    let(:course) { Course.create! }
+    let(:migration) { course.content_migrations.create! }
+    let(:assignment_migration_id) { "assignment_migration_id" }
+    let(:assignment_group_migration_id) { "assignment_group_migration_id" }
+    let(:assignment_group) { course.assignment_groups.create!(migration_id: assignment_group_migration_id) }
+    let(:assignment) do
+      course.assignments.create!(
+        assignment_group:,
+        submission_types: "wiki_page",
+        migration_id: assignment_migration_id
+      )
+    end
+    let(:assignment_hash) do
+      {
+        migration_id: assignment_migration_id,
+        title: "wiki page assignment",
+        submission_types: "wiki_page",
+        assignment_group_migration_id:,
+        wiki_page_migration_id: "mig"
+      }
+    end
+
+    before do
+      allow_any_instance_of(Course).to receive(:conditional_release?).and_return(true)
+    end
+
+    context "when wiki_page_mastery_path_no_assignment_group FF is disabled" do
+      before do
+        Account.site_admin.disable_feature!(:wiki_page_mastery_path_no_assignment_group)
+      end
+
+      it "should not nil the assignment_group" do
+        imported_assignment = Importers::AssignmentImporter.import_from_migration(assignment_hash, course, migration, assignment)
+
+        expect(imported_assignment.assignment_group).to eq(assignment_group)
+      end
+    end
+
+    context "when wiki_page_mastery_path_no_assignment_group FF is enabled" do
+      before do
+        Account.site_admin.enable_feature!(:wiki_page_mastery_path_no_assignment_group)
+      end
+
+      context "when submission_types is not wiki_page" do
+        it "should not nil the assignment_group" do
+          assignment
+          assignment_hash[:submission_types] = "somethingelse"
+
+          imported_assignment = Importers::AssignmentImporter.import_from_migration(assignment_hash, course, migration)
+
+          expect(imported_assignment.assignment_group).to eq(assignment_group)
+        end
+      end
+
+      context "when not conditional_release?" do
+        it "should not nil the assignment_group" do
+          allow_any_instance_of(Course).to receive(:conditional_release?).and_return(false)
+          assignment
+
+          imported_assignment = Importers::AssignmentImporter.import_from_migration(assignment_hash, course, migration)
+
+          expect(imported_assignment.assignment_group).to eq(assignment_group)
+        end
+      end
+
+      context "when conditional_release? and submission_types" do
+        it "should set nil the assignment_group" do
+          assignment
+
+          imported_assignment = Importers::AssignmentImporter.import_from_migration(assignment_hash, course, migration)
+
+          expect(imported_assignment.assignment_group).to be_nil
+        end
+      end
+    end
+  end
+
+  describe "#associate_assignment_group" do
+    let(:course) { Course.create! }
+    let(:assignment_group_migration_id) { "assignment_group_migration_id" }
+    let(:assignment_group) { course.assignment_groups.create!(migration_id: assignment_group_migration_id) }
+    let(:assignment) { course.assignments.create! }
+    let(:assignment_hash) { { migration_id:, assignment_group_migration_id: } }
+
+    it "associate assignment group that we find for assignment_group_migration_id from import hash" do
+      assignment_group
+
+      Importers::AssignmentImporter.associate_assignment_group(assignment_hash, course, assignment)
+
+      expect(assignment.assignment_group).to eq(assignment_group)
+    end
+
+    it "keep the original assignment group on the assignment if there's no assignment_group_migration_id from import hash" do
+      assignment_hash.delete(:assignment_group_migration_id)
+      assignment.assignment_group = assignment_group
+
+      Importers::AssignmentImporter.associate_assignment_group(assignment_hash, course, assignment)
+
+      expect(assignment.assignment_group).to eq(assignment_group)
+    end
+
+    it "default to 'Imported Assignments' if there is no assignment group found for the given assignment_group_migration_id" do
+      assignment_hash[:assignment_group_migration_id] = "a random migration id"
+      assignment.assignment_group = assignment_group
+
+      Importers::AssignmentImporter.associate_assignment_group(assignment_hash, course, assignment)
+
+      expect(assignment.assignment_group.id).to_not eq(assignment_group.id)
+      expect(assignment.assignment_group.name).to eq("Imported Assignments")
+    end
+
+    it "default to 'Imported Assignments' if there is no assignment_group_migration_id and assignment has no assignment_group associated" do
+      assignment_hash.delete(:assignment_group_migration_id)
+      assignment.assignment_group = nil
+
+      Importers::AssignmentImporter.associate_assignment_group(assignment_hash, course, assignment)
+
+      expect(assignment.assignment_group.id).to_not eq(assignment_group.id)
       expect(assignment.assignment_group.name).to eq("Imported Assignments")
     end
   end

@@ -17,9 +17,9 @@
  */
 
 export interface EnvDiscussions {
+  discussion_ai_survey_link: string
   DISCUSSION_TOPIC: {
     ATTRIBUTES: Record<string, any>
   }
-  DISCUSSION_DEFAULT_EXPAND_ENABLED: boolean
-  DISCUSSION_DEFAULT_SORT_ENABLED: boolean
+  discussion_pin_post: string
 }

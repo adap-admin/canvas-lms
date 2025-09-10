@@ -45,13 +45,16 @@ describe Api::V1::Attachment do
       expect(json.fetch("url")).not_to include("verifier")
     end
 
-    it "includes the location parameter in the url when the opts contains it" do
+    it "includes the location parameter in the url when the opts contains it and file_association_access feature flag is enabled" do
+      attachment.root_account.enable_feature!(:file_association_access)
       params = {
         include: ["preview_url"],
-        location: "course_123",
         skip_permission_checks: true
       }
-      json = attachment_json(attachment, teacher, {}, params)
+      url_options = {
+        location: "course_123"
+      }
+      json = attachment_json(attachment, teacher, url_options, params)
       expect(json.fetch("url")).to include("location=course_123")
     end
 
@@ -270,6 +273,18 @@ describe Api::V1::Attachment do
     def logged_in_user; end
 
     def render(*); end
+
+    context "submit_assignment param" do
+      it "includes as=1 (auto_submitted) in request headers" do
+        expect(RequestContext::Generator).to receive(:add_meta_header).with("as", "1")
+        api_attachment_preflight(context, request, submit_assignment: true)
+      end
+
+      it "includes as=0 (auto_submitted) in request headers" do
+        expect(RequestContext::Generator).to receive(:add_meta_header).with("as", "0")
+        api_attachment_preflight(context, request, submit_assignment: false)
+      end
+    end
 
     context "with the category param set" do
       subject { Attachment.find_by(display_name: params[:name]) }

@@ -2014,6 +2014,7 @@ uk:
   allows_users_with_international_phone_numbers_to_r_f90f8522: "Дозволяє користувачам з міжнародними телефонними номерами отримувати текстові повідомлення від Canvas."
   alphabetically_60ab47e4: "В алфавітному порядку"
   alt_text_611fb322: "Альтернативний текст"
+  alt_text_c12d1c1c: "Альтернативний текст"
   always_3a59e701: Завжди
   an_alert_is_generated_for_each_student_that_meets__c36e3561: "Попередження генерується для кожного студента, який відповідає критерію. Перевірка відбувається кожного дня і повідомлення будуть надіслані студенту, викладачу, та/або на обліковий запис адміністратора доки проблема не буде вирішена."
   an_alert_is_generated_for_each_student_that_meets__fcd175ac: "Попередження генерується для кожного студента, який відповідає критерію. Перевірка відбувається кожного дня і повідомлення будуть надіслані студенту та/або викладачу доки проблема не буде вирішена."
@@ -3756,6 +3757,7 @@ uk:
   cancel_custom_link_creation_39ec70bd: "Скасувати створення посилання на замовлення"
   cancel_submitting_comment_2666e98b: "Скасувати додавання коментаря"
   cancel_updating_comment_6816d855: "Скасувати оновлення коментаря"
+  canceled_5a6e0ec8: Скасовано
   cannot_access_group_in_concluded_course_90a8db52: "Неможливо отримати доступ до групи в завершеному курсі"
   cannot_add_section_to_a_non_section_specific_discu_d2a7f263: "Неможливо додати розділ до обговорення без зазначення конкретного розділу"
   cannot_autograde_at_this_time_a146ad9d: "Не можливо автоматично оцінити в даний момент"
@@ -3805,6 +3807,9 @@ uk:
   canvas_alert_late_submission_user_name_assignment__ee1301ac: "Canvas Оповіщення - Пізнє завдання: %{user_name}, %{assignment_name}"
   canvas_attribute_eaa7e31a: Canvas-атрибут
   canvas_by_instructure_1490381: "Canvas by Instructure"
+  canvas_can_t_bind_login_to_your_ldap_server_2642aef1: "Canvas не може зв'язати (увійти) на ваш LDAP сервер"
+  canvas_can_t_connect_to_your_ldap_server_ca901b43: "Canvas не може підключитися до LDAP сервера"
+  canvas_can_t_search_your_ldap_instance_7f5f53c3: "Canvas не може знайти Ваш екземпляр LDAP"
   canvas_cartridge_description: "Це дає змогу перетворювати експорт canvas до проміжного json формату для імпорту"
   canvas_cartridge_display: "Загальний картридж Canvas"
   canvas_cartridge_file_description: "Пакет експорту курсу Canvas"
@@ -3820,6 +3825,7 @@ uk:
   canvas_error_report_ff678539: "Звіт про помилки Canvas"
   canvas_group_category_id_38d8cfd7: canvas_group_category_id
   canvas_introduction_video_2d81f3ad: "вступне відео до Canvas "
+  canvas_is_connecting_to_ips_9af7da93: "Canvas підключається до %{ips}"
   canvas_lms_6ce68514: "Canvas LMS"
   canvas_login_failure_message_4c922f2f: "Повідомлення   про помилку входу Canvas"
   canvas_login_instructure_271b8d00: "Увійти до Canvas"
@@ -3864,6 +3870,7 @@ uk:
   change_dcaa253a: Змінити
   change_ending_date_to_d2cebd54: "Змінити дату закінчення на"
   change_groups_4e2ab6c3: "Змінити групи"
+  change_image_d56c695f: "Змінити зображення"
   change_name_c8cce76c: "Змінити ім'я"
   change_name_to_568374c8: "Змінити \"%{name}\" на"
   change_points_possible_to_match_rubric_dialog: 
@@ -3884,6 +3891,7 @@ uk:
   check_to_add_a_user_for_loginid_6cd25597: "Перевірити, щоб додати користувача для %{loginid}"
   check_to_select_all_98e484f1: "Перевірте, щоб вибрати всі"
   check_to_skip_adding_a_user_for_loginid_5fa643da: "Перевірте, щоб пропустити додавання користувача для %{loginid}"
+  check_your_firewall_settings_are_all_canvas_ip_add_cbd119c5: "Перевірте налаштування брандмауера. Чи всім IP-адресам Canvas дозволений доступ до вашого сервера?"
   checked_883b93fd: перевірено
   child_course_must_belong_to_the_same_root_account__66ed7b8e: "Дочірній курс повинен належати до того ж кореневого облікового запису, що і майстер-курс"
   child_s_username_dde3aa9: "Ім'я користувача дитини"
@@ -4356,6 +4364,7 @@ uk:
       importing_button: "Імпортується..., це може тривати деякий час"
     titles: 
       home_page: "Домашня сторінка"
+  content_licensing_help_3d15e649: "Допомога ліцензування контенту"
   content_locks: 
     buttons: 
       ok_thanks: "Ок, дякуємо"
@@ -4829,6 +4838,7 @@ uk:
       add: "Додати Розділ"
       add_item: "Додати елемент до %{module}"
       add_prerequisite: "Додати умови до %{module}"
+      course_modules: "Розділи курсу"
       edit: "Редагувати налаштування модуля"
       edit_item: "Редагувати детальну інформацію елемента"
     tool_sequence_footer: 
@@ -5181,6 +5191,7 @@ uk:
     many: "%{count} результатів"
     one: "Один результат"
     other: "%{count} результатів"
+    zero: "Немає результатів"
   count_results_displayed_ed39a0f0: 
     few: "%{count} результатів показано"
     many: "%{count} результатів показано"
@@ -5589,6 +5600,8 @@ uk:
     link_validator: 
       link_validator: "Валідатор посилання курсу"
       page_title: "Оцінювач посилання курсу"
+    links: 
+      student_progress: "Переглянути прогрес"
     master_course_restrictions: 
       labels: 
         availability_dates: "Дати доступності"
@@ -6319,7 +6332,9 @@ uk:
   deactivate_user_86c09036: "Деактивувати користувача"
   debugging_f98fcd74: Відлагодження
   decaying_average_8bf6a0dd: "Середнє розпаду"
+  decline_7eeb5ff4: Відхилити
   decorative_image_3c28aa7d: "Декоративне зображення"
+  decorative_image_fde98579: "Декоративне зображення"
   decrease_indent_d9cf469d: "Зменшити відступ"
   decrease_indent_de6343ab: "Зменшити відступ"
   deduct_104e8866: Віднімати
@@ -6364,6 +6379,7 @@ uk:
   delete_grading_scheme_6b308832: "Видалити схему оцінювання"
   delete_group_86c381ec: "Видалити групу"
   delete_my_account_41060aad: "Видалити мій обліковий запис"
+  delete_name_81c1b5b2: "Видалити %{name}"
   delete_outcome_cc6546f1: "Видалити результати"
   delete_outcome_group_6b399d34: "Видалити результати групи"
   delete_quiz_142b8099: "Видалити контрольну роботу"
@@ -6860,6 +6876,7 @@ uk:
   do_not_count_this_assignment_towards_the_final_gra_4dd92e00: "Не враховувати це завдання у кінцевому підсумку."
   do_nothing_9672b478: "Нічого не робити"
   does_not_meet_expectations_b0736d20: "Не відповідає очікуванням"
+  does_the_username_require_more_scoping_information_40d51df: "Чи потребує ім'я користувача додаткової уточнюючої інформації? (тобто 'cn=Canvas,ou=people,dc=example,dc=com')."
   domain_3b54c511: Домен
   domain_69fe564b: "Домен:"
   domain_is_required_1d4c8b25: "Домен обов'язковий"
@@ -7136,6 +7153,12 @@ uk:
   ends_4fcb632: "Закінчення:"
   ends_at_9a62b528: "Закінчується в:"
   ends_e3a6843f: Кінці
+  enhanced-rubrics-assignment-container: 
+    discussion_points_possible: 
+      few: "%{count} можливих балів"
+      many: "%{count} можливих балів"
+      one: "%{count} можливий бал"
+      other: "%{count} можливих балів"
   enhanced_individual_gradebook: 
     avg_score: "Середній бал"
     high_score: "Висока оцінка"
@@ -9030,6 +9053,7 @@ uk:
   info_8f47054a: Інформація
   info_panel_displayed_51d481cc: "Показано інформаційну панель"
   info_panel_hidden_bf7c3b7b: "Сховано інформаційну панель"
+  information_7f11072: Інформація
   information_816d9fa5: інформація
   information_icon_8a514faa: "Піктограма інформації"
   inner_box_background_6f9092f: "Фон внутрішнього вікна"
@@ -9320,6 +9344,7 @@ uk:
   last_name_303122f3: Прізвище
   last_post_display_last_reply_at_b9896355: "Остання публікація %{display_last_reply_at}"
   last_pushed_update_last_export_at_9f634f7c: "Останнє прискорене оновлення: %{last_export_at}"
+  last_run_c6eedd69: "Останній запуск"
   last_used_17553fed: "Останній раз використано"
   last_used_f9457313: "Востаннє використано:"
   last_user_access_title: "Останній доступ користувача"
@@ -11594,6 +11619,7 @@ uk:
         subject: "Запис веб-конференції готовий: %{name}"
       twitter: 
         tweet: "Сповіщення Canvas - Запис готовий: %{title}, %{name}"
+  messages_64e7435f: Повідомлення
   messages_deleted_8f781481: 
     few: "Повідомлення видалені!"
     many: "Повідомлення видалені!"
@@ -11617,6 +11643,7 @@ uk:
     grading_standard_type: "Стандарт оцінювання"
     group_type: Група
     learning_outcome_type: "Вивчення результатів"
+    module_item_type: "Елемент модуля"
     module_type: Розділ
     quiz_question_type: "Питання контрольної роботи"
     quiz_type: "Контрольна робота"
@@ -11942,6 +11969,7 @@ uk:
       . Позиція для цієї властивості SIS включена до цих нових налаштувань
       і буде активуватися за замовчуванням.
   new_topic_for_course_3d98222a: "Нова тема для %{course}"
+  new_user_bd194843: "Новий користувач"
   new_user_s_name_909b6267: "Нове ім'я користувача"
   new_user_tutorial_cdd3a446: "Підручник нового користувача"
   new_zealand_64_f126cf2e: "Нова Зеландія (+64)"
@@ -12090,6 +12118,7 @@ uk:
   notification: 
     account_notification_display: "Глобальні оголошення"
     added_to_conversation_description: "Ви добавлені до бесіди"
+    added_to_conversation_description_legend: "Ви добавлені до бесіди"
     added_to_conversation_display: "Доданий До Бесіди"
     all_submissions_description: |-
         *Лише для інструктора та адміністратора:*
@@ -12099,13 +12128,18 @@ uk:
     announcement_created_by_you_description: |-
         * Оголошення, які ви створили
         * Відповіді на оголошення, які ви створили
+    announcement_created_by_you_description_legend: |-
+        * Оголошення, які ви створили
+        * Відповіді на оголошення, які ви створили
     announcement_created_by_you_display: "Оголошення Створені Вами"
     announcement_description: "Нове оголошення у Вашому курсі"
+    announcement_description_legend: "Нове оголошення у Вашому курсі"
     announcement_display: Оголошення
     appointment_availability_display: "Доступніпсть призначення"
     appointment_cancelations_description: "Зустріч скасована "
     appointment_cancelations_display: "Скасування зустрічі "
     appointment_signups_description: "Нове призначення у Вашому календарі "
+    appointment_signups_description_legend: "Нове призначення у Вашому календарі "
     appointment_signups_display: "Реєстрація зустрічі "
     blueprint_description: |-
         *Лише для інструктора та адміністратора:*
@@ -12113,6 +12147,7 @@ uk:
         Контент синхронізовано з проектного курсу на пов'язані курси
     blueprint_display: "Синхронізація Проекту"
     calendar_description: "Нові та змінені елементи в календарі курсу "
+    calendar_description_legend: "Нові та змінені елементи в календарі курсу "
     calendar_display: Календар
     categories: 
       all_submissions: "Усі матеріали"
@@ -12141,8 +12176,10 @@ uk:
       student_appointment_signups: "Реєстрація призначення студента"
       submission_comment: коментарый
     conversation_created_description: "Ви створили бесіду"
+    conversation_created_description_legend: "Ви створили бесіду"
     conversation_created_display: "Бесіди, створені мною"
     conversation_message_description: "Нові вхідні повідомлення"
+    conversation_message_description_legend: "Нові вхідні повідомлення"
     conversation_message_display: "Повідомлення бесіди"
     course_content_description: |-
         Змінити контент курсу
@@ -12155,8 +12192,10 @@ uk:
     discussion_post_description: "Новий пост для обговорення у темі, на яку ви підписані"
     discussion_post_display: "Пост дискусії"
     due_date_description: "Дата кінця завдання змінена"
+    due_date_description_legend: "Дата кінця завдання змінена"
     due_date_display: "Очікувана дата"
     files_description: "Новий файл додано до вашого курсу"
+    files_description_legend: "Новий файл додано до вашого курсу"
     files_display: Файли
     grading_description: |-
         Включає:
@@ -12166,8 +12205,16 @@ uk:
         * Змінена вага балу
     grading_display: Оцінювання
     grading_policies_description: "Зміна політики оцінювання курсу"
+    grading_policies_description_legend: "Зміна політики оцінювання курсу"
     grading_policies_display: "Політика Оцінювання"
     invitation_description: |-
+        Запрошення для:
+        
+        * Веб-конференції
+        * Групи
+        * Співпраці
+        * Рецензування та нагадування
+    invitation_description_legend: |-
         Запрошення для:
         
         * Веб-конференції
@@ -12187,6 +12234,7 @@ uk:
         * прийнято/відхилено
     membership_update_display: "Оновлення Членства"
     missing_description_description: "Для %{category} оповіщення"
+    missing_description_description_legend: "Для %{category} оповіщення"
     missing_display_display: "Для %{category} оповіщення"
     names: 
       account_user_notification: "Оповіщення Користувацького Аккаунту"
@@ -12280,8 +12328,10 @@ uk:
         Призачення для реэстрації студента
     student_appointment_display: "Реєстрація призначення студента"
     submission_comment_description: "Представлення коментаря до завдання"
+    submission_comment_description_legend: "Представлення коментаря до завдання"
     submission_comment_display: "Представлення контенту"
     web_conference_recording_ready: "Запис конференції готовий"
+    web_conference_recording_ready_legend: "Запис конференції готовий"
   notification_preferences: 
     communication: 
       email: 
@@ -12682,6 +12732,7 @@ uk:
   page_name_21defa75: "Назва сторінки"
   page_name_is_required_d8c2736e: "Назва сторінки обов'язкова"
   page_not_found_2b0d05f5: "Сторінку не знайдено"
+  page_title_106304bb: "Заголовок сторінки"
   page_title_d1a22bbf: "Заголовок сторінки"
   page_views: 
     browsers: 
@@ -12849,6 +12900,7 @@ uk:
   plagiarism_review_tool_error_513f47ff: "Помилка інструменту перевірки на плагіат"
   plagiarism_review_tool_is_missing_submission_event_75273069: "У засобі перевірки на плагіат відсутні служба подання подій"
   plagiarism_review_tool_submission_event_service_is_b023b4c7: "У службі подій засобу перевірки на плагіат відсутня кінцева точка"
+  plain_text_43999c94: "Простий текст"
   plain_text_e3ab33aa: "Простий текст"
   plain_text_view_7640af4c: "У вигляді відкритого тексту"
   play_media_comment_8614d30f: "Програти медіа-коментар"
@@ -13295,6 +13347,7 @@ uk:
   points_possible_pts_aedb481e: "%{points_possible}бал"
   points_pts_e5596bf7: "%{points} балів"
   points_total_pts_5b4cbd77: "%{points} / %{total} балів"
+  pointspossible_points_possible_964c8592: "%{pointsPossible} можливих балів"
   pointspossible_pts_624a6733: "%{pointsPossible} балів"
   poland_48_e77cc14d: "Польща (+48)"
   polling: 
@@ -14709,6 +14762,7 @@ uk:
           score_for_quiz: "Оцінка для цієї контрольної роботи"
           score_for_survey: "Оцінка для цього опитування"
           survey_score: "Оцінка результатів опитування"
+          warning_icon: Попередження
         links: 
           click_to_view_results: "Натисніть тут, щоб переглянути результати."
         questions_not_graded: "Деякі питання ще не оцінені"
@@ -15298,6 +15352,7 @@ uk:
   require_an_access_code_600e06e8: "Необхідний код доступу"
   require_assignment_due_date_778b200d: "Необхідна дата сдачі завдання"
   require_group_members_to_be_in_the_same_section_7f6c36af: "Учасники групи повинні бути в одному розділі."
+  require_peer_reviews_9b5199d4: "Вимагає рівноправних рецензій"
   require_respondus_lockdown_browser_31425b3a: "Потребує  браузер Respondus LockDown"
   require_usage_rights_for_uploaded_files_4507865b: "Потребує прав користувача для завантажених файлів"
   required_5f7ef8c0: Обов'язковий
@@ -15991,6 +16046,7 @@ uk:
   self_signup_15b23092: self_signup
   send_a_message_to_student_b2e72576: "Відправити повідомлення %{student}"
   send_a_message_to_the_teacher_1ae115b6: "Відправити повідомлення вчителю"
+  send_a_reply_message_81d0600e: "Відправити повідомлення у відповідь"
   send_an_individual_message_to_each_recipient_e9ddaeb8: "Надіслати персональне повідомлення для кожного одержувача"
   send_e3bd0ed0: Надіслати
   send_message_6ccc90e8: "Відправити повідомлення"
@@ -16101,6 +16157,7 @@ uk:
       nonfavorited_tooltip: "Натисніть для додавання до меню курсів."
       published_course: Так
       published_course_tooltip: "Цей курс опублікован."
+      unknown: Невідомий
       unpublished_course: Ні
       unpublished_course_tooltip: "Цей курс ще не опублікован. Студенти повинні зв'язатися з інструктором курсу для доступу."
     dashboard_invitation: 
@@ -16680,6 +16737,7 @@ uk:
   showing_all_announcements_36ff0cec: "Показано всі оголошення"
   showing_all_discussions_7e09f4b7: "Показано всі дискусії"
   showing_all_sets_of_grading_periods_6c160874: "Показано всі набори періодів оцінювання."
+  showing_cceab2d9: Показ
   showing_count_results_below_61ddca33: 
     zero: "Результатів не знайдено"
   shuffle_answers_edb602b7: "Випадкові відповіді"
@@ -17272,6 +17330,7 @@ uk:
   suggestions_b8b03b9d: "Пропозиції:"
   sum_of_all_files_in_mb_2b705055: "сума всіх файлів в MB"
   summary_statistics_f74852a5: "Підсумкова статистика"
+  supply_a_valid_ldap_username_password_to_test_logi_5685760b: "Використайте дійсні ім'я користувача/пароль LDAP  для тестування входу в систему:"
   support: 
     array: 
       last_word_connector: ", та"
@@ -17493,6 +17552,9 @@ uk:
   terms_not_found_terms_must_be_included_with_multi__ca2e5c25: "Семестрів не знайдено. Семестри мають бути добавлені з multi_term_batch_mode"
   terms_of_service_attributes_not_valid_f3f9fca9: "неправильні атрибути Умов використання"
   terms_of_service_f183ff7f: "Умови надання послуг"
+  test_ldap_authentication_446cce4f: "Тестування LDAP аутентифікації"
+  test_ldap_settings_c387f136: "Тестування LDAP налаштувань"
+  test_login_3dc3c119: "Тест входу в систему"
   testing_state_effd4a82: "Тестування стану"
   text_document_eacbcdb7: "Текстовий документ"
   text_entry_e1808b2f: "Занесення тексту"
@@ -17513,6 +17575,7 @@ uk:
   the_canvas_saml_entity_id_is_metadata_url_and_the__af7349ab: |-
       %{metadata_url} - це, Canvas SAML Entity ID, метадані Провайдера послуг,
       доступні за цією URL.
+  the_connection_either_timed_out_or_was_refused_thi_570177f7: "Час з'єднання або минув або було відмовлено в з'єднанні. Слід врахувати:"
   the_course_link_validator_searches_through_course__76f0bc63: "Валідатор посилань веде пошук по контенту курсу та повертає кожне неправильне посилання або таке, що не реагує. Будь ласка прийміть до уваги, що деякі посилання, які будуть відмічені як некорректні, можуть бути недоступні лише з наших серверів і будуть працювати для студентів."
   the_date_and_time_this_to_do_is_due_74c823d4: "Дата та час, до якого це потрібно виконати"
   the_download_process_has_started_this_can_take_awh_7e616db1: |-
@@ -17562,6 +17625,7 @@ uk:
   the_roles_held_by_the_reporting_user_student_teach_8fa5a269: "ролі користувача (студент, викладач, адміністратор  тощо)"
   the_salesforce_account_id_if_it_exists_e7949706: "ID акаунту Salesforce (якщо він існує)"
   the_scheduler_tool_lets_you_set_up_time_slots_that_233345b1: "Інструмент розкладу дозволяє вам встановити часові проміжки, в які студенти (чи група студентів) можуть зареєструватися. Щоб розпочати натисніть кнопку внизу."
+  the_search_either_failed_or_returned_0_results_thi_b3a0e261: "Помилка пошуку або повернуто 0 результатів. Зверніть увагу на наступне:"
   the_severity_of_the_issue_as_selected_by_the_user__88db91d9: "Серйозність проблеми, як вибрано користувачем з випадаючого меню"
   the_shortcut_icon_for_ios_android_devices_180x180__cc17b661: "Іконка для iOS/Android пристроїв. 180x180 png"
   the_specified_user_id_is_not_a_student_in_this_cou_372573ca: "Зазначений користувач (%{id}) не студент цього курсу"
@@ -17624,6 +17688,7 @@ uk:
   there_was_an_error_removing_the_image_c83acffe: "Виникла помилка з видаленням зображення"
   there_was_an_error_retrieving_the_course_image_d7ea094d: "Виникла помилка з відновленням зображення курсу"
   there_was_an_error_saving_the_changes_to_the_cours_ed2b1d24: "Виникла помилка при збереженні змін курсу"
+  there_was_an_error_sending_your_email_please_reloa_44a5b0db: "Була виявлена помилка відправки електронної пошти. Будь ласка, перезавантажте сторінку і спробуйте ще раз."
   there_was_an_error_setting_usage_rights_53739e1d: "Виникла помилка з налаштуванням прав доступу."
   there_was_an_error_submitting_to_the_similarity_de_eb6a261: "Була помилка відправлення до сервісу визначення схожості. Будь ласка, спробуйте відправити файл повторно перед зверненням до служби підтримки."
   there_was_an_error_updating_this_assignment_please_59fc608d: "Відбулася помилка оновлення цього завдання. Будь ласка, поновіть сторінку та спробуйте ще раз."
@@ -17740,6 +17805,7 @@ uk:
   this_user_has_not_yet_accepted_the_invitation_to_t_7aef5391: "Цей користувач ще не прийняв запрошення до курсу"
   this_user_is_currently_not_able_to_access_the_cour_39cabed1: "Цей користувач на даний момент не може отримати доступ до курсу"
   this_user_is_currently_not_able_to_access_the_cour_b17d5df1: "\"Цей користувач на даний момент не може отримати доступ до курсу\""
+  this_was_only_a_connection_test_ssl_certificates_w_79ec9c54: "Це було тільки тест з'єднання. SSL-сертифікати не були перевірені на дійсність."
   this_will_allow_you_to_authenticate_canvas_for_pos_fdfca40: "Це дозволить вам аутентифікувати Canvas для розміщення оцінок у SIS"
   this_will_apply_this_theme_to_your_entire_account__4cfabbe5: "Це застосує цю тему для всього вашого акаунту. Ви бажаєте продовжити? "
   ticket_successfully_submitted_f6254460: "Квиток був успішно відправлений."
@@ -18019,6 +18085,7 @@ uk:
   to_restrict_to_users_of_your_azure_active_director_df7cdd41: "Щоб обмежити користувачів Azure Active Directory, введіть тут свого орендаря."
   to_view_all_notifications_sent_to_a_canvas_user_se_6172daa: "Щоб переглянути всі повідомлення, надіслані користувачу Canvas, виберіть користувача та діапазон дат для свого пошуку."
   today_76e10f9c: Сьогодні
+  today_b7202098: сьогодні
   toggle_course_card_color_overlays_b5b8137a: "Переключити кольорові картки курсу"
   toggle_editing_answer_text_as_html_9a93fe6: "Переключити редагування тексту відповіді на HTML"
   toggle_select_course_name_310fdee4: "Обрати курс %{name}"
@@ -18104,6 +18171,7 @@ uk:
   unarchive_f245e2d6: Розархівувати
   unarchive_selected_e0c4bd3d: "Розархівувати обране"
   unauthorized: "не авторизовано"
+  unauthorized_5094f75c: Неавторизований
   unauthorized_message: "Недійсний підпис JWT"
   unauthorized_to_delete_this_file_a1271224: "Неавторизовано для видалення цього файлу"
   unavailable_46d2c344: Недоступний
@@ -18133,6 +18201,7 @@ uk:
   unknown_881e8eb9: невідомо
   unknown_account_74d30b82: "Невідомий обліковий запис"
   unknown_answers_9688a2bc: "Невідомі відповіді"
+  unknown_author_40d64455: "Невідомий автор"
   unknown_compression_method_b6a850b5: "невідомий метод стиснення"
   unknown_content_type_ae6d08e8: "Невідомий тип контенту"
   unknown_question_bank: "Невідомий банк питань"
@@ -18720,6 +18789,9 @@ uk:
   vericite_similarity_score_see_detailed_report_390ab687: "Оцінка подібності VeriCite - Дивись детальний звіт"
   verification_code_5acd64ef: "Код підтвердження"
   verify_3dd8f159: Перевірити
+  verify_that_the_user_object_in_ldap_has_search_pri_159f5647: "Переконайтеся, що об'єкт користувача в LDAP має привілеї пошуку для наданої пошукової бази."
+  verify_the_provided_filter_string_i_e_samaccountna_e496a81c: "Перевірте наданий рядок фільтра (тобто '(sAMAccountName={{login}})')."
+  verify_the_provided_search_base_i_e_ou_people_dc_e_23c08588: "Перевірте надану базу пошуку (тобто 'ou=people,dc=example,dc=com')."
   version_5599c321: Версія
   video_b9f27375: Відео
   video_content_is_not_supported_by_your_device_or_a_25214f57: "Відео контент не підтримується вашим пристроєм або додатком."
@@ -19171,11 +19243,13 @@ uk:
   your_custom_theme_has_been_successfully_applied_eaa0fc82: "Ваша спеціально розроблена тема успішно застосована."
   your_email_address_f881e583: "Ваша електронна адреса"
   your_email_b5364bee: "Ваша електронна адреса"
+  your_email_is_being_delivered_8a1d77b8: "Ваша електронна адреса доставляється."
   your_instructor_has_released_grade_changes_and_new_ffe458c8: |-
       Ваш інструктор вніс зміни до оцінок і нові коментарі для %{title}. Ці зміни доступні для перегляду.
       
       Ви можете переглянути їх тут:
       %{url}
+  your_ldap_server_rejected_the_bind_attempt_things__9d986660: "Ваш LDAP сервер відхилив спробу зв'язування. Слід врахувати:"
   your_message_has_been_sent_thank_you_e0284316: "Ваше повідомлення було відправлене. Дякуємо!"
   your_message_was_sent_977f6583: "Ваше повідомлення було відправлено!"
   your_name_7665e1d8: "Ваше  ім'я"

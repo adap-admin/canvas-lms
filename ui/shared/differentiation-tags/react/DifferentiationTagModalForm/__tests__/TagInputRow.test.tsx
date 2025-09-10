@@ -17,7 +17,7 @@
  */
 
 import React from 'react'
-import {render, screen} from '@testing-library/react'
+import {render, screen, waitFor} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import TagInputRow, {TagInputRowProps} from '../TagInputRow'
 import '@testing-library/jest-dom'
@@ -42,7 +42,7 @@ describe('TagInputRow', () => {
 
   it('renders an input with variant label when totalTags > 1', () => {
     render(<TagInputRow {...defaultProps} />)
-    expect(screen.getByText('Tag Name (Variant 1) *')).toBeInTheDocument()
+    expect(screen.getByText('Tag Name (Variant 1)')).toBeInTheDocument()
     const input = screen.getByDisplayValue('Test Tag')
     const removeTagButton = screen.queryByTestId('remove-tag')
 
@@ -53,7 +53,7 @@ describe('TagInputRow', () => {
   it('renders an input with single tag label when totalTags is 1', () => {
     const props: TagInputRowProps = {...defaultProps, totalTags: 1}
     render(<TagInputRow {...props} />)
-    expect(screen.getByText('Tag Name *')).toBeInTheDocument()
+    expect(screen.getByText('Tag Name')).toBeInTheDocument()
   })
 
   it('calls onChange when input value changes', async () => {
@@ -64,10 +64,18 @@ describe('TagInputRow', () => {
     expect(onChangeMock).toHaveBeenCalled()
   })
 
-  it('calls onRemove when remove button is clicked', async () => {
+  it('calls onRemove when remove button is clicked then confirmed', async () => {
     render(<TagInputRow {...defaultProps} />)
     const removeButton = screen.getByTestId('remove-tag')
     await userEvent.click(removeButton)
+
+    const confirmButton = screen.getByTestId('continue-warning-modal')
+    await userEvent.click(confirmButton)
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('continue-warning-modal')).not.toBeInTheDocument()
+    })
+
     expect(onRemoveMock).toHaveBeenCalledWith(100)
   })
 

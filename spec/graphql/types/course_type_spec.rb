@@ -253,6 +253,51 @@ describe Types::CourseType do
         end
       end
 
+      context "submission types" do
+        before(:once) do
+          @assignment1 = course.assignments.create!(
+            name: "Online Upload Assignment",
+            submission_types: "online_upload",
+            workflow_state: "published"
+          )
+          @assignment2 = course.assignments.create!(
+            name: "Online Quiz Assignment",
+            submission_types: "online_quiz",
+            workflow_state: "published"
+          )
+          @assignment3 = course.assignments.create!(
+            name: "No Submission Assignment",
+            submission_types: "none",
+            workflow_state: "published"
+          )
+          @assignment4 = course.assignments.create!(
+            name: "Multiple Submission Types Assignment",
+            submission_types: "online_upload,online_quiz",
+            workflow_state: "published"
+          )
+          @assignment5 = course.assignments.create!(
+            name: "No Submission Assignment 2",
+            submission_types: "",
+            workflow_state: "published"
+          )
+        end
+
+        it "only returns assignments with `online_upload` submission type" do
+          result = course_type.resolve("assignmentsConnection(filter: { submissionTypes: [online_upload] }) { edges { node { _id } } }", current_user: @student)
+          expect(result).to eq [@assignment1.id.to_s, @assignment4.id.to_s]
+        end
+
+        it "only returns assignments with `online_upload, online_quiz` submission type" do
+          result = course_type.resolve("assignmentsConnection(filter: { submissionTypes: [online_upload, online_quiz] }) { edges { node { _id } } }", current_user: @student)
+          expect(result).to eq [@assignment1.id.to_s, @assignment2.id.to_s, @assignment4.id.to_s]
+        end
+
+        it "only returns assignments with `no submission` submission type" do
+          result = course_type.resolve("assignmentsConnection(filter: { submissionTypes: [none] }) { edges { node { _id } } }", current_user: @student)
+          expect(result).to eq [@assignment3.id.to_s, @assignment5.id.to_s]
+        end
+      end
+
       context "grading periods" do
         before(:once) do
           gpg = GradingPeriodGroup.create! title: "asdf",
@@ -502,58 +547,139 @@ describe Types::CourseType do
         @quiz_1 = course.quizzes.create!(title: "asdf", quiz_type: "assignment")
         @quiz_2 = course.quizzes.create!(title: "asdf2", quiz_type: "assignment")
         @quiz_3 = course.quizzes.create!(title: "asdf3", quiz_type: "assignment")
+        @quiz_lti_1 = new_quizzes_assignment(course:, title: "quiz_lti_1")
+
+        @quiz_lti_1.quiz_lti!
+        @quiz_lti_1.save!
       end
 
-      it "returns quizzes" do
-        expect(
-          course_type.resolve("quizzesConnection { edges { node { _id } } }", current_user: @teacher)
-        ).to eq [@quiz_1.id.to_s, @quiz_2.id.to_s, @quiz_3.id.to_s]
-      end
+      shared_examples "userId filter tests" do
+        context "userId filter" do
+          it "returns unauthorized code when user is not allowed to act as another user" do
+            expect_error = "You do not have permission to view this course."
+            expect do
+              course_type.resolve("quizzesConnection(filter: { userId: \"#{@teacher.id}\" }) { edges { node { _id } } }", current_user: @student)
+            end.to raise_error(GraphQLTypeTester::Error, /#{Regexp.escape(expect_error)}/)
+          end
 
-      context "searchTerm" do
-        it "returns quizzes with general search term" do
-          expect(
-            course_type.resolve("quizzesConnection(filter: { searchTerm: \"asdf\" }) { edges { node { _id } } }", current_user: @teacher)
-          ).to eq [@quiz_1.id.to_s, @quiz_2.id.to_s, @quiz_3.id.to_s]
+          it "returns quizzes for the given user" do
+            expect(
+              course_type.resolve("quizzesConnection(filter: { userId: \"#{@teacher.id}\" }) { edges { node { _id } } }", current_user: @teacher)
+            ).to match_array expected_quiz_ids_for_teacher
+          end
         end
-
-        it "returns quizzes with specific search term" do
-          expect(
-            course_type.resolve("quizzesConnection(filter: { searchTerm: \"asdf2\" }) { edges { node { _id } } }", current_user: @teacher)
-          ).to eq [@quiz_2.id.to_s]
-        end
       end
 
-      context "as a student" do
+      context "without new quizzes enabled" do
+        let(:expected_quiz_ids_for_teacher) { [@quiz_1.id.to_s, @quiz_2.id.to_s, @quiz_3.id.to_s] }
+
         it "returns quizzes" do
           expect(
-            course_type.resolve("quizzesConnection { edges { node { _id } } }", current_user: @student)
-          ).to eq [@quiz_1.id.to_s, @quiz_2.id.to_s, @quiz_3.id.to_s]
+            course_type.resolve("quizzesConnection { edges { node { _id } } }", current_user: @teacher)
+          ).to match_array [@quiz_1.id.to_s, @quiz_2.id.to_s, @quiz_3.id.to_s]
         end
 
-        it "returns only quizzes assigned to the student" do
-          new_section = course.course_sections.create!(name: "new section")
-          @quiz_1.assignment_overrides.create!(course_section: new_section)
-          @quiz_1.update!(only_visible_to_overrides: true)
-          expect(
-            course_type.resolve("quizzesConnection { edges { node { _id } } }", current_user: @student)
-          ).to eq [@quiz_2.id.to_s, @quiz_3.id.to_s]
+        context "searchTerm" do
+          it "returns quizzes with general search term" do
+            expect(
+              course_type.resolve("quizzesConnection(filter: { searchTerm: \"asdf\" }) { edges { node { _id } } }", current_user: @teacher)
+            ).to match_array [@quiz_1.id.to_s, @quiz_2.id.to_s, @quiz_3.id.to_s]
+          end
+
+          it "returns quizzes with specific search term" do
+            expect(
+              course_type.resolve("quizzesConnection(filter: { searchTerm: \"asdf2\" }) { edges { node { _id } } }", current_user: @teacher)
+            ).to match_array [@quiz_2.id.to_s]
+          end
+
+          it "returns empty array for LTI quiz search term" do
+            expect(
+              course_type.resolve("quizzesConnection(filter: { searchTerm: \"quiz_lti_1\" }) { edges { node { _id } } }", current_user: @teacher)
+            ).to be_empty
+          end
         end
+
+        context "as a student" do
+          it "returns quizzes" do
+            expect(
+              course_type.resolve("quizzesConnection { edges { node { _id } } }", current_user: @student)
+            ).to match_array [@quiz_1.id.to_s, @quiz_2.id.to_s, @quiz_3.id.to_s]
+          end
+
+          it "returns only quizzes assigned to the student" do
+            new_section = course.course_sections.create!(name: "new section")
+            @quiz_1.assignment_overrides.create!(course_section: new_section)
+            @quiz_1.update!(only_visible_to_overrides: true)
+            expect(
+              course_type.resolve("quizzesConnection { edges { node { _id } } }", current_user: @student)
+            ).to match_array [@quiz_2.id.to_s, @quiz_3.id.to_s]
+          end
+        end
+
+        include_examples "userId filter tests"
       end
 
-      context "userId filter" do
-        it "returns unauthorized code when user is not allowed to act as another user" do
-          expect_error = "You do not have permission to view this course."
-          expect do
-            course_type.resolve("quizzesConnection(filter: { userId: \"#{@teacher.id}\" }) { edges { node { _id } } }", current_user: @student)
-          end.to raise_error(GraphQLTypeTester::Error, /#{Regexp.escape(expect_error)}/)
+      context "with new quizzes enabled" do
+        let(:expected_quiz_ids_for_teacher) { [@quiz_1.id.to_s, @quiz_2.id.to_s, @quiz_3.id.to_s, @quiz_lti_1.id.to_s] }
+
+        before do
+          course.context_external_tools.create!(
+            name: "Quizzes.Next",
+            consumer_key: "test_key",
+            shared_secret: "test_secret",
+            tool_id: "Quizzes 2",
+            url: "http://example.com/launch"
+          )
+          course.root_account.settings[:provision] = { "lti" => "lti url" }
+          course.root_account.save!
+          course.root_account.enable_feature! :quizzes_next
+          course.enable_feature! :quizzes_next
         end
 
-        it "returns quizzes for the given user" do
+        it "returns quizzes" do
           expect(
-            course_type.resolve("quizzesConnection(filter: { userId: \"#{@teacher.id}\" }) { edges { node { _id } } }", current_user: @teacher)
-          ).to eq [@quiz_1.id.to_s, @quiz_2.id.to_s, @quiz_3.id.to_s]
+            course_type.resolve("quizzesConnection { edges { node { _id } } }", current_user: @teacher)
+          ).to match_array [@quiz_1.id.to_s, @quiz_2.id.to_s, @quiz_3.id.to_s, @quiz_lti_1.id.to_s]
         end
+
+        context "searchTerm" do
+          it "returns quizzes with general search term" do
+            expect(
+              course_type.resolve("quizzesConnection(filter: { searchTerm: \"asdf\" }) { edges { node { _id } } }", current_user: @teacher)
+            ).to match_array [@quiz_1.id.to_s, @quiz_2.id.to_s, @quiz_3.id.to_s]
+          end
+
+          it "returns quizzes with specific search term" do
+            expect(
+              course_type.resolve("quizzesConnection(filter: { searchTerm: \"asdf2\" }) { edges { node { _id } } }", current_user: @teacher)
+            ).to match_array [@quiz_2.id.to_s]
+          end
+
+          it "returns quiz with new engine" do
+            expect(
+              course_type.resolve("quizzesConnection(filter: { searchTerm: \"quiz_lti_1\" }) { edges { node { quizType } } }", current_user: @teacher)
+            ).to match_array ["assignment"]
+          end
+        end
+
+        context "as a student" do
+          it "returns quizzes" do
+            expect(
+              course_type.resolve("quizzesConnection { edges { node { _id } } }", current_user: @student)
+            ).to match_array [@quiz_1.id.to_s, @quiz_2.id.to_s, @quiz_3.id.to_s, @quiz_lti_1.id.to_s]
+          end
+
+          it "returns only quizzes assigned to the student" do
+            new_section = course.course_sections.create!(name: "new section")
+            @quiz_1.assignment_overrides.create!(course_section: new_section)
+            @quiz_1.update!(only_visible_to_overrides: true)
+            expect(
+              course_type.resolve("quizzesConnection { edges { node { _id } } }", current_user: @student)
+            ).to match_array [@quiz_2.id.to_s, @quiz_3.id.to_s, @quiz_lti_1.id.to_s]
+          end
+        end
+
+        include_examples "userId filter tests"
       end
     end
 
@@ -618,15 +744,15 @@ describe Types::CourseType do
       ).to be_nil
     end
 
-    it "returns nil when the requesting user lacks needed permissions" do
-      expect(
-        course_type.resolve("customGradeStatusesConnection { edges { node { name } } }", current_user: @student)
-      ).to be_nil
-    end
-
     it "returns the custom grade statuses used by the course" do
       expect(
         course_type.resolve("customGradeStatusesConnection { edges { node { name } } }", current_user: @teacher)
+      ).to match_array ["My Status"]
+    end
+
+    it "returns the custom grade statuses used by the course for a student" do
+      expect(
+        course_type.resolve("customGradeStatusesConnection { edges { node { name } } }", current_user: @student)
       ).to match_array ["My Status"]
     end
 
@@ -1012,6 +1138,55 @@ describe Types::CourseType do
             current_user: other_teacher
           )
         ).to eq [other_teacher.id.to_s]
+      end
+
+      context "permissions" do
+        it "returns nil for student without permissions" do
+          @course.account.role_overrides.create!(permission: :read_roster, role: student_role, enabled: false)
+
+          expect(
+            course_type.resolve(
+              "usersConnection { edges { node { _id } } }",
+              current_user: @student1
+            )
+          ).to be_nil
+        end
+
+        it "returns nil for teacher without permissions" do
+          @course.account.role_overrides.create!(permission: :read_roster, role: teacher_role, enabled: false)
+          @course.account.role_overrides.create!(permission: :view_all_grades, role: teacher_role, enabled: false)
+          @course.account.role_overrides.create!(permission: :manage_grades, role: teacher_role, enabled: false)
+
+          expect(
+            course_type.resolve(
+              "usersConnection { edges { node { _id } } }",
+              current_user: @teacher
+            )
+          ).to be_nil
+        end
+
+        it "returns user even without read_roster permission if only self is requested" do
+          @course.account.role_overrides.create!(permission: :read_roster, role: student_role, enabled: false)
+
+          student1_id_variations = [@student1.id, @student1.global_id]
+          student1_id_variations.each do |id|
+            expect(
+              course_type.resolve(<<~GQL, current_user: @student1)
+                usersConnection(filter: {userIds: ["#{id}"]}) { edges { node { _id } } }
+              GQL
+            ).to eq [@student1.to_param]
+          end
+        end
+
+        it "returns nil for for user without read_roster permission if they request other users" do
+          @course.account.role_overrides.create!(permission: :read_roster, role: student_role, enabled: false)
+
+          expect(
+            course_type.resolve(<<~GQL, current_user: @student1)
+              usersConnection(filter: {userIds: ["#{@student1.id}", "#{@student2.id}"]}) { edges { node { _id } } }
+            GQL
+          ).to be_nil
+        end
       end
 
       context "filtering" do
@@ -1573,6 +1748,19 @@ describe Types::CourseType do
           ).to eq [observer_enrollment.id.to_s]
         end
 
+        it "returns only enrollments with the specified user_ids if included" do
+          student_1 = course.enroll_user(User.create!, "StudentEnrollment", enrollment_state: "active").user
+          student_2 = course.enroll_user(User.create!, "StudentEnrollment", enrollment_state: "active").user
+          course.enroll_user(User.create!, "StudentEnrollment", enrollment_state: "active").user
+
+          expect(
+            course_type.resolve(
+              "enrollmentsConnection(filter: {userIds: [#{student_1.id}, #{student_2.id}]}) { nodes { _id } }",
+              current_user: @teacher
+            )
+          ).to eq [student_1.enrollments.first.id.to_s, student_2.enrollments.first.id.to_s]
+        end
+
         it "returns only enrollments with the specified states if included" do
           inactive_student = course.enroll_user(User.create!, "StudentEnrollment", enrollment_state: "inactive").user
           deleted_student = course.enroll_user(User.create!, "StudentEnrollment", enrollment_state: "deleted").user
@@ -1981,6 +2169,72 @@ describe Types::CourseType do
             expect(course_type.resolve("submissionStatistics { submissionsDueThisWeekCount }")).to eq 0
           end
         end
+
+        context "when the submission is coming from graded discussion assignment" do
+          let(:assignment_for_graded_discussion) do
+            course.assignments.create!(title: "Assignment for graded discussion", workflow_state: "published", submission_types: ["online_text_entry"])
+          end
+
+          let(:graded_discussion) do
+            course.discussion_topics.create!(message: "hi", title: "title", assignment: assignment_for_graded_discussion)
+          end
+
+          it "should use it in the calculation" do
+            Timecop.freeze(now) do
+              submission = graded_discussion.assignment.submissions.find_by(user_id: @student.id)
+              submission.update!(cached_due_date: now + 2.days)
+
+              expect(course_type.resolve("submissionStatistics { submissionsDueThisWeekCount }")).to eq 1
+            end
+          end
+        end
+
+        context "when the submission is coming from checkpoint discussion assignment" do
+          let(:assignment_for_checkpoint_discussion) do
+            parent_assignment = course.assignments.create!(has_sub_assignments: true, title: "Parent Assignment", workflow_state: "published")
+            parent_assignment.sub_assignments.create!(
+              context: course,
+              sub_assignment_tag: CheckpointLabels::REPLY_TO_TOPIC,
+              title: "Sub Assignment 1",
+              workflow_state: "published",
+              submission_types: "discussion_topic"
+            )
+            parent_assignment
+          end
+
+          let(:checkpoint_discussion) do
+            course.discussion_topics.create!(message: "hi", title: "discussion title", assignment: assignment_for_checkpoint_discussion)
+          end
+
+          it "should use it in the calculation" do
+            Timecop.freeze(now) do
+              sub_assignments = assignment_for_checkpoint_discussion.sub_assignments
+              submission = sub_assignments.first.submissions.find_by(user_id: @student.id)
+              submission.update!(cached_due_date: now + 2.days)
+
+              expect(course_type.resolve("submissionStatistics { submissionsDueThisWeekCount }")).to eq 1
+            end
+          end
+        end
+
+        context "when the submission is coming from classic quiz assignment" do
+          let(:assignment_for_classic_quiz) do
+            course.assignments.create!(title: "Assignment for classic quiz", workflow_state: "published", submission_types: ["online_text_entry"])
+          end
+
+          let(:classic_quiz_with_assignment) do
+            course.quizzes.create!(title: "classic_quiz_with_assignment", assignment: assignment_for_classic_quiz)
+          end
+
+          it "should use it in the calculation" do
+            Timecop.freeze(now) do
+              submission = classic_quiz_with_assignment.assignment.submissions.find_by(user_id: @student.id)
+              submission.update!(cached_due_date: now + 2.days)
+
+              expect(course_type.resolve("submissionStatistics { submissionsDueThisWeekCount }")).to eq 1
+            end
+          end
+        end
       end
 
       describe "missingSubmissionsCount" do
@@ -2060,6 +2314,72 @@ describe Types::CourseType do
             expect(course_type.resolve("submissionStatistics { missingSubmissionsCount }")).to eq 0
           end
         end
+
+        context "when the submission is coming from graded discussion assignment" do
+          let(:assignment_for_graded_discussion) do
+            course.assignments.create!(title: "Assignment for graded discussion", workflow_state: "published", submission_types: ["online_text_entry"])
+          end
+
+          let(:graded_discussion) do
+            course.discussion_topics.create!(message: "hi", title: "title", assignment: assignment_for_graded_discussion)
+          end
+
+          it "should use it in the calculation" do
+            Timecop.freeze(now) do
+              submission = graded_discussion.assignment.submissions.find_by(user_id: @student.id)
+              submission.update!(cached_due_date: now - 1.day)
+
+              expect(course_type.resolve("submissionStatistics { missingSubmissionsCount }")).to eq 1
+            end
+          end
+        end
+
+        context "when the submission is coming from checkpoint discussion assignment" do
+          let(:assignment_for_checkpoint_discussion) do
+            parent_assignment = course.assignments.create!(has_sub_assignments: true, title: "Parent Assignment", workflow_state: "published")
+            parent_assignment.sub_assignments.create!(
+              context: course,
+              sub_assignment_tag: CheckpointLabels::REPLY_TO_TOPIC,
+              title: "Sub Assignment 1",
+              workflow_state: "published",
+              submission_types: "discussion_topic"
+            )
+            parent_assignment
+          end
+
+          let(:checkpoint_discussion) do
+            course.discussion_topics.create!(message: "hi", title: "discussion title", assignment: assignment_for_checkpoint_discussion)
+          end
+
+          it "should use it in the calculation" do
+            Timecop.freeze(now) do
+              sub_assignments = assignment_for_checkpoint_discussion.sub_assignments
+              submission = sub_assignments.first.submissions.find_by(user_id: @student.id)
+              submission.update!(cached_due_date: now - 1.day)
+
+              expect(course_type.resolve("submissionStatistics { missingSubmissionsCount }")).to eq 1
+            end
+          end
+        end
+
+        context "when the submission is coming from classic quiz assignment" do
+          let(:assignment_for_classic_quiz) do
+            course.assignments.create!(title: "Assignment for classic quiz", workflow_state: "published", submission_types: ["online_text_entry"])
+          end
+
+          let(:classic_quiz_with_assignment) do
+            course.quizzes.create!(title: "classic_quiz_with_assignment", assignment: assignment_for_classic_quiz)
+          end
+
+          it "should use it in the calculation" do
+            Timecop.freeze(now) do
+              submission = classic_quiz_with_assignment.assignment.submissions.find_by(user_id: @student.id)
+              submission.update!(cached_due_date: now - 1.day)
+
+              expect(course_type.resolve("submissionStatistics { missingSubmissionsCount }")).to eq 1
+            end
+          end
+        end
       end
     end
   end
@@ -2122,6 +2442,208 @@ describe Types::CourseType do
         result = execute_query(user: @student)
         expect(result["availableModerators"]).to be_nil
         expect(result["availableModeratorsCount"]).to be_nil
+      end
+    end
+  end
+
+  describe "modules_connection with filters" do
+    let(:course) { @course }
+    let(:student) { @student }
+    let(:teacher) { @teacher }
+
+    def execute_with_context(query, user)
+      CanvasSchema.execute(query, context: { current_user: user })
+    end
+
+    before :once do
+      # Create modules with different completion states
+      @completed_module = @course.context_modules.create!(name: "Completed Module")
+      @started_module = @course.context_modules.create!(name: "Started Module")
+      @unlocked_module = @course.context_modules.create!(name: "Unlocked Module")
+      @no_progression_module = @course.context_modules.create!(name: "No Progression Module")
+
+      # Create progressions for student and ensure they're persisted
+      completed_progression = @completed_module.context_module_progressions.create!(
+        user: @student,
+        workflow_state: "completed"
+      )
+      started_progression = @started_module.context_module_progressions.create!(
+        user: @student,
+        workflow_state: "started"
+      )
+      unlocked_progression = @unlocked_module.context_module_progressions.create!(
+        user: @student,
+        workflow_state: "unlocked"
+      )
+
+      # Ensure all progressions are committed to the database before tests run
+      [completed_progression, started_progression, unlocked_progression].each(&:reload)
+    end
+
+    context "filtering by completion status" do
+      def modules_query(completion_status, user_id = nil)
+        <<~GQL
+          query {
+            course(id: "#{@course.id}") {
+              modulesConnection(filter: {
+                completionStatus: #{completion_status}
+                #{", userId: \"#{user_id}\"" if user_id}
+              }) {
+                nodes {
+                  _id
+                  name
+                  progression {
+                    workflowState
+                  }
+                }
+              }
+            }
+          }
+        GQL
+      end
+
+      def fetch_modules_from_result(result)
+        result.dig("data", "course", "modulesConnection", "nodes")
+      end
+
+      context "as a student" do
+        it "returns completed modules" do
+          result = execute_with_context(modules_query("COMPLETED"), student)
+          modules = fetch_modules_from_result(result)
+
+          expect(modules.length).to eq(1)
+          expect(modules[0]["name"]).to eq("Completed Module")
+        end
+
+        it "returns incomplete modules" do
+          result = execute_with_context(modules_query("INCOMPLETE"), student)
+          modules = fetch_modules_from_result(result)
+
+          expect(modules.length).to eq(3)
+          module_names = modules.pluck("name")
+          expect(module_names).to contain_exactly("Started Module", "Unlocked Module", "No Progression Module")
+        end
+
+        it "returns in progress modules" do
+          result = execute_with_context(modules_query("IN_PROGRESS"), student)
+          modules = fetch_modules_from_result(result)
+
+          expect(modules.length).to eq(1)
+          expect(modules[0]["name"]).to eq("Started Module")
+        end
+
+        it "returns not started modules" do
+          result = execute_with_context(modules_query("NOT_STARTED"), student)
+          modules = fetch_modules_from_result(result)
+
+          expect(modules.length).to eq(2)
+          module_names = modules.pluck("name")
+          expect(module_names).to contain_exactly("Unlocked Module", "No Progression Module")
+        end
+
+        it "returns error when trying to view another user's progress" do
+          other_student = user_factory(active_all: true)
+          @course.enroll_student(other_student, enrollment_state: "active")
+
+          # Ensure they're different users
+          expect(student.id).not_to eq(other_student.id)
+
+          result = execute_with_context(modules_query("COMPLETED", other_student.id), student)
+
+          expect(result["errors"]).to be_present
+          expect(result["errors"][0]["message"]).to eq("Not authorized to view this user's module progress")
+        end
+      end
+
+      context "as a teacher" do
+        it "can view student's completed modules" do
+          result = execute_with_context(modules_query("COMPLETED", student.id), teacher)
+          modules = fetch_modules_from_result(result)
+
+          expect(modules.length).to eq(1)
+          expect(modules[0]["name"]).to eq("Completed Module")
+        end
+
+        it "defaults to teacher's own progress when no user_id specified" do
+          # Teacher has no progressions, so should return no completed modules
+          result = execute_with_context(modules_query("COMPLETED"), teacher)
+          modules = fetch_modules_from_result(result)
+
+          expect(modules).to be_empty
+        end
+      end
+
+      context "filtering performance" do
+        it "uses efficient filtering at database level for completion status" do
+          # Create many modules and ensure progressions are persisted
+          progressions = []
+          10.times do |i|
+            mod = @course.context_modules.create!(name: "Module #{i}")
+            progressions << mod.context_module_progressions.create!(
+              user: student,
+              workflow_state: i.even? ? "completed" : "started"
+            )
+          end
+
+          # Ensure all progressions are committed to the database before testing
+          progressions.each(&:reload)
+
+          # The filter uses a JOIN which is expected for database-level filtering
+          result = execute_with_context(modules_query("COMPLETED"), student)
+          modules = fetch_modules_from_result(result)
+
+          # Should return only completed modules
+          expect(modules.length).to eq(6) # 1 original + 5 even-numbered new ones
+          expect(modules.all? { |m| m.dig("progression", "workflowState") == "completed" }).to be true
+        end
+      end
+
+      context "as an unauthenticated user (public course)" do
+        before do
+          @course.update!(is_public: true)
+        end
+
+        it "returns all modules for incomplete filter" do
+          result = execute_with_context(modules_query("INCOMPLETE"), nil)
+          modules = fetch_modules_from_result(result)
+
+          expect(modules.length).to eq(4)
+          module_names = modules.pluck("name")
+          expect(module_names).to contain_exactly(
+            "Completed Module",
+            "Started Module",
+            "Unlocked Module",
+            "No Progression Module"
+          )
+        end
+
+        it "returns no modules for completed filter" do
+          result = execute_with_context(modules_query("COMPLETED"), nil)
+          modules = fetch_modules_from_result(result)
+
+          expect(modules).to be_empty
+        end
+
+        it "returns no modules for in_progress filter" do
+          result = execute_with_context(modules_query("IN_PROGRESS"), nil)
+          modules = fetch_modules_from_result(result)
+
+          expect(modules).to be_empty
+        end
+
+        it "returns no modules for not_started filter" do
+          result = execute_with_context(modules_query("NOT_STARTED"), nil)
+          modules = fetch_modules_from_result(result)
+
+          expect(modules).to be_empty
+        end
+
+        it "cannot specify a user_id when unauthenticated" do
+          result = execute_with_context(modules_query("COMPLETED", student.id), nil)
+
+          expect(result["errors"]).to be_present
+          expect(result["errors"][0]["message"]).to eq("Authentication required to view other users' module progress")
+        end
       end
     end
   end

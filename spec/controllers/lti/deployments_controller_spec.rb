@@ -58,6 +58,7 @@ RSpec.describe Lti::DeploymentsController do
 
   before do
     user_session(admin)
+    registration
   end
 
   describe "GET list", type: :request do
@@ -68,7 +69,8 @@ RSpec.describe Lti::DeploymentsController do
     context "correctness verifications" do
       before do
         3.times do
-          registration.new_external_tool(account)
+          subaccount = account_model(parent_account: account)
+          registration.new_external_tool(subaccount)
         end
       end
 
@@ -82,7 +84,7 @@ RSpec.describe Lti::DeploymentsController do
             .once
             .and_return(account)
           subject
-          expect(response_json.length).to eq(3)
+          expect(response_json.length).to eq(4) # deployment is auto-created on registration
         end
       end
 
@@ -107,7 +109,7 @@ RSpec.describe Lti::DeploymentsController do
 
       it "returns a list of deployments" do
         subject
-        expect(response_json.length).to eq(3)
+        expect(response_json.length).to eq(4) # deployment is auto-created on registration
       end
 
       it "has the expected fields in the results" do
@@ -206,21 +208,25 @@ RSpec.describe Lti::DeploymentsController do
 
     it "has the expected fields in the results" do
       subject
-      expect(response_json.first).to include(
+      control = deployment.primary_context_control
+      expect(response_json.find { |c| c["id"] == control.id }).to eq(
         {
           account_id: account.id,
           available: true,
-          context_name: an_instance_of(String),
+          child_control_count: control.child_control_count,
+          context_name: control.context_name,
+          course_count: control.course_count,
           course_id: nil,
-          created_at: an_instance_of(String),
+          created_at: control.created_at.iso8601,
           created_by: nil,
           deployment_id: deployment.id,
           depth: 0,
-          display_path: [an_instance_of(String)],
-          id: an_instance_of(Integer),
-          path: an_instance_of(String),
+          display_path: control.display_path,
+          id: control.id,
+          path: control.path,
           registration_id: registration.id,
-          updated_at: an_instance_of(String),
+          subaccount_count: control.subaccount_count,
+          updated_at: control.updated_at.iso8601,
           updated_by: nil,
           workflow_state: "active"
         }.with_indifferent_access
@@ -283,6 +289,16 @@ RSpec.describe Lti::DeploymentsController do
       end
     end
 
+    context "with deployment in other root account" do
+      let(:other_account) { account_model }
+      let(:deployment) { registration.new_external_tool(other_account) }
+
+      it "returns 404" do
+        subject
+        expect(response).to be_not_found
+      end
+    end
+
     it { is_expected.to be_successful }
 
     it "returns the requested deployment" do
@@ -294,6 +310,7 @@ RSpec.describe Lti::DeploymentsController do
           context_type: "Account",
           context_name: account.name,
           deployment_id: deployment.deployment_id,
+          root_account_deployment: true,
           registration_id: registration.id,
           workflow_state: "active",
         }.with_indifferent_access
@@ -304,10 +321,12 @@ RSpec.describe Lti::DeploymentsController do
   describe "POST create", type: :request do
     subject do
       post "/api/v1/accounts/#{account.id}/lti_registrations/#{registration.id}/deployments",
-           params: {},
+           params:,
            as: :json
       response
     end
+
+    let(:params) { {} }
 
     context "without user session" do
       before { remove_user_session }
@@ -338,6 +357,16 @@ RSpec.describe Lti::DeploymentsController do
       end
     end
 
+    context "for context outside root account" do
+      let(:other_account) { account_model }
+      let(:params) { { for_subaccount_id: other_account.id } }
+
+      it "returns 404" do
+        subject
+        expect(response).to be_not_found
+      end
+    end
+
     it { is_expected.to be_successful }
 
     it "creates a new LTI Deployment" do
@@ -360,6 +389,26 @@ RSpec.describe Lti::DeploymentsController do
         ContextExternalTool.last.id
       )
       expect(Lti::ContextControl.last.created_by).to eql(admin)
+    end
+
+    context "for a subaccount" do
+      let(:params) { { for_subaccount_id: subaccount.id } }
+      let(:subaccount) { account_model(parent_account: account) }
+
+      it "creates a deployment in the subaccount" do
+        expect { subject }.to change { ContextExternalTool.count }.by(1)
+        expect(ContextExternalTool.last.context.id).to eql(subaccount.id)
+      end
+    end
+
+    context "for a course" do
+      let(:params) { { for_course_id: course.id } }
+      let(:course) { course_model(account:) }
+
+      it "creates a deployment in the course" do
+        expect { subject }.to change { ContextExternalTool.count }.by(1)
+        expect(ContextExternalTool.last.context.id).to eql(course.id)
+      end
     end
   end
 

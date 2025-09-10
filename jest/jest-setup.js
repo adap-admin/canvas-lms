@@ -22,8 +22,6 @@ import {up as configureDateTimeMomentParser} from '@canvas/datetime/configureDat
 import {registerTranslations} from '@canvas/i18n'
 import rceFormatMessage from '@instructure/canvas-rce/es/format-message'
 import filterUselessConsoleMessages from '@instructure/filter-console-messages'
-import Enzyme from 'enzyme'
-import Adapter from 'enzyme-adapter-react-16'
 import CoreTranslations from '../public/javascripts/translations/en.json'
 import {up as installNodeDecorations} from '../ui/boot/initializers/installNodeDecorations'
 
@@ -119,8 +117,6 @@ window.ENV = {
   },
 }
 
-Enzyme.configure({adapter: new Adapter()})
-
 // because InstUI themeable components need an explicit "dir" attribute on the <html> element
 document.documentElement.setAttribute('dir', 'ltr')
 
@@ -153,16 +149,6 @@ if (!Array.prototype.flatMap) {
     value: function flatMap(_cb) {
       // biome-ignore lint/style/noArguments: <explanation>
       return Array.prototype.map.apply(this, arguments).flat()
-    },
-    writable: true,
-  })
-}
-
-if (!Set.prototype.isDisjointFrom) {
-  Object.defineProperty(Set.prototype, 'isDisjointFrom', {
-    configurable: true,
-    value: function isDisjointFrom(otherSet) {
-      return Array.from(this).every(value => !otherSet.has(value))
     },
     writable: true,
   })
@@ -243,8 +229,13 @@ global.BroadcastChannel = jest.fn().mockImplementation(() => ({
 
 global.DataTransferItem = global.DataTransferItem || class DataTransferItem {}
 
+// Mock performance API - needed for wasPageReloaded.ts
 global.performance = global.performance || {}
-global.performance.getEntriesByType = global.performance.getEntriesByType || (() => [])
+global.performance.getEntriesByType = jest.fn(() => [
+  {
+    type: 'navigate',
+  },
+])
 
 if (!('scrollIntoView' in window.HTMLElement.prototype)) {
   window.HTMLElement.prototype.scrollIntoView = () => {}
@@ -265,6 +256,49 @@ if (!('structuredClone' in window)) {
 
 if (typeof window.URL.createObjectURL === 'undefined') {
   Object.defineProperty(window.URL, 'createObjectURL', {value: () => 'http://example.com/whatever'})
+}
+
+// Mock localStorage if it's not available in the test environment
+if (!('localStorage' in window)) {
+  class LocalStorageMock {
+    constructor() {
+      this.store = {}
+      this.length = 0
+    }
+
+    updateLength() {
+      this.length = Object.keys(this.store).length
+    }
+
+    clear() {
+      this.store = {}
+      this.updateLength()
+    }
+
+    getItem(key) {
+      return this.store[key] || null
+    }
+
+    setItem(key, value) {
+      this.store[key] = String(value)
+      this.updateLength()
+    }
+
+    removeItem(key) {
+      delete this.store[key]
+      this.updateLength()
+    }
+
+    key(index) {
+      const keys = Object.keys(this.store)
+      return index >= 0 && index < keys.length ? keys[index] : null
+    }
+  }
+
+  Object.defineProperty(window, 'localStorage', {
+    value: new LocalStorageMock(),
+    writable: true,
+  })
 }
 
 if (typeof window.URL.revokeObjectURL === 'undefined') {

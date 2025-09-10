@@ -19,84 +19,95 @@
 #
 
 class AttachmentAssociation < ActiveRecord::Base
-  # removing this definition until we figure out how to unbreak rake db:set_ignored_columns
-  # enum :field_name, %i[syllabus_body]
+  self.ignored_columns += %w[field_name]
 
   belongs_to :attachment
-  belongs_to :context, polymorphic: %i[conversation_message submission course group]
+  belongs_to :context, polymorphic: [
+    :account,
+    :account_notification,
+    :assignment,
+    :calendar_event,
+    :course,
+    :conversation_message,
+    :discussion_entry,
+    :discussion_topic,
+    :group,
+    :learning_outcome,
+    :learning_outcome_group,
+    :submission,
+    :wiki_page,
+    {
+      quiz: "Quizzes::Quiz",
+    }
+  ]
   belongs_to :user
   belongs_to :root_account, class_name: "Account", optional: true, inverse_of: :attachment_associations
+
+  validates :context_concern, inclusion: { in: [
+    nil, # default for all
+    "syllabus_body", # for Course
+    "terms_of_use", # for Account
+  ] }
 
   before_create :set_root_account_id
 
   after_save :set_word_count
 
-  def self.update_associations(context, attachment_ids, user, session, field_name = nil, blank_user: false)
-    global_ids = attachment_ids.map { |id| Shard.global_id_for(id) }
-    currently_has = AttachmentAssociation.where(context:, field_name:).pluck(:attachment_id).map { |id| Shard.global_id_for(id) }
+  def self.verify_access(location_param, attachment, user, session = nil)
+    return false if attachment.currently_locked
 
-    to_delete = currently_has - global_ids
-    to_create = global_ids - currently_has
-
-    AttachmentAssociation.where(context:, field_name:, attachment_id: to_delete).destroy_all if to_delete.any?
-
-    if to_create.any?
-      to_create.each_slice(1000) do |att_ids|
-        all_attachment_associations = []
-
-        Attachment.where(id: att_ids).find_each do |attachment|
-          next if !(user.nil? && blank_user) && !attachment.grants_right?(user, session, :update)
-
-          all_attachment_associations << {
-            context_type: context.class.name,
-            context_id: context.id,
-            attachment_id: attachment.id,
-            user_id: user&.id,
-            field_name:
-          }
-        end
-        insert_all(all_attachment_associations, context.root_account_id)
-      end
-    end
-  end
-
-  def self.insert_all(records, root_account_id)
-    records_with_root_account_id = records.map do |record|
-      unless record[:root_account_id]
-        record[:root_account_id] = root_account_id
-      end
-      record
-    end
-    super(records_with_root_account_id)
-  end
-
-  def self.verify_access(location_param, attachment_id, user, session = nil)
     splat = location_param.split("_")
     return false unless splat.length >= 2
 
     context_id = splat.pop
     context_type = splat.join("_").camelize
-    field_name = nil
-    right_to_check = :read
+    context_concern = nil
 
     if context_type == "CourseSyllabus"
-      field_name = "syllabus_body"
+      context_concern = "syllabus_body"
       context_type = "Course"
-      right_to_check = :read_syllabus
+    elsif context_type == "Quiz"
+      context_type = "Quizzes::Quiz"
+    elsif context_type == "QuizQuestion"
+      context_type = "Quizzes::QuizQuestion"
     end
 
-    association = AttachmentAssociation.find_by(
-      attachment: attachment_id,
-      context_id:,
-      context_type:,
-      field_name:
-    )
+    association = Shard.shard_for(context_id).activate do
+      AttachmentAssociation.find_by(attachment:, context_id:, context_type:, context_concern:)
+    end
 
     return false unless association
 
-    root_account = Account.find_by(id: association.root_account_id)
-    root_account.feature_enabled?(:disable_file_verifiers_in_public_syllabus) &&
-      association.context&.grants_right?(user, session, right_to_check)
+    feature_is_on = association.context.attachment_associations_enabled?
+
+    feature_is_on && association.context&.access_for_attachment_association?(user, session, association, location_param)
+  end
+
+  def self.copy_associations(source, targets, source_context_concern = nil, target_context_concern = nil)
+    return if source.nil? || targets.nil?
+
+    targets = Array(targets)
+    raise "Targets must be of same class" unless targets.all?(targets.first.class)
+
+    return if targets.empty?
+
+    AttachmentAssociation.where(context_type: targets.first.class.name, context_id: targets.pluck(:id), context_concern: target_context_concern).delete_all
+
+    to_create = []
+    AttachmentAssociation.where(context: source, context_concern: source_context_concern).find_each do |assoc|
+      targets.each do |target|
+        to_create << {
+          context_type: target.class.name,
+          context_id: target.id,
+          attachment_id: assoc.attachment_id,
+          user_id: assoc.user_id,
+          context_concern: target_context_concern,
+          root_account_id: target.root_account_id
+        }
+      end
+    end
+
+    AttachmentAssociation.insert_all(to_create, returning: false) if to_create.any?
   end
 
   def set_root_account_id

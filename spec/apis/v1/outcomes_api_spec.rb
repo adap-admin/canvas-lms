@@ -49,6 +49,7 @@ describe "Outcomes API", type: :request do
       "description" => presets[:description] || outcome.description,
       "assessed" => presets[:assessed] || outcome.assessed?,
       "calculation_method" => presets[:calculation_method] || outcome.calculation_method,
+      "calculation_int" => presets[:calculation_int] || outcome.calculation_int,
       "mastery_points" => outcome.mastery_points,
       "points_possible" => outcome.points_possible,
       "ratings" => outcome.rubric_criterion[:ratings].map(&:stringify_keys)
@@ -236,7 +237,7 @@ describe "Outcomes API", type: :request do
                              "context_id" => @account.id,
                              "context_type" => "Account",
                              "calculation_int" => 65,
-                             "calculation_method" => "decaying_average",
+                             "calculation_method" => "standard_decaying_average",
                              "title" => @outcome.title,
                              "display_name" => nil,
                              "friendly_description" => nil,
@@ -283,40 +284,13 @@ describe "Outcomes API", type: :request do
                              "can_edit" => true,
                              "has_updateable_rubrics" => false,
                              "description" => @outcome.description,
-                             "points_possible" => 5,
-                             "mastery_points" => 3,
+                             "points_possible" => 5.0,
+                             "mastery_points" => 3.0,
                              "calculation_int" => 65,
-                             "calculation_method" => "decaying_average",
+                             "calculation_method" => "standard_decaying_average",
                              "assessed" => false,
                              "ratings" => @outcome.rubric_criterion[:ratings].map(&:stringify_keys)
                            })
-      end
-
-      it "reports calculation methods that are nil as highest so old outcomes continue to behave the same before we added a calculation_method" do
-        criterion = {
-          mastery_points: 3,
-          ratings: [
-            { points: 5, description: "Exceeds Expectations" },
-            { points: 3, description: "Meets Expectations" },
-            { points: 0, description: "Does Not Meet Expectations" }
-          ]
-        }
-
-        @outcome.rubric_criterion = criterion
-        @outcome.save!
-
-        # The order here is intentional.  We don't want to trigger the before_save callback on LearningOutcome
-        # because it will take away our nil calculation_method.  The nil is required in order to
-        # simulate pre-existing learning outcome records that have nil calculation_methods
-        @outcome.update_column(:calculation_method, nil)
-
-        json = api_call(:get,
-                        "/api/v1/outcomes/#{@outcome.id}",
-                        controller: "outcomes_api",
-                        action: "show",
-                        id: @outcome.id.to_s,
-                        format: "json")
-        expect(json).to eq(outcome_json(@outcome, { calculation_method: "highest", can_edit: true }))
       end
 
       it "reports as assessed if assessments exist in any aligned course" do
@@ -492,6 +466,21 @@ describe "Outcomes API", type: :request do
                                                        })
       end
 
+      it "updates attachment associations" do
+        aa_test_data = AttachmentAssociationsSpecHelper.new(@user.account, @user)
+        api_call(:put,
+                 "/api/v1/outcomes/#{@outcome.id}",
+                 { controller: "outcomes_api",
+                   action: "update",
+                   id: @outcome.id.to_s,
+                   format: "json" },
+                 { title: "Updated Outcome",
+                   description: aa_test_data.added_html })
+        @outcome.reload
+        attachment_ids = @outcome.attachment_associations.pluck(:attachment_id)
+        expect(attachment_ids).to match_array [aa_test_data.attachment1.id, aa_test_data.attachment2.id]
+      end
+
       it "leaves alone fields not provided" do
         api_call(:put,
                  "/api/v1/outcomes/#{@outcome.id}",
@@ -522,7 +511,7 @@ describe "Outcomes API", type: :request do
                              "context_id" => @account.id,
                              "context_type" => "Account",
                              "calculation_int" => 65,
-                             "calculation_method" => "decaying_average",
+                             "calculation_method" => "standard_decaying_average",
                              "vendor_guid" => "vendorguid9000",
                              "title" => "New Title",
                              "display_name" => nil,
@@ -653,7 +642,7 @@ describe "Outcomes API", type: :request do
           end
         end
 
-        it "sets a default calculation_method of 'decaying_average' if the record is being re-saved (previously created)" do
+        it "sets a default calculation_method of 'standard_decaying_average' if the record is being re-saved (previously created)" do
           # The order here is intentional.  We don't want to trigger any callbacks on LearningOutcome
           # because it will take away our nil calculation_method.  The nil is required in order to
           # simulate pre-existing learning outcome records that have nil calculation_methods
@@ -671,7 +660,7 @@ describe "Outcomes API", type: :request do
                      calculation_method: nil })
 
           @outcome.reload
-          expect(@outcome.calculation_method).to eq("decaying_average")
+          expect(@outcome.calculation_method).to eq("standard_decaying_average")
         end
 
         it "returns a sensible error message for an incorrect calculation_method" do
@@ -821,7 +810,7 @@ describe "Outcomes API", type: :request do
                                "context_id" => @account.id,
                                "context_type" => "Account",
                                "calculation_int" => 65,
-                               "calculation_method" => "decaying_average",
+                               "calculation_method" => "standard_decaying_average",
                                "title" => @outcome.title,
                                "display_name" => nil,
                                "friendly_description" => nil,
@@ -1012,6 +1001,8 @@ describe "Outcomes API", type: :request do
       end
 
       it "does not allow student to return aligned assignments" do
+        expect_any_instance_of(OutcomesApiController).to receive(:get_lmgb_results).with(any_args).and_return([])
+        expect_any_instance_of(OutcomesApiController).to receive(:get_outcome_alignments).with(any_args).and_return([])
         json = api_call(:get,
                         "/api/v1/courses/#{@course.id}/outcome_alignments?student_id=#{@student.id}",
                         controller: "outcomes_api",
@@ -1024,6 +1015,8 @@ describe "Outcomes API", type: :request do
 
       it "allows teacher to return aligned assignments for a student" do
         @user = @teacher
+        expect_any_instance_of(OutcomesApiController).to receive(:get_lmgb_results).with(any_args).and_return([])
+        expect_any_instance_of(OutcomesApiController).to receive(:get_outcome_alignments).with(any_args).and_return([])
         json = api_call(:get,
                         "/api/v1/courses/#{@course.id}/outcome_alignments?student_id=#{@student.id}",
                         controller: "outcomes_api",
@@ -1066,6 +1059,8 @@ describe "Outcomes API", type: :request do
       end
 
       it "returns aligned assignments and assessments for a student" do
+        expect_any_instance_of(OutcomesApiController).to receive(:get_lmgb_results).with(any_args).and_return([])
+        expect_any_instance_of(OutcomesApiController).to receive(:get_outcome_alignments).with(any_args).and_return([])
         json = api_call(:get,
                         "/api/v1/courses/#{@course.id}/outcome_alignments?student_id=#{@student.id}",
                         controller: "outcomes_api",
@@ -1078,6 +1073,8 @@ describe "Outcomes API", type: :request do
       end
 
       it "allows teacher to return aligned assignments for a student" do
+        expect_any_instance_of(OutcomesApiController).to receive(:get_lmgb_results).with(any_args).and_return([])
+        expect_any_instance_of(OutcomesApiController).to receive(:get_outcome_alignments).with(any_args).and_return([])
         @user = @teacher
         json = api_call(:get,
                         "/api/v1/courses/#{@course.id}/outcome_alignments?student_id=#{@student.id}",
@@ -1090,6 +1087,8 @@ describe "Outcomes API", type: :request do
       end
 
       it "allows observer to return aligned assignments for a student" do
+        expect_any_instance_of(OutcomesApiController).to receive(:get_lmgb_results).with(any_args).and_return([])
+        expect_any_instance_of(OutcomesApiController).to receive(:get_outcome_alignments).with(any_args).and_return([])
         @user = @observer
         json = api_call(:get,
                         "/api/v1/courses/#{@course.id}/outcome_alignments?student_id=#{@student.id}",
@@ -1108,6 +1107,8 @@ describe "Outcomes API", type: :request do
         bank = quiz.quiz_questions[0].assessment_question.assessment_question_bank
         outcome.align(bank, course)
         generate_quiz_submission(quiz, student: @student)
+        expect_any_instance_of(OutcomesApiController).to receive(:get_lmgb_results).with(any_args).and_return([])
+        expect_any_instance_of(OutcomesApiController).to receive(:get_outcome_alignments).with(any_args).and_return([])
         json = api_call(:get,
                         "/api/v1/courses/#{@course.id}/outcome_alignments?student_id=#{@student.id}",
                         controller: "outcomes_api",
@@ -1122,6 +1123,8 @@ describe "Outcomes API", type: :request do
         assignment_model({ course: @course, only_visible_to_overrides: true })
         section = @course.course_sections.create!(name: "test section")
         create_section_override_for_assignment(@assignment, course_section: section)
+        allow_any_instance_of(OutcomesApiController).to receive(:get_outcome_alignments).and_return []
+        expect_any_instance_of(OutcomesApiController).to receive(:get_lmgb_results).with(any_args).and_return([])
         json = api_call(:get,
                         "/api/v1/courses/#{@course.id}/outcome_alignments?student_id=#{@student.id}",
                         controller: "outcomes_api",
@@ -1220,24 +1223,7 @@ describe "Outcomes API", type: :request do
           }
         end
 
-        it "returns empty array for alignments when FF is disabled" do
-          @course.disable_feature!(:outcome_service_results_to_canvas)
-          expect_any_instance_of(OutcomesApiController).to receive(:find_outcomes_service_assignment_alignments).with(any_args).and_return([])
-          json = api_call(:get,
-                          "/api/v1/courses/#{@course.id}/outcome_alignments?student_id=#{@student.id}",
-                          controller: "outcomes_api",
-                          action: "outcome_alignments",
-                          course_id: @course.id.to_s,
-                          student_id: @student.id.to_s,
-                          format: "json")
-          expect(json.filter_map { |j| j["assignment_id"] }.sort).to eq([@assignment1.id, @assignment2.id, @quiz.assignment_id].sort)
-        end
-
         context "outcome_service_results_to_canvas FF is enabled" do
-          before do
-            @course.enable_feature!(:outcome_service_results_to_canvas)
-          end
-
           describe "returns empty array" do
             it "no alignments found in os" do
               # returns empty array for both os calls
@@ -1456,7 +1442,9 @@ describe "Outcomes API", type: :request do
                             { expected_status: 200 })
 
             @outcome.reload
-            expect(json).to eq(outcome_json)
+            outcome_json_copy = outcome_json.dup
+            outcome_json_copy.delete("calculation_int")
+            expect(json).to eq(outcome_json_copy)
             expect(@outcome.calculation_method).to eq("highest")
           end
 

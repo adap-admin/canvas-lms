@@ -75,8 +75,11 @@ export const TEACHER_QUERY = gql`
       lockAt(applyOverrides: false)
       pointsPossible
       state
+      totalSubmissions
+      totalGradedSubmissions
       needsGradingCount
       onlyVisibleToOverrides
+      suppressAssignment
       peerReviews {
         enabled
       }
@@ -90,6 +93,10 @@ export const TEACHER_QUERY = gql`
       modules {
         lid: _id
         name
+      }
+      moduleItems {
+        lid: _id
+        title
       }
       submissionTypes
       allowedExtensions
@@ -152,7 +159,7 @@ export const TEACHER_QUERY = gql`
 `
 
 export const TEACHER_EDIT_QUERY = gql`
-  query GetAssignment($assignmentLid: ID!) {
+  query GetAssignmentForEdit($assignmentLid: ID!) {
     assignment(id: $assignmentLid) {
       lid: _id
       state

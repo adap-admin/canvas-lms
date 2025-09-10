@@ -52,6 +52,7 @@ describe "Accounts API", type: :request do
           "default_user_storage_quota_mb" => 45,
           "default_group_storage_quota_mb" => 42,
           "workflow_state" => "active",
+          "course_template_id" => nil
         },
         {
           "id" => @a2.id,
@@ -66,7 +67,8 @@ describe "Accounts API", type: :request do
           "default_storage_quota_mb" => 321,
           "default_user_storage_quota_mb" => 54,
           "default_group_storage_quota_mb" => 41,
-          "workflow_state" => "active"
+          "workflow_state" => "active",
+          "course_template_id" => nil
         },
       ]
     end
@@ -98,7 +100,8 @@ describe "Accounts API", type: :request do
           "default_user_storage_quota_mb" => 45,
           "default_group_storage_quota_mb" => 42,
           "workflow_state" => "active",
-          "uuid" => @a1.uuid
+          "uuid" => @a1.uuid,
+          "course_template_id" => nil
         },
       ]
     end
@@ -206,27 +209,62 @@ describe "Accounts API", type: :request do
       expect(json.pluck("name")).to eq ["Account 1", "Account 2", "implicit-access", "subby"]
     end
 
-    it "includes course count if requested" do
-      2.times { course_factory(active_all: true, account: @a1.sub_accounts.find_by(name: "subby")) }
+    it "preloads and returns correct course counts" do
+      2.times { course_factory(active_all: true, account: @a2) }
       json = api_call(:get,
                       "/api/v1/accounts/#{@a1.id}/sub_accounts?include[]=course_count",
                       { controller: "accounts",
                         action: "sub_accounts",
-                        account_id: @a1.id.to_s,
+                        account_id: @a1.id.to_param,
                         format: "json",
                         include: ["course_count"] })
-      expect(json.pluck("course_count")).to match_array([2, 0, 0, 0])
+
+      expect(json.pluck("course_count")).to match_array([0, 0, 0, 2])
+      expect(json).not_to include("sub_account_count")
     end
 
-    it "includes sub-account count if requested" do
+    it "preloads and returns correct sub-account counts" do
       json = api_call(:get,
                       "/api/v1/accounts/#{@a1.id}/sub_accounts?include[]=sub_account_count",
                       { controller: "accounts",
                         action: "sub_accounts",
-                        account_id: @a1.id.to_s,
+                        account_id: @a1.id.to_param,
                         format: "json",
                         include: ["sub_account_count"] })
+
       expect(json.pluck("sub_account_count")).to match_array([0, 0, 3, 3])
+      expect(json).not_to include("course_count")
+    end
+
+    it "accepts both course and sub-account count args simultaneously" do
+      2.times { course_factory(active_all: true, account: @a2) }
+      json = api_call(:get,
+                      "/api/v1/accounts/#{@a1.id}/sub_accounts?include[]=course_count&include[]=sub_account_count",
+                      { controller: "accounts",
+                        action: "sub_accounts",
+                        account_id: @a1.id.to_param,
+                        format: "json",
+                        include: ["course_count", "sub_account_count"] })
+
+      expect(json[0]["course_count"]).to be_present
+      expect(json[0]["sub_account_count"]).to be_present
+    end
+
+    it "handles deleted courses and accounts properly" do
+      2.times { course_factory(active_all: true, account: @a2) }
+      @a2.courses.take.update!(workflow_state: "deleted")
+      @a1_2.update!(workflow_state: "deleted")
+
+      json = api_call(:get,
+                      "/api/v1/accounts/#{@a1.id}/sub_accounts?include[]=course_count&include[]=sub_account_count",
+                      { controller: "accounts",
+                        action: "sub_accounts",
+                        account_id: @a1.id.to_param,
+                        format: "json",
+                        include: ["course_count", "sub_account_count"] })
+
+      expect(json.pluck("course_count")).to match_array([0, 0, 0, 1])
+      expect(json.pluck("sub_account_count")).to match_array([0, 0, 2, 3])
     end
 
     it "adds sub account" do
@@ -332,6 +370,7 @@ describe "Accounts API", type: :request do
           "default_user_storage_quota_mb" => 45,
           "default_group_storage_quota_mb" => 42,
           "workflow_state" => "active",
+          "course_template_id" => nil
         }
       )
     end
@@ -1061,7 +1100,6 @@ describe "Accounts API", type: :request do
 
     context "with course_template_id" do
       before do
-        @a2.root_account.enable_feature!(:course_templates)
         @user.account_users.where(account: @a2).delete_all
       end
 
@@ -1125,6 +1163,69 @@ describe "Accounts API", type: :request do
                  "/api/v1/accounts/#{@a2.id}",
                  { controller: "accounts", action: "update", id: @a2.to_param, format: "json" },
                  { account: { course_template_id: 0 } })
+      end
+    end
+
+    describe "horizon_account setting" do
+      it "can enable the horizon account setting" do
+        api_call(:put,
+                 "/api/v1/accounts/#{@a1.id}",
+                 { controller: "accounts", action: "update", id: @a1.to_param, format: "json" },
+                 { account: { settings: { horizon_account: { value: true } } } })
+        @a1.reload
+        expect(@a1.settings[:horizon_account][:value]).to be true
+        expect(@a1.settings[:horizon_account][:locked]).to be true
+      end
+
+      it "can disable the horizon account setting" do
+        @a1.settings[:horizon_account] = { value: true }
+        @a1.save!
+        api_call(:put,
+                 "/api/v1/accounts/#{@a1.id}",
+                 { controller: "accounts", action: "update", id: @a1.to_param, format: "json" },
+                 { account: { settings: { horizon_account: { value: false } } } })
+        expect(@a1.reload.settings[:horizon_account][:value]).to be false
+      end
+
+      describe "when at the horizon account limit" do
+        before :once do
+          @a1.root_account.settings[:horizon_account_ids] = Array.new(AccountsController::HORIZON_MAX_ACCOUNTS, 1)
+          @a1.root_account.save!
+        end
+
+        it "prevents enabling horizon_account" do
+          json = api_call(:put,
+                          "/api/v1/accounts/#{@a1.id}",
+                          { controller: "accounts", action: "update", id: @a1.to_param, format: "json" },
+                          { account: { settings: { horizon_account: { value: true } } } })
+
+          expect(json["errors"]["horizon_account"].first["message"]).to include("You cannot enable horizon_account on more than 100 accounts")
+          expect(@a1.reload.settings[:horizon_account]).to be_nil
+        end
+
+        it "allows saving other account settings" do
+          # Set some other setting to verify we can still update settings
+          json = api_call(:put,
+                          "/api/v1/accounts/#{@a1.id}",
+                          { controller: "accounts", action: "update", id: @a1.to_param, format: "json" },
+                          { account: { settings: { restrict_student_past_view: { value: true } } } })
+
+          expect(json["errors"]).to be_nil
+          expect(@a1.reload.settings[:restrict_student_past_view][:value]).to be true
+        end
+
+        it "allows disabling horizon_account" do
+          @a1.horizon_account = true
+          @a1.save!
+
+          json = api_call(:put,
+                          "/api/v1/accounts/#{@a1.id}",
+                          { controller: "accounts", action: "update", id: @a1.to_param, format: "json" },
+                          { account: { settings: { horizon_account: { value: false } } } })
+
+          expect(json["errors"]).to be_nil
+          expect(@a1.reload.settings[:horizon_account][:value]).to be false
+        end
       end
     end
 
@@ -1680,6 +1781,109 @@ describe "Accounts API", type: :request do
       end
     end
 
+    describe "?enrollment_workflow_state" do
+      before :once do
+        @me = @user
+        @course_with_active_student_enrollment = course_with_student(account: @a1, course_name: "A", active_enrollment: true).course
+        @course_with_active_teacher_enrollment = course_with_teacher(account: @a1, course_name: "B", active_enrollment: true).course
+        course_with_student(account: @a1, course_name: "C").update!(workflow_state: "inactive")
+        course_with_student(account: @a1, course_name: "D").update!(workflow_state: "pending")
+        course_with_student(account: @a1, course_name: "E").update!(workflow_state: "creation_pending")
+        course_with_student(account: @a1, course_name: "F").update!(workflow_state: "deleted")
+        course_with_student(account: @a1, course_name: "G").update!(workflow_state: "completed")
+        course_with_student(account: @a1, course_name: "H").update!(workflow_state: "invited")
+        course_with_student(account: @a1, course_name: "I").update!(workflow_state: "rejected")
+        @user = @me
+      end
+
+      it "returns courses where there is at least one enrollment with the specified workflow state" do
+        json = api_call(:get,
+                        "/api/v1/accounts/#{@a1.id}/courses",
+                        { controller: "accounts",
+                          action: "courses_api",
+                          account_id: @a1.to_param,
+                          format: "json",
+                          enrollment_workflow_state: ["active"] })
+
+        expect(json.pluck("id").map(&:to_i)).to eql [@course_with_active_student_enrollment.id, @course_with_active_teacher_enrollment.id]
+      end
+
+      it "ignores non array values and returns back all courses" do
+        api_call(:get,
+                 "/api/v1/accounts/#{@a1.id}/courses",
+                 { controller: "accounts",
+                   action: "courses_api",
+                   account_id: @a1.to_param,
+                   format: "json",
+                   enrollment_workflow_state: "random_string" })
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.count).to eq(@a1.courses.count)
+      end
+
+      it "fails gracefully if an invalid enrollment_workflow_state is provided" do
+        api_call(:get,
+                 "/api/v1/accounts/#{@a1.id}/courses",
+                 { controller: "accounts",
+                   action: "courses_api",
+                   account_id: @a1.to_param,
+                   format: "json",
+                   enrollment_workflow_state: %w[active foo bar] })
+
+        expect(response).to have_http_status(:bad_request)
+        expect(response.parsed_body).to eq({ "message" => "Invalid value provided to 'enrollment_workflow_state'" })
+      end
+
+      it "considers the specified enrollment_type when filtering by enrollment_workflow_state" do
+        json = api_call(:get,
+                        "/api/v1/accounts/#{@a1.id}/courses",
+                        { controller: "accounts",
+                          action: "courses_api",
+                          account_id: @a1.to_param,
+                          format: "json",
+                          enrollment_type: ["student"],
+                          enrollment_workflow_state: ["active"] })
+
+        expect(json.pluck("id").map(&:to_i)).to eql [@course_with_active_student_enrollment.id]
+      end
+    end
+
+    describe "?enrollment_type" do
+      before :once do
+        @me = @user
+        @course_with_student = course_with_student(account: @a1, course_name: "A").course
+        course_with_ta(account: @a1, course_name: "C")
+        course_with_observer(account: @a1, course_name: "D")
+        course_with_designer(account: @a1, course_name: "E")
+        @user = @me
+      end
+
+      it "returns courses where there is at least one enrollment with the specified type" do
+        json = api_call(:get,
+                        "/api/v1/accounts/#{@a1.id}/courses",
+                        { controller: "accounts",
+                          action: "courses_api",
+                          account_id: @a1.to_param,
+                          format: "json",
+                          enrollment_type: ["student"] })
+
+        expect(json.pluck("id").map(&:to_i)).to eql [@course_with_student.id]
+      end
+
+      it "fails gracefully if an invalid enrollment_type is provided" do
+        api_call(:get,
+                 "/api/v1/accounts/#{@a1.id}/courses",
+                 { controller: "accounts",
+                   action: "courses_api",
+                   account_id: @a1.to_param,
+                   format: "json",
+                   enrollment_type: %w[student foo bar] })
+
+        expect(response).to have_http_status(:bad_request)
+        expect(response.parsed_body).to eq({ "message" => "Invalid value provided to 'enrollment_type'" })
+      end
+    end
+
     describe "?published" do
       before :once do
         @me = @user
@@ -2162,6 +2366,19 @@ describe "Accounts API", type: :request do
         expect(json.length).to be 1
         expect(json.first["name"]).to eq @course.name
       end
+
+      it "finds a SIS ID that looks like a global ID" do
+        not_a_global_id = "#{@shard1.id}~1"
+        course = @a1.courses.create!(name: "wat", sis_source_id: not_a_global_id)
+        json = api_call(:get,
+                        "/api/v1/accounts/#{@a1.id}/courses?search_term=#{not_a_global_id}",
+                        { controller: "accounts",
+                          action: "courses_api",
+                          account_id: @a1.to_param,
+                          format: "json",
+                          search_term: not_a_global_id })
+        expect(json.pluck("id")).to include course.id
+      end
     end
 
     context "blueprint courses" do
@@ -2359,6 +2576,13 @@ describe "Accounts API", type: :request do
         json = api_call(:get, show_settings_path, show_settings_header, {}, { expected_status: 200 })
         expect(json["allow_assign_to_differentiation_tags"]).to be_nil
       end
+    end
+
+    it "includes the horizon_account setting" do
+      @a1.settings[:horizon_account] = { value: true }
+      @a1.save!
+      json = api_call(:get, show_settings_path, show_settings_header, {}, { expected_status: 200 })
+      expect(json["horizon_account"]["value"]).to be true
     end
   end
 

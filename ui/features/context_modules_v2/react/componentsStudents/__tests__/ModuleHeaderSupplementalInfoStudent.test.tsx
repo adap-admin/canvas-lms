@@ -30,54 +30,21 @@ type Props = {
 
 const buildDefaultProps = (overrides: Partial<Props> = {}) => {
   return {
-    completionRequirements: overrides.completionRequirements || [],
-    requirementCount: overrides.requirementCount !== undefined ? overrides.requirementCount : 0,
     submissionStatistics: overrides.submissionStatistics || {
       latestDueAt: null,
       missingAssignmentCount: 0,
     },
-    moduleCompleted: overrides?.moduleCompleted || false,
   }
 }
 
 const setUp = (props = buildDefaultProps()) => {
   return render(
-    <ModuleHeaderSupplementalInfoStudent
-      completionRequirements={props.completionRequirements}
-      requirementCount={props.requirementCount}
-      submissionStatistics={props.submissionStatistics}
-      moduleCompleted={props.moduleCompleted}
-    />,
+    <ModuleHeaderSupplementalInfoStudent submissionStatistics={props.submissionStatistics} />,
   )
 }
 
 describe('ModuleHeaderSupplementalInfoStudent', () => {
-  it('renders date, missing count, and requirement', () => {
-    const testDate = new Date(Date.now() - 72 * 60 * 60 * 1000)
-    const container = setUp(
-      buildDefaultProps({
-        completionRequirements: [
-          {
-            id: '1',
-            type: 'assignment',
-            minScore: 100,
-            minPercentage: 100,
-          },
-        ],
-        submissionStatistics: {
-          latestDueAt: testDate.toISOString(),
-          missingAssignmentCount: 1,
-        },
-      }),
-    )
-    expect(container.container).toBeInTheDocument()
-    expect(container.getByText(`Due: ${testDate.toDateString()}`)).toBeInTheDocument()
-    expect(container.getByText('1 Missing Assignment')).toBeInTheDocument()
-    expect(container.getByText('Requirement: Complete All Items')).toBeInTheDocument()
-    expect(container.getAllByText('|')).toHaveLength(2)
-  })
-
-  it('renders date', () => {
+  it('renders date with consistent format across screen sizes', () => {
     const testDate = new Date(Date.now() + 72 * 60 * 60 * 1000)
     const container = setUp(
       buildDefaultProps({
@@ -88,42 +55,61 @@ describe('ModuleHeaderSupplementalInfoStudent', () => {
       }),
     )
     expect(container.container).toBeInTheDocument()
-    expect(container.getByText(`Due: ${testDate.toDateString()}`)).toBeInTheDocument()
-    expect(container.queryAllByText('|')).toHaveLength(0)
+
+    // Desktop version should show formatted date
+    expect(
+      container.getByText(/Due: \w+ \d+,?/, {selector: '.visible-desktop'}),
+    ).toBeInTheDocument()
+
+    // Mobile version should now also show formatted date (not numeric) due to alwaysUseSpecifiedFormat
+    expect(container.getByText(/Due: \w+ \d+,?/, {selector: '.hidden-desktop'})).toBeInTheDocument()
+
+    // Should have FriendlyDatetime component with time element
+    const timeElement = container.container.querySelector('time')
+    expect(timeElement).toBeInTheDocument()
   })
 
-  it('renders requirement', () => {
-    const container = setUp(
-      buildDefaultProps({
-        completionRequirements: [
-          {
-            id: '1',
-            type: 'assignment',
-            minScore: 100,
-            minPercentage: 100,
-          },
-        ],
-        requirementCount: 1,
-      }),
-    )
-    expect(container.container).toBeInTheDocument()
-    expect(container.getByText('Requirement: Complete One Item')).toBeInTheDocument()
-    expect(container.queryAllByText('|')).toHaveLength(0)
-  })
-
-  it('renders due date and missing count', () => {
-    const testDate = new Date(Date.now() - 72 * 60 * 60 * 1000)
+  it('does not render when no due date provided', () => {
     const container = setUp(
       buildDefaultProps({
         submissionStatistics: {
-          latestDueAt: testDate.toISOString(),
-          missingAssignmentCount: 1,
+          latestDueAt: null,
+          missingAssignmentCount: 0,
         },
       }),
     )
     expect(container.container).toBeInTheDocument()
-    expect(container.getByText(`Due: ${testDate.toDateString()}`)).toBeInTheDocument()
-    expect(container.getByText('1 Missing Assignment')).toBeInTheDocument()
-    expect(container.queryAllByText('|')).toHaveLength(1)
+    expect(container.container.querySelector('time')).not.toBeInTheDocument()
+  })
+
+  it('uses alwaysUseSpecifiedFormat to maintain consistent date format', () => {
+    // Use a specific date to ensure consistent test results
+    const testDate = new Date('2025-01-15T10:00:00.000Z')
+    const container = setUp(
+      buildDefaultProps({
+        submissionStatistics: {
+          latestDueAt: testDate.toISOString(),
+          missingAssignmentCount: 0,
+        },
+      }),
+    )
+
+    // Get the desktop and mobile text content
+    const desktopElement = container.container.querySelector('.visible-desktop')
+    const mobileElement = container.container.querySelector('.hidden-desktop')
+
+    expect(desktopElement).toBeInTheDocument()
+    expect(mobileElement).toBeInTheDocument()
+
+    // Both should show the same formatted text (not numeric on mobile)
+    const desktopText = desktopElement?.textContent
+    const mobileText = mobileElement?.textContent
+
+    expect(desktopText).toMatch(/Due: \w+ \d+/)
+    expect(mobileText).toMatch(/Due: \w+ \d+/)
+    expect(desktopText).toBe(mobileText) // Should be exactly the same
+
+    // Should NOT contain numeric date format like "1/15/2025"
+    expect(mobileText).not.toMatch(/\d+\/\d+\/\d+/)
   })
 })

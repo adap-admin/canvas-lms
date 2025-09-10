@@ -1479,6 +1479,7 @@ ko:
   allow_self_sign_up_7520f8c5: "직접 등록 허용"
   allow_threaded_replies_43b2311e: "계층 구조 답변 허용"
   allows_the_duplication_of_calendar_events_7bb0d6c5: "달력 행사 복제 허용하기"
+  alt_text_c12d1c1c: "대체 텍스트"
   always_3a59e701: 항상
   an_alert_is_generated_for_each_student_that_meets__c36e3561: "알림은 모든 기준을 만족하는 각 학생에게 생성됩니다. 알림은 매일 체크해서 트리거한 문제가 해결될 때까지 학생, 교사, 계정 관리자에게 보냅니다."
   an_alert_is_generated_for_each_student_that_meets__fcd175ac: "알림은 모든 기준을 만족하는 각 학생에게 생성됩니다. 알림은 매일 체크해서 트리거한 문제가 해결될 때까지 학생, 교사에게 보냅니다."
@@ -2912,6 +2913,7 @@ ko:
         new: "새 행사 만들기"
   calendars_a756c286: 달력
   cancel_caeb1e68: 취소
+  canceled_5a6e0ec8: 취소했음
   cannot_be_blank_c4e30496: "값이 있어야 함"
   canvas: 
     migration: 
@@ -2929,12 +2931,16 @@ ko:
   canvas_3962b702: Canvas
   canvas_alert_change_assignment_name_course_name_2fc63d9c: "Canvas 알림 - 변경: %{assignment_name}, %{course_name}"
   canvas_alert_late_submission_user_name_assignment__ee1301ac: "Canvas 알림 - 지연된 과제: %{user_name}, %{assignment_name}"
+  canvas_can_t_bind_login_to_your_ldap_server_2642aef1: "Canvas가 LDAP 서버에 바인딩(로그인)할 수 없음"
+  canvas_can_t_connect_to_your_ldap_server_ca901b43: "Canvas가 LDAP 서버에 접속할 수 없음"
+  canvas_can_t_search_your_ldap_instance_7f5f53c3: "Canvas가 LDAP 인스턴스를 찾을 수 없음"
   canvas_cartridge_description: "Canvas 내보내기를 가져올 수 있는 중재 JSON 형식으로 변환"
   canvas_cartridge_display: "Canvas Common Cartridge"
   canvas_cartridge_file_description: "Canvas 과목 내보내기 패키지"
   canvas_cartridge_name: "Canvas Cartridge 가져오기"
   canvas_did_not_recognize_your_identity_provider_cb0e50fc: "Canvas에서 ID 공급자를 인식할 수 없음"
   canvas_doesn_t_have_an_account_for_user_user_5bcae0dd: "Canvas에 다음 사용자를 위한 계정이 없습니다: %{user}"
+  canvas_is_connecting_to_ips_9af7da93: "Canvas가 %{ips}에 연결 중"
   canvas_lms_6ce68514: "Canvas LMS"
   canvas_login_failure_message_4c922f2f: "Canvas 로그인 실패 메시지"
   canvas_login_instructure_271b8d00: "Canvas에 로그인"
@@ -2965,6 +2971,7 @@ ko:
       update_assignment_points: "이 과제는 %{assignmentPoints}점이 가능하지만 이 루브릭과 일치하도록 %{rubricPoints}점이 가능하도록 바꾸시겠습니까?"
   change_to_b757d327: "다음으로 변경"
   check_f9bb054a: 확인
+  check_your_firewall_settings_are_all_canvas_ip_add_cbd119c5: "방화벽 설정을 확인하십시오. 모든 Canvas IP 주소가 서버에 접속할 수 있습니까?"
   child_s_username_dde3aa9: "자식의 사용자 이름"
   choose_a_course_home_page_8059c7b: "과목 홈 페이지 선택"
   choose_a_csv_file_to_upload_9644480c: "업로드할 CSV 파일 선택:"
@@ -3339,6 +3346,7 @@ ko:
       importing_button: "가져오는 중… 이 작업은 시간이 걸릴 수 있음"
     titles: 
       home_page: "홈 페이지"
+  content_licensing_help_3d15e649: "내용 라이선싱 도움말"
   content_locks: 
     buttons: 
       ok_thanks: 감사합니다.
@@ -3819,6 +3827,7 @@ ko:
       add: "모듈 추가"
       add_item: "%{module}에 항목 추가"
       add_prerequisite: "%{module}에 필수 조건 추가"
+      course_modules: "과목 모듈"
       edit: "모듈 설정 편집"
       edit_item: "항목 세부 정보 편집"
   context_modules_api: 
@@ -4055,6 +4064,8 @@ ko:
   count_points_4735a2e8: 
     one: "%{count} 점"
     other: "%{count} 점"
+  count_results_9926447c: 
+    zero: "결과 없음"
   count_sections_bf1baf0a: 
     one: "섹션 %{count}개"
     other: "섹션 %{count}개"
@@ -4389,6 +4400,8 @@ ko:
         student: 학생
       loading: "학생 로딩 중..."
       select_student: "학생 선택"
+    links: 
+      student_progress: "진행 상황 보기"
     master_course_restrictions: 
       labels: 
         points: 배점
@@ -5007,6 +5020,7 @@ ko:
       second: 초
       year: 년
   debugging_f98fcd74: 디버깅
+  decline_7eeb5ff4: 거부
   default_account_quotas_e34112fd: "기본 계정 할당량"
   default_canvas_setting_fa6e6f81: "기본 Canvas 설정"
   default_conference_title: "%{course_name} 회의"
@@ -5018,6 +5032,7 @@ ko:
   delete_failed_6285e600: "삭제 실패"
   delete_grading_scheme_6b308832: "평가 구성표 삭제"
   delete_my_account_41060aad: "내 계정 삭제"
+  delete_name_81c1b5b2: "%{name} 삭제"
   delete_quiz_142b8099: "퀴즈 삭제"
   delete_sub_account_c267a6e5: "하위 계정 삭제"
   delete_survey_56fddbbd: "설문 삭제"
@@ -5385,6 +5400,7 @@ ko:
   discussions_a5f96392: 토론
   display_one_time_pop_up_warning_on_notification_pr_3a027c1d: "알림 기본 설정 페이지에 팝업 경고를 한 번 표시합니다."
   does_not_meet_expectations_b0736d20: "기대치에 미치지 못함"
+  does_the_username_require_more_scoping_information_40d51df: "사용자 이름에 더 많은 범위 정보가 필요합니까? ('cn=Canvas,ou=people,dc=example,dc=com')."
   domain_3b54c511: 도메인
   domain_69fe564b: "도메인:"
   don_t_indent_b35ae9fb: "들여쓰지 않음"
@@ -7385,6 +7401,7 @@ ko:
   language_6b3e2c7c: 언어
   last_error_a3832668: "마지막 오류"
   last_modified_by_ca4bb5e1: "마지막 수정한 사람"
+  last_run_c6eedd69: "마지막 실행"
   last_used_17553fed: "최종 사용일"
   late_assignment_user_name_assignment_name_2df32e01: "지연된 과제: %{user_name}, %{assignment_name}"
   late_bd436902: 지연
@@ -9412,6 +9429,7 @@ ko:
           details_link: "세부 정보를 보려면 여기를 클릭"
       sms: 
         link_message: "자세한 정보는 %{url}에서 확인"
+  messages_64e7435f: 메시지
   migration: 
     announcement_type: "공지 사항"
     assignment_group_type: "과제 그룹"
@@ -9426,6 +9444,7 @@ ko:
     grading_standard_type: "평점 도출 기준"
     group_type: 그룹
     learning_outcome_type: "학습 성과"
+    module_item_type: "모듈 항목"
     module_type: 모듈
     quiz_question_type: "퀴즈 문제"
     quiz_type: 퀴즈
@@ -9625,6 +9644,7 @@ ko:
   new_page_84b28714: "새 페이지"
   new_password_1232cbf2: "새 암호"
   new_quizzes_dbda7e0a: "새로운 퀴즈"
+  new_user_bd194843: "새 사용자"
   next_40e12421: 다음
   next_assignment_c19812a5: "다음 과제"
   next_module_66f58e91: "다음 모듈"
@@ -9668,6 +9688,7 @@ ko:
   notification: 
     account_notification_display: "전체 공지"
     added_to_conversation_description: "대화에 추가됨"
+    added_to_conversation_description_legend: "대화에 추가됨"
     added_to_conversation_display: "대화에 추가됨"
     all_submissions_description: |-
         *강사와 관리자에게만 해당:*
@@ -9675,6 +9696,9 @@ ko:
         과제 제출/다시 제출
     all_submissions_display: "모든 제출물"
     announcement_created_by_you_description: |-
+        * 내가 생성한 공지
+        * 내가 생성한 공지에 달린 답변
+    announcement_created_by_you_description_legend: |-
         * 내가 생성한 공지
         * 내가 생성한 공지에 달린 답변
     announcement_created_by_you_display: "내가 생성한 공지"
@@ -9685,10 +9709,13 @@ ko:
         약속 시간 슬롯으로 변경
     appointment_availability_display: "약속 가능 여부"
     appointment_cancelations_description: "약속 취소"
+    appointment_cancelations_description_legend: "약속 취소"
     appointment_cancelations_display: "약속 취소"
     appointment_signups_description: "달력에 있는 새 약속"
+    appointment_signups_description_legend: "달력에 있는 새 약속"
     appointment_signups_display: "약속 등록"
     calendar_description: "과목 달력에 있는 새 항목과 변경된 항목"
+    calendar_description_legend: "과목 달력에 있는 새 항목과 변경된 항목"
     calendar_display: 달력
     categories: 
       all_submissions: "모든 제출물"
@@ -9716,8 +9743,10 @@ ko:
       student_appointment_signups: "학생 약속 등록"
       submission_comment: "제출물 의견"
     conversation_created_description: "대화를 생성했습니다"
+    conversation_created_description_legend: "대화를 생성했습니다"
     conversation_created_display: "내가 생성한 대화"
     conversation_message_description: "새 받은 편지함 메시지"
+    conversation_message_description_legend: "새 받은 편지함 메시지"
     conversation_message_display: "대화 메시지"
     course_content_description: |-
         과목 내용으로 변경:
@@ -9731,12 +9760,15 @@ ko:
     discussion_post_description: "구독 중인 주제의 새 토론 게시물"
     discussion_post_display: "토론 게시물"
     due_date_description: "과제 기한 변경됨"
+    due_date_description_legend: "과제 기한 변경됨"
     due_date_display: 기한
     files_description: "과목에 새 파일 추가됨"
+    files_description_legend: "과목에 새 파일 추가됨"
     files_display: 파일
     grading_display: 평가
     grading_notify_include_grade: "평점 변경을 알릴 때 점수 포함"
     grading_policies_description: "과목 평가 정책 변경"
+    grading_policies_description_legend: "과목 평가 정책 변경"
     grading_policies_display: "평가 정책"
     invitation_description: |-
         초대장:
@@ -9759,6 +9791,7 @@ ko:
         * 수락/거부
     membership_update_display: "멤버쉽 업데이트"
     missing_description_description: "%{category} 알림에 대한 설명"
+    missing_description_description_legend: "%{category} 알림"
     missing_display_display: "%{category} 알림"
     names: 
       account_user_notification: "계정 사용자 알림"
@@ -9838,6 +9871,7 @@ ko:
     student_appointment_display: "학생 약속 등록"
     submission_comment_display: "제출물 의견"
     web_conference_recording_ready: "회의 녹화본이 준비되었습니다"
+    web_conference_recording_ready_legend: "회의 녹화본이 준비되었습니다"
   notification_preferences: 
     communication: 
       email: 
@@ -10142,6 +10176,7 @@ ko:
     errors: 
       create_failed: "의견 생성 실패함"
   page_name_21defa75: "페이지 이름"
+  page_title_106304bb: "페이지 제목"
   page_title_d1a22bbf: "페이지 제목"
   page_views: 
     browsers: 
@@ -10242,6 +10277,7 @@ ko:
   permissions_365c49e: 권한
   pick_dd033b86: 선택
   pinned_discussions_a55c0cea: "고정된 토론"
+  plain_text_43999c94: "일반 텍스트"
   play_media_comment_8614d30f: "미디어 설명 재생"
   playback: 
     statistics: 통계
@@ -10510,6 +10546,7 @@ ko:
   points_out_of_total_24f61148: "**%{total}** 점 중 *%{points}점*"
   points_possible_e57d5613: "가능한 점수"
   points_possible_pts_aedb481e: "%{points_possible}점"
+  pointspossible_points_possible_964c8592: "%{pointsPossible}점 가능"
   pointspossible_pts_624a6733: "%{pointsPossible}점"
   post_at_be4b826d: "게시 시각"
   post_comment_a5a430a6: "의견 게시"
@@ -10521,6 +10558,7 @@ ko:
       completion_prerequisites: "완료 필수 구성 요소"
     labels: 
       requirements_must_be_completed: "이 페이지를 잠금 해제하기 전에 다음 요구 사항이 완료되어야 합니다."
+  preview_9cbd064e: "미리 보기"
   previous_assignment_cc8cf7f3: "이전 과제"
   previous_module_8801a74b: "이전 모듈"
   previous_student_899a6732: "이전 학생"
@@ -11701,6 +11739,7 @@ ko:
           score_for_quiz: "이 퀴즈의 점수"
           score_for_survey: "이 설문의 점수"
           survey_score: "설문 점수"
+          warning_icon: 경고
         links: 
           click_to_view_results: "결과를 보려면 클릭"
         questions_not_graded: "어떤 문제는 아직 평가 안 됨"
@@ -12179,6 +12218,7 @@ ko:
   report_inappropriate_picture_af4eefeb: "부적절한 사진 보고"
   reports_1b9ab7a7: 보고서
   request_id_1499afb0: "요청 ID"
+  require_peer_reviews_9b5199d4: "피어 리뷰 필요"
   required_5f7ef8c0: 필수
   resend_invitation_486bd513: "초대 다시 보내기"
   reset_this_contact_method_s_bounce_count_3845ecf4: "이 연락 방법의 응답 횟수 재설정하기"
@@ -12609,6 +12649,7 @@ ko:
         go_to_dashboard: "대시보드로 가기"
       not_available_yet: "과목이 시작하기 직전에 이메일을 보냅니다."
   self_sign_up_c8d23585: "직접 등록"
+  send_a_reply_message_81d0600e: "회신 메시지 보내기"
   send_e3bd0ed0: 보내기
   sent_at_23cccc07: "발송:"
   sent_f4ee89ec: 전송했습니다!
@@ -12698,6 +12739,8 @@ ko:
     components: 
       ic_submission-download-dialog: 
         click_to_download: "다운로드하려면 여기를 클릭"
+    current_enrollment: 
+      unknown: "알 수 없음"
     custom_search_results: 
       links: 
         search_for_resources: "이 페이지에 관련한 공개 리소스 검색"
@@ -13283,6 +13326,7 @@ ko:
   show_concluded_enrollments_6a05544c: "종결된 등록 표시"
   show_less_f778dab5: "간단히 표시"
   show_more_fae1328: "자세히 표시"
+  showing_cceab2d9: "표시 중"
   showing_count_results_below_61ddca33: 
     zero: "결과가 없음"
   sign_in_c6858e26: 로그인
@@ -13660,6 +13704,7 @@ ko:
   subscribed_fe74d22a: 구독함
   substitution_713c65b9: 대체
   suggestions_b8b03b9d: "제안:"
+  supply_a_valid_ldap_username_password_to_test_logi_5685760b: "로그인 테스트를 위해 유효한 LDAP 사용자 이름/암호를 제공:"
   support: 
     array: 
       last_word_connector: ", "
@@ -13825,17 +13870,22 @@ ko:
         term_start: "학기 시작"
         unspecified: 항상
       timespan: "%{start_at}*부터* %{end_at}까지"
+  test_ldap_settings_c387f136: "LDAP 설정 테스트"
+  test_login_3dc3c119: "테스트 로그인"
   testing_state_effd4a82: "테스트 상태"
   text_entry_e1808b2f: "텍스트 항목"
   text_header_48fa9c37: "텍스트 머리글"
   text_sms_4e2d82a7: "텍스트 (SMS)"
   that_user_account_has_been_deleted_please_contact__350e0e0: "해당 사용자 계정은 삭제되었습니다.  계정을 다시 활성화하려면 시스템 관리자에게 문의하시기 바랍니다."
+  the_connection_either_timed_out_or_was_refused_thi_570177f7: "연결 시간이 초과되었거나 연결이 거부되었습니다. 살펴볼 사항은:"
   the_institution_you_logged_in_from_is_not_configur_5ceac41: "이 계정에 구성되어 있지 않은 기관에서 로그인했습니다."
   the_profile_picture_has_been_reported_d609d6dd: "프로필 사진이 신고되었습니다"
+  the_search_either_failed_or_returned_0_results_thi_b3a0e261: "검색에 실패했거나 반환된 결과가 없습니다. 살펴볼 사항은:"
   their_grade_for_the_assignment_c36a60ef: "과제에 대한 평점"
   themes_89bfe9c4: 테마
   there_was_a_problem_logging_in_at_institution_5a298155: "%{institution}에 로그인하는 데 문제가 있습니다."
   there_was_an_error_in_processing_your_request_6513a49a: "요청을 처리하는 중 오류 발생"
+  there_was_an_error_sending_your_email_please_reloa_44a5b0db: "이메일을 보내는 데 오류가 발생했습니다. 페이지를 다시 로드하고 다시 시도하시기 바랍니다."
   this_assignment_is_muted_915e2dab: "이 과제는 평점 비공개 상태임"
   this_assignment_is_part_of_an_unpublished_module_a_4e25b3c5: "이 과제는 게시 안 된 모듈의 일부로서 아직 사용할 수 없습니다."
   this_course_does_not_allow_score_uploads_4b35fe07: "이 과목은 점수 업로드를 허용하지 않습니다."
@@ -13848,6 +13898,7 @@ ko:
   this_name_will_be_used_by_teachers_for_grading_9b6aa8a0: "교사들이 채점할 때 이 이름을 사용합니다."
   this_quiz_is_unpublished_only_teachers_can_see_the_51d281b1: "*이 퀴즈를 게시하지 않았습니다.* 게시하기 전까지 교사만 이 퀴즈를 볼 수 있습니다."
   this_user_has_not_yet_accepted_the_invitation_to_t_7aef5391: "이 사용자는 아직 과목 초대를 수락하지 않음"
+  this_was_only_a_connection_test_ssl_certificates_w_79ec9c54: "이는 연결만 테스트한 것입니다. SSL 인증서의 유효성은 검사하지 않았습니다."
   time: 
     am: 오전
     count_hours_ago: 
@@ -14074,6 +14125,7 @@ ko:
   to_f0e90538: "수신:"
   to_make_a_new_page_for_this_submission_select_a_se_6cd921aa: "이 제출물에 대한 새 페이지를 만드려면 섹션을 선택하고 새 페이지의 이름을 입력하십시오."
   to_view_all_notifications_sent_to_a_canvas_user_se_6172daa: "Canvas 사용자에게 전송된 모든 알림을 보려면 검색을 위한 사용자와 날짜 범위를 선택하십시오."
+  today_b7202098: 오늘
   token_9a020862: 토큰
   tomorrow_9a6c9a00: 내일
   too_many_failed_login_attempts_please_try_again_la_f8e0d7c8: "로그인을 너무 많이 실패했습니다. 다시 시도하시거나 시스템 관리자에게 문의하십시오."
@@ -14113,6 +14165,7 @@ ko:
   unaccepted_students_aa68ea98: "수락하지 않은 학생"
   unarchive_f245e2d6: "보관 해제"
   unauthorized: "권한이 없음"
+  unauthorized_5094f75c: "권한이 없음"
   underline_all_links_description: "링크 밑줄 치기는 탐색 메뉴, 대시보드, 페이지 사이드바에 있는 링크들을 *밑줄 친* 문자열로 표시합니다. 이 기능은  사용자가 서식 있는 내용 편집기에서 생성한 항목 링크들에 적용되는 기능이 아닙니다. 그것들은 모든 사용자에게 항상 밑줄 친 문자열로 표시합니다."
   underline_links_e7cf9b4f: "링크 밑줄 치기"
   ungraded_submissions_count_63fcf6d1: "평가 안 된 제출물 (개수)"
@@ -14121,6 +14174,7 @@ ko:
   unknown: "알 수 없음"
   unknown_47a3b725: "알 수 없음"
   unknown_881e8eb9: "알 수 없음"
+  unknown_author_40d64455: "알 수 없는 작성자"
   unknown_question_bank: "알 수 없는 문제 은행"
   unknown_quiz: "알 수 없는 퀴즈"
   unknown_user_1113fcaa: "알 수 없는 사용자"
@@ -14577,7 +14631,11 @@ ko:
   value_must_be_positive_3e086d5a: "값이 양수이어야 함"
   verification_code_5acd64ef: "인증 코드"
   verify_3dd8f159: 확인
+  verify_that_the_user_object_in_ldap_has_search_pri_159f5647: "제공된 검색 기준에 대해서 LDAP에 있는 사용자 개체가 검색 권한을 가지고 있는지 확인하십시오."
+  verify_the_provided_filter_string_i_e_samaccountna_e496a81c: "제공된 필터 문자열을 확인하십시오('(sAMAccountName={{login}})')."
+  verify_the_provided_search_base_i_e_ou_people_dc_e_23c08588: "제공된 검색 기준을 확인하십시오('ou=people,dc=example,dc=com')."
   version_5599c321: 버전
+  view_all_courses_1b4ea3e4: "모든 과목 보기"
   view_app_center_6c89a3fe: "앱 센터 보기"
   view_app_configurations_52b52441: "앱 구성 보기"
   view_edit_grading_scheme_238d3028: "평가 구성표 보기/편집"
@@ -14794,11 +14852,13 @@ ko:
   you_must_select_a_file_to_import_content_from_28a242ff: "내용을 가져올 파일을 선택해야 함"
   your_email_address_f881e583: "귀하의 이메일 주소"
   your_email_b5364bee: 이메일
+  your_email_is_being_delivered_8a1d77b8: "이메일을 배달 중입니다."
   your_instructor_has_released_grade_changes_and_new_ffe458c8: |-
       교사가 %{title}에 대한 평점 변경 사항과 새 의견을 배포했습니다. 이제 변경 사항을 볼 수 있습니다.
       
       여기에서 볼 수 있습니다:
       %{url}
+  your_ldap_server_rejected_the_bind_attempt_things__9d986660: "LDAP 서버가 바인딩 시도를 거부했습니다. 살펴볼 사항은:"
   your_message_was_sent_977f6583: "메세지가 전송되었습니다!"
   your_name_7665e1d8: 이름
   your_password_has_been_changed_df0e72aa: "비밀번호가 변경되었습니다."

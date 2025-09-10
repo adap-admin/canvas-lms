@@ -61,15 +61,23 @@ function UserTagModalContainer(props: UserTaggedModalProps) {
     mutate({groupId: selectedTagId, userId, refetch})
     setIsWarningModalOpen(false)
   }
+
+  const modalCloseButton = () => {
+    return document.querySelector('#modal-close-button button') as HTMLElement
+  }
   useEffect(() => {
     if (userTagList && userTagList?.length === 0) {
       MessageBus.trigger('removeUserTagIcon', {userId})
+      modalCloseButton()?.focus()
     }
     if (isSuccess && userTagList && userTagList?.length > 0) {
       delete tagRefs.current[selectedTagId]
       tagRefs.current[userTagList[0].id]?.focus()
     }
-  }, [userTagList])
+  }, [userTagList]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shouldLimitModalHeight = userTagList && userTagList.length >= 10
+
   return (
     <>
       <Modal
@@ -82,6 +90,7 @@ function UserTagModalContainer(props: UserTaggedModalProps) {
           <Heading>{I18n.t('%{name} is tagged as', {name: userName})}</Heading>
           <CloseButton
             data-testid="modal-close-button"
+            id="modal-close-button"
             placement="end"
             offset="small"
             onClick={() => onClose(userId, userName)}
@@ -90,7 +99,7 @@ function UserTagModalContainer(props: UserTaggedModalProps) {
             screenReaderLabel={I18n.t('Close the user tags modal')}
           />
         </Modal.Header>
-        <Modal.Body>
+        <Modal.Body data-testid="user-tags-scrollable-container">
           <Flex
             as="div"
             alignItems="start"
@@ -98,20 +107,8 @@ function UserTagModalContainer(props: UserTaggedModalProps) {
             gap="none"
             direction="column"
             width="100%"
+            height={shouldLimitModalHeight ? '8rem' : 'auto'}
           >
-            {isSuccess && (
-              <Alert
-                variant="success"
-                renderCloseButtonLabel={I18n.t('Close')}
-                timeout={3000}
-                liveRegion={() =>
-                  document.getElementById('flash_screenreader_holder') as HTMLElement
-                }
-                liveRegionPoliteness="polite"
-              >
-                {I18n.t('Tag removed successfully')}
-              </Alert>
-            )}
             {isError && (
               <Alert
                 variant="error"
@@ -138,52 +135,54 @@ function UserTagModalContainer(props: UserTaggedModalProps) {
               <Flex.Item shouldGrow shouldShrink margin="medium">
                 <Spinner renderTitle={I18n.t('Removing user from tag...')} size="small" />
               </Flex.Item>
-            ) : userTagList.length === 0 ? (
+            ) : userTagList?.length === 0 ? (
               <Flex.Item shouldGrow shouldShrink margin="medium">
                 <Text>{I18n.t('No tags available for this user')}</Text>
               </Flex.Item>
             ) : (
-              userTagList.map(tag => (
-                <Flex.Item
-                  key={`tag-flex-${tag.id}`}
-                  margin="0"
-                  overflowY="hidden"
-                  overflowX="hidden"
-                  padding="xx-small"
-                >
-                  <Tag
-                    ref={el => el && (tagRefs.current[tag.id] = el)}
-                    data-testid={`user-tag-${tag.id}`}
-                    text={
-                      <AccessibleContent
-                        alt={I18n.t('Remove %{tag}', {
-                          tag: tag.isSingleTag
+              <Flex direction="row" padding="none" wrap="wrap" width="100%">
+                {(userTagList || []).map(tag => (
+                  <Flex.Item
+                    key={`tag-flex-${tag.id}`}
+                    margin="0"
+                    overflowY="hidden"
+                    overflowX="hidden"
+                    padding="xx-small"
+                  >
+                    <Tag
+                      ref={el => el && (tagRefs.current[tag.id] = el)}
+                      data-testid={`user-tag-${tag.id}`}
+                      text={
+                        <AccessibleContent
+                          alt={I18n.t('Remove %{tag}', {
+                            tag: tag.isSingleTag
+                              ? tag.groupCategoryName
+                              : `${tag.groupCategoryName} | ${tag.name}`,
+                          })}
+                        >
+                          {tag.isSingleTag
                             ? tag.groupCategoryName
-                            : `${tag.groupCategoryName} | ${tag.name}`,
-                        })}
-                      >
-                        {tag.isSingleTag
-                          ? tag.groupCategoryName
-                          : `${tag.groupCategoryName} | ${tag.name}`}
-                      </AccessibleContent>
-                    }
-                    dismissible={true}
-                    margin="auto"
-                    size="medium"
-                    onClick={function (e) {
-                      setSelectedTagId(tag.id)
-                      setIsWarningModalOpen(true)
-                    }}
-                    themeOverride={{
-                      maxWidth: '100%',
-                    }}
-                  />
-                </Flex.Item>
-              ))
+                            : `${tag.groupCategoryName} | ${tag.name}`}
+                        </AccessibleContent>
+                      }
+                      dismissible={true}
+                      margin="auto"
+                      size="medium"
+                      onClick={function () {
+                        setSelectedTagId(tag.id)
+                        setIsWarningModalOpen(true)
+                      }}
+                      themeOverride={{
+                        maxWidth: '100%',
+                      }}
+                    />
+                  </Flex.Item>
+                ))}
+              </Flex>
             )}
           </Flex>
         </Modal.Body>
-        <Modal.Footer></Modal.Footer>
+        <Modal.Footer />
       </Modal>
       <RemoveTagWarningModal
         open={isWarningModalOpen}

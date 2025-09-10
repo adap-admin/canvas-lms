@@ -19,7 +19,7 @@
 #
 
 describe Account do
-  include_examples "outcome import context examples"
+  it_behaves_like "outcome import context examples"
 
   context "domain_method" do
     it "retrieves correct account domain" do
@@ -586,7 +586,7 @@ describe Account do
     disabled_by_default = RoleOverride.permissions.select { |_, v| v[:true_for].empty? }.map(&:first)
     full_access = RoleOverride.permissions.keys +
                   limited_access - disabled_by_default - conditional_access +
-                  [:create_courses]
+                  [:create_courses, :manage_grading_schemes]
 
     full_root_access = full_access - RoleOverride.permissions.select { |_k, v| v[:account_only] == :site_admin }.map(&:first)
     full_sub_access = full_root_access - RoleOverride.permissions.select { |_k, v| v[:account_only] == :root }.map(&:first)
@@ -788,6 +788,59 @@ describe Account do
     expect(Account.limit(10).sub_accounts_recursive(sub.id).sort).to eq(subs.sort_by(&:id))
   end
 
+  context "partitioned_sub_account_ids_recursive" do
+    subject { Account.partitioned_sub_account_ids_recursive(account_ids) }
+
+    let(:account_ids) { [root.id, sub_1.id, sub_2.id] }
+    let(:sub_5) { account_model(parent_account: sub_3) }
+    let(:sub_4) { account_model(parent_account: sub_1) }
+    let(:sub_3) { account_model(parent_account: sub_1) }
+    let(:sub_2) { account_model(parent_account: root) }
+    let(:sub_1) { account_model(parent_account: root) }
+    let(:root) { account_model }
+
+    before do
+      root
+      sub_1
+      sub_2
+      sub_3
+      sub_4
+      sub_5
+    end
+
+    context "when given no account ids" do
+      let(:account_ids) { [] }
+
+      it "returns an empty hash" do
+        expect(subject).to eq({})
+      end
+    end
+
+    context "with ids across multiple shards" do
+      specs_require_sharding
+
+      let(:account) { account_model }
+      let(:xaccount) { @shard2.activate { account_model } }
+      let(:account_ids) { [account.id, xaccount.id] }
+
+      it "errors" do
+        expect { subject }.to raise_error(ArgumentError, "all parent_account_ids must be in the same shard")
+      end
+    end
+
+    it "returns empty array for an account with no sub-accounts" do
+      expect(subject[sub_2.id]).to eq([])
+    end
+
+    it "returns sub-account ids recursively for a given account" do
+      expect(subject[root.id]).to match_array([sub_1.id, sub_2.id, sub_3.id, sub_4.id, sub_5.id])
+    end
+
+    it "returns sub-account ids recursively for a given sub-account" do
+      expect(subject[sub_1.id]).to match_array([sub_3.id, sub_4.id, sub_5.id])
+    end
+  end
+
   it "returns the correct user count" do
     a = Account.default
     expect(a.all_users.count).to eq a.user_count
@@ -812,6 +865,26 @@ describe Account do
     user_with_pseudonym
     expect(a.all_users.count).to eq a.user_count
     expect(a.user_count).to eq 4
+  end
+
+  describe "users_with_permission" do
+    before :once do
+      @account = Account.default.sub_accounts.create!
+      @admin1 = account_admin_user(account: @account)
+      @admin2 = account_admin_user_with_role_changes(account: @account,
+                                                     role: Role.get_built_in_role("AccountMembership", root_account_id: Account.default),
+                                                     role_changes: { view_feature_flags: true })
+    end
+
+    it "returns active users with the specified permission" do
+      expect(@account.users_with_permission(:manage_storage_quotas)).to match_array [@admin1]
+      expect(@account.users_with_permission(:view_feature_flags)).to match_array [@admin1, @admin2]
+    end
+
+    it "excludes inactive users" do
+      @admin1.account_users.find_by(account_id: @account).update!(workflow_state: "deleted")
+      expect(@account.users_with_permission(:manage_storage_quotas)).to be_empty
+    end
   end
 
   it "group_categories should not include deleted categories" do
@@ -1409,6 +1482,12 @@ describe Account do
       acct.save!
       manual_course_account = acct.manually_created_courses_account
       expect(manual_course_account.id).not_to eq bad_acct.id
+    end
+
+    it "works if the account model has changes" do
+      acct = Account.default
+      acct.name = "changed"
+      expect(acct.manually_created_courses_account).to be_present
     end
   end
 
@@ -3135,6 +3214,192 @@ describe Account do
     it "returns false if the observer_appointment_groups flag is disabled" do
       Account.site_admin.disable_feature!(:assign_to_differentiation_tags)
       expect(@account.allow_assign_to_differentiation_tags?).to be false
+    end
+  end
+
+  context "number separator validation" do
+    let(:account) { Account.new(name: "test account") }
+
+    it "is valid when separators are not set" do
+      expect(account).to be_valid
+    end
+
+    it "is valid when both separators are different" do
+      account.settings[:decimal_separator] = { value: "." }
+      account.settings[:thousand_separator] = { value: "," }
+      expect(account).to be_valid
+    end
+
+    it "is invalid when both separators are the same" do
+      account.settings[:decimal_separator] = { value: "," }
+      account.settings[:thousand_separator] = { value: "," }
+      expect(account).not_to be_valid
+    end
+
+    it "is invalid if decimal_separator is present but thousand_separator is blank" do
+      account.settings[:decimal_separator] = { value: "." }
+      account.settings[:thousand_separator] = { value: "" }
+      expect(account).not_to be_valid
+    end
+
+    it "is invalid if thousand_separator is present but decimal_separator is blank" do
+      account.settings[:thousand_separator] = { value: "," }
+      account.settings[:decimal_separator] = { value: "" }
+      expect(account).not_to be_valid
+    end
+  end
+
+  describe "#restricted_file_access_for_user?" do
+    let(:root_account) { Account.create!(root_account: nil) }
+    let(:sub_account) { Account.create!(root_account:) }
+    let!(:user)         { User.create! }
+
+    context "when the feature flag is disabled" do
+      before do
+        root_account.disable_feature!(:restrict_student_access)
+      end
+
+      it "always returns false, even if the user has enrollments" do
+        course = course_factory(account: sub_account)
+        Enrollment.create!(user:, course:, type: "StudentEnrollment")
+        expect(sub_account.restricted_file_access_for_user?(user)).to be_falsey
+      end
+    end
+
+    context "when the feature flag is enabled" do
+      before do
+        root_account.enable_feature!(:restrict_student_access)
+      end
+
+      context "and the user has a student enrollment in that account" do
+        before do
+          course = course_factory(account: sub_account)
+          Enrollment.create!(user:, course:, type: "StudentEnrollment")
+        end
+
+        it "returns true" do
+          expect(sub_account.restricted_file_access_for_user?(user)).to be_truthy
+        end
+      end
+
+      context "and the user does NOT have a student enrollment in that account" do
+        it "returns false" do
+          expect(sub_account.restricted_file_access_for_user?(user)).to be_falsey
+        end
+      end
+    end
+  end
+
+  describe "denormalize_horizon_account_if_changed" do
+    let(:root_account) { Account.create! }
+    let(:sub_account) { Account.create!(parent_account: root_account) }
+
+    it "does nothing when settings haven't changed" do
+      expect(root_account).not_to receive(:save!)
+      sub_account.denormalize_horizon_account_if_changed
+    end
+
+    it "does nothing when horizon_account settings haven't changed" do
+      sub_account.settings = { horizon_account: { value: true, locked: true } }
+      sub_account.save!
+
+      sub_account.settings[:unrelated_setting] = "updated"
+
+      expect(root_account).not_to receive(:save!)
+      sub_account.denormalize_horizon_account_if_changed
+    end
+
+    it "adds account id to horizon_account_ids when enabled" do
+      sub_account.horizon_account = true
+      sub_account.save!
+
+      expect(root_account.reload.settings[:horizon_account_ids]).to include(sub_account.id)
+      expect(sub_account.reload.settings[:horizon_account][:locked]).to be true
+    end
+
+    it "removes account id from horizon_account_ids when disabled" do
+      sub_account.horizon_account = true
+      sub_account.save!
+
+      expect(root_account.reload.settings[:horizon_account_ids]).to include(sub_account.id)
+
+      sub_account.horizon_account = false
+      sub_account.save!
+
+      expect(root_account.reload.settings[:horizon_account_ids]).not_to include(sub_account.id)
+      expect(sub_account.reload.settings[:horizon_account][:locked]).to be false
+    end
+
+    it "sets horizon_course to false on associated courses when disabled" do
+      sub_account.horizon_account = true
+      sub_account.save!
+
+      course = Course.create!(account: sub_account)
+      course.update!(horizon_course: true)
+
+      sub_account.horizon_account = false
+      sub_account.save!
+
+      expect(course.reload.horizon_course).to be false
+    end
+
+    it "doesn't save root_account if this is the root account" do
+      root_account.horizon_account = true
+
+      expect(root_account).not_to receive(:save!)
+      root_account.denormalize_horizon_account_if_changed
+    end
+  end
+
+  describe "#enqueue_a11y_scan_if_enabled" do
+    let(:account) { account_model }
+
+    context "when the account is not a root account" do
+      before do
+        allow(account).to receive(:root_account?).and_return(false)
+      end
+
+      it "does not enqueue the scan" do
+        expect(Accessibility::RootAccountScannerService).not_to receive(:call)
+
+        account.update!(settings: { enable_content_a11y_checker: true })
+      end
+    end
+
+    context "when settings have not changed" do
+      it "does not enqueue the scan" do
+        expect(Accessibility::RootAccountScannerService).not_to receive(:call)
+
+        account.update!(name: "Something New")
+      end
+    end
+
+    context "when the content accessibility checker is not enabled" do
+      it "does not enqueue the scan" do
+        expect(Accessibility::RootAccountScannerService).not_to receive(:call)
+
+        account.update!(settings: { enable_content_a11y_checker: false })
+      end
+    end
+
+    context "when old settings already enabled content accessibility checker" do
+      before do
+        account.update!(settings: { enable_content_a11y_checker: true })
+      end
+
+      it "does not enqueue the scan" do
+        expect(Accessibility::RootAccountScannerService).not_to receive(:call)
+
+        account.update!(settings: { enable_content_a11y_checker: true })
+      end
+    end
+
+    context "when enable_content_a11y_checker is changed from false to true" do
+      it "calls Accessibility::RootAccountScannerService" do
+        expect(Accessibility::RootAccountScannerService).to receive(:call).with(account:)
+
+        account.update!(settings: { enable_content_a11y_checker: true })
+      end
     end
   end
 end

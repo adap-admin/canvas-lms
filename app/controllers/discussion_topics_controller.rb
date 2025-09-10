@@ -272,6 +272,7 @@ class DiscussionTopicsController < ApplicationController
   before_action :require_context_and_read_access, except: :public_feed
 
   include HorizonMode
+
   before_action :load_canvas_career, only: [:index, :show]
 
   before_action :rce_js_env
@@ -463,6 +464,7 @@ class DiscussionTopicsController < ApplicationController
           CAN_MANAGE_DIFFERENTIATION_TAGS: @context.grants_any_right?(@current_user, session, *RoleOverride::GRANULAR_MANAGE_TAGS_PERMISSIONS),
           DISCUSSION_CHECKPOINTS_ENABLED: @context.discussion_checkpoints_enabled?,
           HAS_SIDE_COMMENT_DISCUSSIONS: Account.site_admin.feature_enabled?(:disallow_threaded_replies_fix_alert) ? @context.active_discussion_topics.only_discussion_topics.where(discussion_type: DiscussionTopic::DiscussionTypes::SIDE_COMMENT).exists? : false,
+          AMOUNT_OF_SIDE_COMMENT_DISCUSSIONS: Account.site_admin.feature_enabled?(:disallow_threaded_replies_manage) ? @context.active_discussion_topics.only_discussion_topics.where(discussion_type: DiscussionTopic::DiscussionTypes::SIDE_COMMENT).count : 0,
           totalDiscussions: scope.count,
           permissions: {
             create: @context.discussion_topics.temp_record.grants_right?(@current_user, session, :create),
@@ -635,29 +637,13 @@ class DiscussionTopicsController < ApplicationController
       hash[:ATTRIBUTES][:assignment][:has_student_submissions] = @topic.assignment.has_student_submissions?
     end
 
-    section_visibilities =
-      if @context.respond_to?(:course_section_visibility)
-        @context.course_section_visibility(@current_user)
-      else
-        :none
-      end
-
-    sections =
-      case section_visibilities
-      when :none
-        []
-      when :all
-        @context.course_sections.active.order(:name).to_a
-      else
-        @context.course_sections.active.order(:name).select { |s| section_visibilities.include?(s.id) }
-      end
-
     assign_to_tags = @context.account.feature_enabled?(:assign_to_differentiation_tags) && @context.account.allow_assign_to_differentiation_tags?
 
     js_hash = {
       ASSIGNMENT_ID: @topic.assignment_id,
       CONTEXT_ACTION_SOURCE: :discussion_topic,
       CONTEXT_ID: @context.id,
+      GROUP_CONTEXT_TYPE: @context.is_a?(Group) ? @context.context.class.name : nil,
       DISCUSSION_TOPIC: hash,
       GROUP_CATEGORIES: categories
               .reject { |c| c.student_organized? || c.non_collaborative? }
@@ -665,14 +651,14 @@ class DiscussionTopicsController < ApplicationController
       ALLOW_ASSIGN_TO_DIFFERENTIATION_TAGS: assign_to_tags,
       CAN_MANAGE_DIFFERENTIATION_TAGS: @context.grants_any_right?(@current_user, session, *RoleOverride::GRANULAR_MANAGE_TAGS_PERMISSIONS),
       HAS_GRADING_PERIODS: @context.grading_periods?,
-      SECTION_LIST: sections.map { |section| { id: section.id, name: section.name } },
       ANNOUNCEMENTS_LOCKED: announcements_locked?,
       CREATE_ANNOUNCEMENTS_UNLOCKED: @current_user.create_announcements_unlocked?,
       USAGE_RIGHTS_REQUIRED: usage_rights_required,
       IS_MODULE_ITEM: !@topic.context_module_tags.empty?,
       PERMISSIONS: {
         manage_files: @context.grants_any_right?(@current_user, session, *RoleOverride::GRANULAR_FILE_PERMISSIONS),
-        manage_grading_schemes: can_do(@context, @current_user, :manage_grades)
+        manage_grading_schemes: can_do(@context, @current_user, :manage_grading_schemes),
+        set_grading_scheme: can_do(@context, @current_user, :set_grading_scheme)
       },
       REACT_DISCUSSIONS_POST: @context.feature_enabled?(:react_discussions_post),
       allow_student_anonymous_discussion_topics: @context.allow_student_anonymous_discussion_topics,
@@ -680,13 +666,13 @@ class DiscussionTopicsController < ApplicationController
       GRADING_SCHEME_UPDATES_ENABLED: Account.site_admin.feature_enabled?(:grading_scheme_updates),
       ARCHIVED_GRADING_SCHEMES_ENABLED: Account.site_admin.feature_enabled?(:archived_grading_schemes),
       DISCUSSION_CHECKPOINTS_ENABLED: @context.discussion_checkpoints_enabled?,
-      CHECKPOINTS_GROUP_DISCUSSIONS_ENABLED: @context.checkpoints_group_discussions_enabled?,
       ASSIGNMENT_EDIT_PLACEMENT_NOT_ON_ANNOUNCEMENTS: Account.site_admin.feature_enabled?(:assignment_edit_placement_not_on_announcements),
       ANNOUNCEMENTS_COMMENTS_DISABLED: Announcement.new(context: @context).comments_disabled?,
-      DISCUSSION_DEFAULT_EXPAND_ENABLED: Account.site_admin.feature_enabled?(:discussion_default_expand),
-      DISCUSSION_DEFAULT_SORT_ENABLED: Account.site_admin.feature_enabled?(:discussion_default_sort),
+      DISCUSSION_DEFAULT_EXPAND_ENABLED: true, # this is to avoid a small p4 on release
+      DISCUSSION_DEFAULT_SORT_ENABLED: true, # this is to avoid a small p4 on release
       DISCUSSION_CONTENT_LOCKED: @topic.editing_restricted?(:content),
     }
+    mutate_js_hash_sections_for_show_method(js_hash, @topic)
 
     post_to_sis = Assignment.sis_grade_export_enabled?(@context)
     js_hash[:POST_TO_SIS] = post_to_sis
@@ -696,34 +682,14 @@ class DiscussionTopicsController < ApplicationController
     js_hash[:STUDENT_PLANNER_ENABLED] =
       @context.grants_any_right?(@current_user, session, *RoleOverride::GRANULAR_MANAGE_COURSE_CONTENT_PERMISSIONS)
 
-    if @topic.is_section_specific && @context.is_a?(Course)
-      selected_section_ids = @topic.discussion_topic_section_visibilities.pluck(:course_section_id)
-      js_hash["SELECTED_SECTION_LIST"] = sections.select { |s| selected_section_ids.include?(s.id) }.map do |section|
-        {
-          id: section.id,
-          name: section.name
-        }
-      end
-    end
-
     js_hash[:SECTION_SPECIFIC_DISCUSSIONS_ENABLED] = !@context.is_a?(Group)
     js_hash[:MAX_NAME_LENGTH_REQUIRED_FOR_ACCOUNT] = AssignmentUtil.name_length_required_for_account?(@context)
     js_hash[:MAX_NAME_LENGTH] = AssignmentUtil.assignment_max_name_length(@context)
     js_hash[:DUE_DATE_REQUIRED_FOR_ACCOUNT] = AssignmentUtil.due_date_required_for_account?(@context)
     js_hash[:SIS_NAME] = AssignmentUtil.post_to_sis_friendly_name(@context)
 
-    if @context.is_a?(Course)
-      js_hash["SECTION_LIST"] = sections.map do |section|
-        {
-          id: section.id,
-          name: section.name,
-          start_at: section.start_at,
-          end_at: section.end_at,
-          override_course_and_term_dates: section.restrict_enrollments_to_section_dates
-        }
-      end
-      js_hash["VALID_DATE_RANGE"] = CourseDateRange.new(@context)
-    end
+    js_hash["VALID_DATE_RANGE"] = CourseDateRange.new(@context) if @context.is_a?(Course)
+
     js_hash[:CANCEL_TO] = cancel_redirect_url
     append_sis_data(js_hash)
 
@@ -779,6 +745,7 @@ class DiscussionTopicsController < ApplicationController
       redirect_to course_context_modules_path(@context.id)
       return
     end
+
     page_has_instui_topnav
     # we still need the lock info even if the current user policies unlock the topic. check the policies manually later if you need to override the lockout.
     @locked = @topic.locked_for?(@current_user, check_policies: true, deep_check_if_needed: true)
@@ -916,6 +883,7 @@ class DiscussionTopicsController < ApplicationController
 
       assign_to_tags = @context.account.feature_enabled?(:assign_to_differentiation_tags) && @context.account.allow_assign_to_differentiation_tags?
       participant = @topic.participant(@current_user)
+      translation_flags = Translation.get_translation_flags(@context.feature_enabled?(:translation), @domain_root_account)
       js_env({
                course_id: params[:course_id] || @context.course&.id,
                context_type: @topic.context_type,
@@ -932,13 +900,14 @@ class DiscussionTopicsController < ApplicationController
                discussion_grading_view: Account.site_admin.feature_enabled?(:discussion_grading_view),
                draft_discussions: Account.site_admin.feature_enabled?(:draft_discussions),
                discussion_entry_version_history: Account.site_admin.feature_enabled?(:discussion_entry_version_history),
-               discussion_translation_available: Translation.available?(@context, :translation, @domain_root_account.feature_enabled?(:ai_translation_improvements)), # Is translation enabled on the course.
+               discussion_translation_available: Translation.available?(translation_flags), # Is translation enabled on the course.
                ai_translation_improvements: @domain_root_account.feature_enabled?(:ai_translation_improvements),
-               discussion_translation_languages: Translation.available?(@context, :translation, @domain_root_account.feature_enabled?(:ai_translation_improvements)) ? Translation.languages(@domain_root_account.feature_enabled?(:ai_translation_improvements)) : [],
+               discussion_translation_languages: Translation.available?(translation_flags) ? Translation.languages(translation_flags) : [],
                discussion_anonymity_enabled: @context.feature_enabled?(:react_discussions_post),
                user_can_summarize: @topic.user_can_summarize?(@current_user),
                user_can_access_insights: @topic.user_can_access_insights?(@current_user),
                user_can_insights: user_can_moderate,
+               discussion_pin_post: @context.feature_enabled?(:discussion_pin_post),
                discussion_summary_enabled: participant.nil? ? @topic.summary_enabled : participant.summary_enabled,
                should_show_deeply_nested_alert: @current_user&.should_show_deeply_nested_alert?,
                # although there is a permissions object in DiscussionEntry type, it's only accessible if a discussion entry
@@ -949,7 +918,7 @@ class DiscussionTopicsController < ApplicationController
                  GRADED_RUBRICS_URL: (@topic.assignment ? context_url(@topic.assignment.context, :context_assignment_rubric_url, @topic.assignment.id) : nil),
                  CONTEXT_RUBRICS_URL: can_do(@topic.assignment, @current_user, :update) ? context_url(@topic.assignment.context, :context_rubrics_url) : "",
                  ATTACHMENTS_FOLDER_ID: @current_user.nil? ? Folder.unfiled_folder(@context).id : Folder.unfiled_folder(@current_user).id,
-                 ASSIGNMENT: @topic.assignment ? @topic.assignment.asset_string : nil,
+                 ASSIGNMENT: @topic.assignment&.asset_string,
                  preferences: {
                    discussions_splitscreen_view: @current_user&.discussions_splitscreen_view? || false
                  }
@@ -961,14 +930,17 @@ class DiscussionTopicsController < ApplicationController
                checkpointed_discussion_without_feature_flag:
                  @topic.assignment&.has_sub_assignments? && !@context.discussion_checkpoints_enabled?,
                DISCUSSION_CHECKPOINTS_ENABLED: @context.discussion_checkpoints_enabled?,
-               DISCUSSION_DEFAULT_EXPAND_ENABLED: Account.site_admin.feature_enabled?(:discussion_default_expand),
-               DISCUSSION_DEFAULT_SORT_ENABLED: Account.site_admin.feature_enabled?(:discussion_default_sort),
+               DISCUSSION_DEFAULT_EXPAND_ENABLED: true, # this is to avoid a small p4 on release
+               DISCUSSION_DEFAULT_SORT_ENABLED: true, # this is to avoid a small p4 on release
+               restore_discussion_entry: context.feature_enabled?(:restore_discussion_entry),
              })
       unless @locked
         InstStatsd::Statsd.distributed_increment("discussion_topic.visit.redesign")
         InstStatsd::Statsd.count("discussion_topic.visit.entries.redesign", @topic.discussion_entries.count)
         InstStatsd::Statsd.count("discussion_topic.visit.pages.redesign", (@topic.discussion_entries.count / 20).ceil)
       end
+
+      asset_processor_eula_js_env_for_discussion
 
       js_bundle :discussion_topics_post
       css_bundle :discussions_index, :learning_outcomes
@@ -1143,6 +1115,19 @@ class DiscussionTopicsController < ApplicationController
     add_crumb(@topic.title, named_context_url(@context, :context_discussion_topic_url, @topic.id))
     add_crumb t(:insights_crumb, "Discussion Insights")
     @page_title = join_title("Discussion Insights", @topic.title)
+    @assignment_presenter = AssignmentPresenter.new(@topic.assignment)
+    @presenter = DiscussionTopicPresenter.new(@topic, @current_user)
+    speedgrader_url =
+      if @topic.for_assignment? && @presenter.allows_speed_grader? && @assignment_presenter.can_view_speed_grader_link?(@current_user)
+        named_context_url(
+          @topic.assignment.context,
+          :speed_grader_context_gradebook_url,
+          assignment_id: @topic.assignment.id,
+          student_id: ":student_id"
+        )
+      else
+        nil
+      end
     js_bundle :discussion_topic_insights
     js_env({
              course_id: params[:course_id] || @context.course&.id,
@@ -1150,6 +1135,8 @@ class DiscussionTopicsController < ApplicationController
              context_id: @context.id,
              discussion_topic_id: @topic.id,
              INSIGHTS_URL: context_url(@topic.context, :insights_context_discussion_topic_url, @topic),
+             discussion_ai_survey_link: Setting.get("discussion_ai_survey_link", "https://docs.google.com/forms/d/e/1FAIpQLSf6YbHitSwTemk5v1qf8lCFdgVdQvIHXQ16zhzo05qbrqctfA/viewform"),
+             SPEEDGRADER_URL_TEMPLATE: speedgrader_url,
            })
     render html: "<div id='discussion-insights-container'/>".html_safe, layout: true
   end
@@ -1653,28 +1640,25 @@ class DiscussionTopicsController < ApplicationController
     end
     @topic.current_user = @current_user
     @topic.content_being_saved_by(@current_user)
+    @topic.saving_user = @current_user
 
     if discussion_topic_hash.key?(:message)
       discussion_topic_hash[:message] = process_incoming_html_content(discussion_topic_hash[:message])
     end
 
-    if Account.site_admin.feature_enabled?(:discussion_default_sort)
-      @topic.sort_order_locked = params[:sort_order_locked] unless params[:sort_order_locked].nil?
-      unless params[:sort_order].nil?
-        if DiscussionTopic::SortOrder::TYPES.include?(params[:sort_order])
-          @topic.sort_order = params[:sort_order]
-        else
-          @errors[:sort_order] = t(:error_sort_order,
-                                   "Sort order type not valid")
-        end
-
+    @topic.sort_order_locked = params[:sort_order_locked] unless params[:sort_order_locked].nil?
+    unless params[:sort_order].nil?
+      if DiscussionTopic::SortOrder::TYPES.include?(params[:sort_order])
+        @topic.sort_order = params[:sort_order]
+      else
+        @errors[:sort_order] = t(:error_sort_order,
+                                 "Sort order type not valid")
       end
+
     end
 
-    if Account.site_admin.feature_enabled?(:discussion_default_expand)
-      @topic.expanded = params[:expanded] unless params[:expanded].nil?
-      @topic.expanded_locked = params[:expanded_locked] unless params[:expanded_locked].nil?
-    end
+    @topic.expanded = params[:expanded] unless params[:expanded].nil?
+    @topic.expanded_locked = params[:expanded_locked] unless params[:expanded_locked].nil?
 
     prefer_assignment_availability_dates(discussion_topic_hash)
 
@@ -2071,6 +2055,7 @@ class DiscussionTopicsController < ApplicationController
   end
 
   def set_section_list_js_env
+    # TODO: Replace this with Course#sections_visible_to
     section_visibilities =
       if @context.respond_to?(:course_section_visibility)
         @context.course_section_visibility(@current_user)
@@ -2097,5 +2082,66 @@ class DiscussionTopicsController < ApplicationController
         override_course_and_term_dates: section.restrict_enrollments_to_section_dates
       }
     }
+  end
+
+  def mutate_js_hash_sections_for_show_method(js_hash, topic)
+    # TODO: Replace this with Course#sections_visible_to taking into account Groups as well
+
+    section_visibilities =
+      if @context.respond_to?(:course_section_visibility)
+        # Course.course_section_visibility can also return :none
+        @context.course_section_visibility(@current_user)
+      else
+        :none
+      end
+
+    sections =
+      case section_visibilities
+      when :none
+        []
+      when :all
+        @context.course_sections.active.order(:name).to_a
+      else
+        @context.course_sections.active.order(:name).select { |s| section_visibilities.include?(s.id) }
+      end
+
+    js_hash[:SECTION_LIST] = sections.map { |section| { id: section.id, name: section.name } } if @context.is_a?(Group)
+
+    if @context.is_a?(Course)
+      js_hash[:SECTION_LIST] = sections.map do |section|
+        {
+          id: section.id,
+          name: section.name,
+          start_at: section.start_at,
+          end_at: section.end_at,
+          override_course_and_term_dates: section.restrict_enrollments_to_section_dates
+        }
+      end
+      js_hash[:USER_HAS_RESTRICTED_VISIBILITY] = section_visibilities != :all
+
+      if topic.is_section_specific
+        selected_section_ids = topic.discussion_topic_section_visibilities.pluck(:course_section_id)
+        js_hash[:SELECTED_SECTION_LIST] = sections.select { |s| selected_section_ids.include?(s.id) }.map do |section|
+          {
+            id: section.id,
+            name: section.name
+          }
+        end
+      end
+    end
+  end
+
+  # LTI 1.3 Asset Processor Eula Service for discussions
+  def asset_processor_eula_js_env_for_discussion
+    return unless @current_user
+    # We show EULA for users who will have their entry content sent, e.g., students
+    return unless @context_enrollment.try(:student?) || @context_enrollment.is_a?(GroupMembership)
+    return unless @topic.grants_right?(@current_user, session, :reply)
+    return unless @topic.root_account.feature_enabled?(:lti_asset_processor_discussions)
+    return unless @topic.assignment
+
+    # For graded discussions, delegate to the assignment's asset processors
+    urls = Lti::EulaUiService.eula_launch_urls(user: @current_user, assignment: @topic.assignment)
+    js_env ASSET_PROCESSOR_EULA_LAUNCH_URLS: urls
   end
 end

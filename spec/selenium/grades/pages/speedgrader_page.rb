@@ -349,7 +349,7 @@ class Speedgrader
 
     # action
     def visit(course_id, assignment_id, timeout = 10, student_id = nil, entry_id: nil)
-      get "/courses/#{course_id}/gradebook/speed_grader?assignment_id=#{assignment_id}#{student_id ? "&student_id=#{student_id}" : ""}#{entry_id ? "&entry_id=#{entry_id}" : ""}"
+      get "/courses/#{course_id}/gradebook/speed_grader?assignment_id=#{assignment_id}#{"&student_id=#{student_id}" if student_id}#{"&entry_id=#{entry_id}" if entry_id}"
       visibility_check = grade_input
       wait_for(method: :visit, timeout:) { visibility_check.displayed? }
     end
@@ -744,6 +744,14 @@ class Speedgrader
       fj("[class*='menuItem__label']:contains('Options')").click
       fj("label:contains('Show replies in context')").click
       fj(".ui-dialog-buttonset .ui-button:visible:last").click
+    end
+
+    def send_post_message_to_iframe(message)
+      driver.execute_script(<<~JS, f("#speedgrader_iframe"), message)
+        const iframe = arguments[0];
+        const msg = arguments[1];
+        iframe.contentWindow?.postMessage(msg, '*');
+      JS
     end
   end
 end

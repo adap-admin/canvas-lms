@@ -68,12 +68,12 @@ import AssessmentAuditTray from '../react/AssessmentAuditTray/index'
 import CommentArea from '../react/CommentArea'
 import GradeLoadingSpinner from '../react/GradeLoadingSpinner'
 import PostPolicies from '../react/PostPolicies/index'
-import RubricAssessmentContainerWrapper from '../react/RubricAssessmentContainerWrapper'
+import RubricAssessmentWrapper from '../react/RubricAssessmentWrapper'
 import ScreenCaptureIcon from '../react/ScreenCaptureIcon'
 import SpeedGraderAlerts from '../react/SpeedGraderAlerts'
 import SpeedGraderProvisionalGradeSelector from '../react/SpeedGraderProvisionalGradeSelector'
 import SpeedGraderStatusMenu from '../react/SpeedGraderStatusMenu'
-import {LtiAssetReports} from '../react/LtiAssetReports'
+import {LtiAssetReportsForSpeedgraderWrapper} from '@canvas/lti-asset-processor/react/LtiAssetReportsForSpeedgraderWrapper'
 import useStore from '../stores/index'
 import type {
   Attachment,
@@ -161,6 +161,8 @@ import {createRoot} from 'react-dom/client'
 import sanitizeHtml from 'sanitize-html-with-tinymce'
 import {SpeedGraderCheckpointsWrapper} from '../react/SpeedGraderCheckpoints/SpeedGraderCheckpointsWrapper'
 import {SpeedGraderDiscussionsNavigation2} from '../react/SpeedGraderDiscussionsNavigation2'
+import {StudentUserIdOrAnonymousId} from '@canvas/lti-asset-processor/shared-with-sg/replicated/queries/getLtiAssetReports'
+import {ensureCompatibleSubmissionType} from '@canvas/lti-asset-processor/shared-with-sg/replicated/types/LtiAssetReports'
 
 declare global {
   interface Window {
@@ -274,6 +276,7 @@ let originalRubric: JQuery
 let browserableCssClasses: RegExp
 let snapshotCache: Record<string, ScoringSnapshot | null>
 let sectionToShow: string
+let sectionsToShow: string[] | null
 let header: Header
 let studentLabel: string
 let groupLabel: string
@@ -285,6 +288,7 @@ let externalToolLaunchOptions = {singleLtiLaunch: false}
 let externalToolLoaded = false
 let provisionalGraderDisplayNames: Record<string, string | null>
 let EG: SpeedGrader
+let submittedAtText: string | null
 
 const customProvisionalGraderLabel = I18n.t('Custom')
 const anonymousAssignmentDetailedReportTooltip = I18n.t(
@@ -312,6 +316,10 @@ function setupHandleStatePopped() {
 
 function setupBeforeLeavingSpeedgrader() {
   window.addEventListener('beforeunload', EG.beforeLeavingSpeedgrader)
+}
+
+function setupHandleSGMessages() {
+  window.addEventListener('message', EG.handleSGMessages)
 }
 
 function teardownBeforeLeavingSpeedgrader() {
@@ -355,6 +363,7 @@ function sectionSelectionOptions(
   courseSections: CourseSection[],
   groupGradingModeEnabled = false,
   selectedSectionId: null | string = null,
+  selectedSectionIds: null | string[] = null,
 ): SelectOptionDefinition[] {
   if (courseSections.length <= 1 || groupGradingModeEnabled) {
     return []
@@ -376,8 +385,14 @@ function sectionSelectionOptions(
   ]
 
   courseSections.forEach(section => {
-    if (section.id === selectedSectionId) {
-      selectedSectionName = section.name
+    if (ENV.multiselect_filters_enabled && selectedSectionIds) {
+      if (selectedSectionIds.includes(section.id.toString())) {
+        selectedSectionName = section.name
+      }
+    } else {
+      if (section.id === selectedSectionId) {
+        selectedSectionName = section.name
+      }
     }
 
     sectionOptions.push({
@@ -403,7 +418,6 @@ function sectionSelectionOptions(
 
 function mergeStudentsAndSubmission() {
   const jsonData = window.jsonData
-
   jsonData.studentsWithSubmissions = jsonData.context.students
   jsonData.studentMap = {}
   jsonData.studentEnrollmentMap = {}
@@ -457,16 +471,39 @@ function mergeStudentsAndSubmission() {
   // handle showing students only in a certain section.
   if (!jsonData.GROUP_GRADING_MODE) {
     sectionToShow = ENV.selected_section_id
+    sectionsToShow = ENV.selected_section_ids
   }
 
   // We have already have done the filtering by section on the server, so this
   // is redundant (but not the worst thing in the world since we still need to
   // send the user away if there are no students in the section).
-  if (sectionToShow) {
+  if (sectionToShow && !ENV.multiselect_filters_enabled) {
     sectionToShow = sectionToShow.toString()
 
     const studentsInSection = jsonData.studentsWithSubmissions.filter(
       (student: StudentWithSubmission) => student.section_ids.includes(sectionToShow),
+    )
+
+    if (
+      studentsInSection.length > 0 &&
+      !(studentsInSection.length === 1 && studentsInSection[0].fake_student)
+    ) {
+      jsonData.studentsWithSubmissions = studentsInSection
+    } else {
+      windowAlert(
+        I18n.t(
+          'alerts.no_students_in_section',
+          'Could not find any students in that section, falling back to showing all sections.',
+        ),
+      )
+      EG.changeToSection('all')
+    }
+  } else if (sectionsToShow && sectionsToShow.length > 0 && ENV.multiselect_filters_enabled) {
+    const sectionsToShowSet = new Set(sectionsToShow)
+
+    const studentsInSection = jsonData.studentsWithSubmissions.filter(
+      (student: StudentWithSubmission) =>
+        student.section_ids.some((sectionId: string) => sectionsToShowSet.has(sectionId)),
     )
 
     if (
@@ -600,6 +637,7 @@ export function initDropdown() {
     window.jsonData.context.active_course_sections,
     window.jsonData.GROUP_GRADING_MODE,
     sectionToShow,
+    sectionsToShow,
   )
 
   $selectmenu = new SpeedgraderSelectMenu(sectionSelectionOptionList.concat(optionsArray))
@@ -645,19 +683,43 @@ export function initDropdown() {
         EG.changeToSection($(this).data('section-id'))
       })
 
-    if (sectionToShow) {
-      const text = $.map(window.jsonData.context.active_course_sections, section => {
-        if (section.id == sectionToShow) {
-          return section.name
-        }
-      }).join(', ')
+    if (ENV.multiselect_filters_enabled) {
+      if (sectionsToShow && sectionsToShow.length > 0) {
+        const text = $.map(window.jsonData.context.active_course_sections, section => {
+          if (sectionsToShow?.includes(section.id)) {
+            return section.name
+          }
+        }).join(', ')
 
-      $('#section_currently_showing').text(text)
-      $menu
-        .find('ul li a')
-        .removeClass('selected')
-        .filter(`[data-section-id=${sectionToShow}]`)
-        .addClass('selected')
+        $('#section_currently_showing').text(
+          sectionsToShow.length > 1 ? I18n.t('Multiple Sections') : text,
+        )
+        $menu
+          .find('ul li a')
+          .removeClass('selected')
+          .filter((_, el) => {
+            const sectionId = $(el).data('section-id')?.toString()
+            return Array.isArray(sectionsToShow) && sectionId
+              ? sectionsToShow.includes(sectionId)
+              : false
+          })
+          .addClass('selected')
+      }
+    } else {
+      if (sectionToShow) {
+        const text = $.map(window.jsonData.context.active_course_sections, section => {
+          if (section.id == sectionToShow) {
+            return section.name
+          }
+        }).join(', ')
+
+        $('#section_currently_showing').text(text)
+        $menu
+          .find('ul li a')
+          .removeClass('selected')
+          .filter(`[data-section-id=${sectionToShow}]`)
+          .addClass('selected')
+      }
     }
 
     $selectmenu
@@ -873,25 +935,41 @@ function renderHiddenSubmissionPill(submission: Submission) {
   }
 }
 
-function renderLtiAssetReports(
+export function renderLtiAssetReports(
   submission: Submission,
   historicalSubmission: HistoricalSubmission,
-  jsonData: SpeedGraderResponse,
 ) {
   if (!ENV.FEATURES?.lti_asset_processor) return
-  if (!jsonData.lti_asset_processors) return
 
   const mountPoint = document.getElementById(SPEED_GRADER_LTI_ASSET_REPORTS_MOUNT_POINT)
   if (!mountPoint) throw new Error('LTI Asset Reports mount point not found')
 
-  const props = {
-    versionedAttachments: historicalSubmission?.versioned_attachments,
-    reportsByAttachment: submission.lti_asset_reports?.by_attachment,
-    assetProcessors: jsonData.lti_asset_processors,
-    studentId: submission.user_id,
-    attempt: historicalSubmission.attempt,
+  let student: StudentUserIdOrAnonymousId | undefined = undefined
+  if (submission.user_id) {
+    student = {studentUserId: submission.user_id, studentAnonymousId: null}
+  } else if (submission.anonymous_id) {
+    student = {studentUserId: null, studentAnonymousId: submission.anonymous_id}
   }
-  ReactDOM.render(<LtiAssetReports {...props} />, mountPoint)
+
+  const {attempt, submission_type: submissionType} = historicalSubmission
+  const assignmentId = submission.assignment_id
+
+  if (
+    student &&
+    assignmentId &&
+    attempt &&
+    submissionType &&
+    ensureCompatibleSubmissionType(submissionType)
+  ) {
+    const attachments = (historicalSubmission.versioned_attachments || []).map(({attachment}) => ({
+      _id: attachment.id,
+      displayName: attachment.display_name,
+    }))
+    const props = {...student, assignmentId, attachments, attempt, submissionType}
+    ReactDOM.render(<LtiAssetReportsForSpeedgraderWrapper {...props} />, mountPoint)
+  } else {
+    ReactDOM.unmountComponentAtNode(mountPoint)
+  }
 }
 
 function renderCheckpoints(submission: Submission) {
@@ -1497,7 +1575,12 @@ EG = {
       // for a reload of the page, so don't show a second alert--but also don't
       // execute the else clause below this one since we don't want to set up
       // the rest of SpeedGrader
-      if (sectionToShow == null) {
+
+      const shouldAlert =
+        (ENV.multiselect_filters_enabled && (!sectionsToShow || sectionsToShow.length < 1)) ||
+        (!ENV.multiselect_filters_enabled && sectionToShow == null)
+
+      if (shouldAlert) {
         windowAlert(
           I18n.t(
             'alerts.no_active_students',
@@ -1515,6 +1598,7 @@ EG = {
       initDropdown()
       initGroupAssignmentMode()
       setupHandleStatePopped()
+      setupHandleSGMessages()
 
       if (ENV.student_group_reason_for_change != null) {
         SpeedGraderAlerts.showStudentGroupChangeAlert({
@@ -1678,7 +1762,16 @@ EG = {
   },
 
   addCommentTextAreaFocus() {
-    $add_a_comment_textarea.focus()
+    if (isRceLiteEnabled()) {
+      const rceEditor = $(`#${SPEED_GRADER_COMMENT_TEXTAREA_MOUNT_POINT} .tox-edit-area iframe`)
+      const iframe = rceEditor[0] as HTMLIFrameElement
+      const iframeDoc = iframe.contentDocument
+      if (iframeDoc && iframeDoc.body) {
+        iframeDoc.body.focus()
+      }
+    } else {
+      $add_a_comment_textarea.focus()
+    }
   },
 
   gradeFocus() {
@@ -2113,7 +2206,8 @@ EG = {
 
   setUpRubricAssessmentContainerWrapper() {
     ReactDOM.render(
-      <RubricAssessmentContainerWrapper
+      <RubricAssessmentWrapper
+        currentUserId={ENV.current_user_id ?? ''}
         rubric={ENV.rubric as RubricUnderscoreType}
         rubricOutcomeData={ENV.rubric_outcome_data as RubricOutcomeUnderscore[]}
         onDismiss={() => EG.toggleFullRubric('close')}
@@ -2526,7 +2620,7 @@ EG = {
         submissionHistory[currentSelectedIndex]
     }
 
-    renderLtiAssetReports(submissionHolder, submission, window.jsonData)
+    renderLtiAssetReports(submissionHolder, submission)
 
     const turnitinEnabled =
       submission.turnitin_data && typeof submission.turnitin_data.provider === 'undefined'
@@ -2801,6 +2895,7 @@ EG = {
         String($('#submission_to_view').val() || submissionHistory.length - 1),
         10,
       )
+      submittedAtText = datetimeString(s.submitted_at) || noSubmittedAt
       const templateSubmissions = map(submissionHistory, (o: unknown, i: number) => {
         // The submission objects nested in the submission_history array
         // can have two different shapes, because the `this.currentStudent.submission`
@@ -4353,6 +4448,19 @@ EG = {
     return undefined
   },
 
+  handleSGMessages(event: MessageEvent) {
+    const submittedAtLabel = document.getElementById('submitted_at_label')
+    if (!submittedAtLabel) return
+
+    if (event.data?.subject === 'SG.handleHighlightedEntryChange' && event.data?.entryTimestamp) {
+      submittedAtLabel.innerHTML = datetimeString(event.data?.entryTimestamp)
+    }
+
+    if (event.data?.subject === 'SG.switchToIndividualPosts' && submittedAtText) {
+      submittedAtLabel.innerHTML = submittedAtText
+    }
+  },
+
   handleGradingError(data: GradingError = {}) {
     const errorCode = data.errors && data.errors.error_code
 
@@ -4592,12 +4700,22 @@ EG = {
   },
 
   changeToSection(sectionId: string) {
-    if (ENV.settings_url) {
-      $.post(ENV.settings_url, {selected_section_id: sectionId}, () => {
+    if (ENV.multiselect_filters_enabled) {
+      if (ENV.settings_url) {
+        $.post(ENV.settings_url, {selected_section_ids: sectionId}, () => {
+          SpeedgraderHelpers.reloadPage()
+        })
+      } else {
         SpeedgraderHelpers.reloadPage()
-      })
+      }
     } else {
-      SpeedgraderHelpers.reloadPage()
+      if (ENV.settings_url) {
+        $.post(ENV.settings_url, {selected_section_id: sectionId}, () => {
+          SpeedgraderHelpers.reloadPage()
+        })
+      } else {
+        SpeedgraderHelpers.reloadPage()
+      }
     }
   },
 }

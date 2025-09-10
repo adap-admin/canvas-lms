@@ -52,7 +52,8 @@ describe Lti::IMS::DynamicRegistrationController do
     let(:scopes) do
       [
         "https://purl.imsglobal.org/spec/lti-nrps/scope/contextmembership.readonly",
-        "https://purl.imsglobal.org/spec/lti-ags/scope/score"
+        "https://purl.imsglobal.org/spec/lti-ags/scope/score",
+        "https://canvas.instructure.com/lti/data_services/scope/create"
       ]
     end
 
@@ -115,7 +116,7 @@ describe Lti::IMS::DynamicRegistrationController do
       context "with no scopes" do
         subject do
           request.headers["Authorization"] = "Bearer #{valid_token}"
-          post :create, params: { **registration_params }
+          post :create, params: { **registration_params }, format: :json
         end
 
         let(:scopes) { nil }
@@ -123,6 +124,21 @@ describe Lti::IMS::DynamicRegistrationController do
         it "accepts registrations" do
           subject
           expect(response).to have_http_status(:ok)
+        end
+      end
+
+      context "with invalid scopes" do
+        subject do
+          request.headers["Authorization"] = "Bearer #{valid_token}"
+          post :create, params: { **registration_params }
+        end
+
+        let(:scopes) { ["invalid_scope"] }
+
+        it "rejects the registration" do
+          subject
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(response.body).to match(/invalid_scope/)
         end
       end
 
@@ -157,7 +173,6 @@ describe Lti::IMS::DynamicRegistrationController do
           expect(created_registration.canvas_configuration["custom_fields"]).to eq({ "global_foo" => "global_bar" })
           expect(created_registration.unified_tool_id).to eq("asdf")
           expect(created_registration.registration_url).to eq("https://example.com/registration")
-          expect(created_registration.lti_registration.vendor).to eq("Vendor")
         end
 
         it "validates using the schema's to_model_attrs" do
@@ -188,12 +203,145 @@ describe Lti::IMS::DynamicRegistrationController do
           expect(dk.icon_url).to eq("https://example.com/logo.jpg")
           expect(dk.oidc_initiation_url).to eq(registration_params["initiate_login_uri"])
         end
+
+        it "creates an Lti::Registration with expected values" do
+          subject
+          registration = Lti::Registration.last
+          expect(registration.account.global_id).to eq(token_hash[:root_account_global_id])
+          expect(registration.workflow_state).to eq("active")
+          expect(registration.created_by.id).to eq(token_hash[:user_id])
+          expect(registration.updated_by.id).to eq(token_hash[:user_id])
+          expect(registration.admin_nickname).to eq(registration_params["client_name"])
+          expect(registration.name).to eq(registration_params["client_name"])
+          expect(registration.vendor).to eq("Vendor")
+          expect(registration.ims_registration).to eq(Lti::IMS::Registration.last)
+        end
+
+        context "with flag disabled" do
+          before do
+            Account.default.disable_feature!(:lti_registrations_next)
+          end
+
+          it "does not deploy the tool" do
+            expect { subject }.not_to change { ContextExternalTool.count }
+          end
+        end
+
+        context "with flag enabled" do
+          before do
+            Account.default.enable_feature!(:lti_registrations_next)
+          end
+
+          it "deploys the tool" do
+            expect { subject }.to change { ContextExternalTool.count }.by(1)
+          end
+
+          it "returns the tool's deployment_id" do
+            subject
+            parsed_body = response.parsed_body
+            expect(parsed_body["deployment_id"]).to eq ContextExternalTool.last.deployment_id
+          end
+
+          it "marks the tool as unavailable" do
+            subject
+            context_control = Lti::ContextControl.last
+            expect(context_control.deployment).to eq ContextExternalTool.last
+            expect(context_control.available).to be false
+          end
+        end
+
+        # Context: In production Canvas cloud, all Dynamic Registration install requests
+        # are routed through sso.canvaslms.com and we handle routing to the correct shard.
+        # This test ensures that even with that happening, we still create all the right records
+        # in all the right places.
+        context "with an installation happening across shards" do
+          specs_require_sharding
+
+          let(:token_hash) do
+            # Mimic the token being created on the user's shard, like would happen typically.
+            @shard2.activate do
+              {
+                user_id: user.id,
+                initiated_at: 1.minute.ago,
+                root_account_global_id: account.global_id,
+                uuid: SecureRandom.uuid,
+                unified_tool_id: "asdf",
+                registration_url: "https://example.com/registration",
+              }
+            end
+          end
+
+          let(:account) { @shard2.activate { account_model } }
+          let(:user) { @shard2.activate { user_model } }
+
+          it "still finds the user, even though we start the create request on the other shard" do
+            subject
+            expect(response).to be_successful
+
+            # Everything should exist on shard2
+            @shard2.activate do
+              parsed_body = response.parsed_body
+              expected_response_keys = {
+                "application_type" => registration_params["application_type"],
+                "grant_types" => registration_params["grant_types"],
+                "initiate_login_uri" => registration_params["initiate_login_uri"],
+                "redirect_uris" => registration_params["redirect_uris"],
+                "logo_uri" => registration_params["logo_uri"],
+                "response_types" => registration_params["response_types"],
+                "client_name" => registration_params["client_name"],
+                "jwks_uri" => registration_params["jwks_uri"],
+                "token_endpoint_auth_method" => registration_params["token_endpoint_auth_method"],
+                "scope" => registration_params["scope"],
+              }
+
+              expect(parsed_body).to include(expected_response_keys)
+              expect(parsed_body["client_id"]).to eq DeveloperKey.last.global_id.to_s
+              created_registration = Lti::IMS::Registration.last
+              expect(created_registration.privacy_level).to eq("email_only")
+              expect(created_registration).not_to be_nil
+              expect(parsed_body["https://purl.imsglobal.org/spec/lti-tool-configuration"]["https://canvas.instructure.com/lti/registration_config_url"]).to eq "http://test.host/api/lti/registrations/#{created_registration.global_id}/view"
+              expect(created_registration.canvas_configuration["custom_fields"]).to eq({ "global_foo" => "global_bar" })
+              expect(created_registration.unified_tool_id).to eq("asdf")
+              expect(created_registration.registration_url).to eq("https://example.com/registration")
+              expect(created_registration.lti_registration.account).to eq(account)
+              expect(created_registration.lti_registration.created_by).to eq(user)
+            end
+          end
+        end
       end
 
       context "and with invalid registration params" do
         subject do
           request.headers["Authorization"] = "Bearer #{valid_token}"
           post :create, params: invalid_registration_params
+        end
+
+        context "missing a target_link_uri" do
+          let(:invalid_registration_params) do
+            invalid_params = registration_params
+            invalid_params["https://purl.imsglobal.org/spec/lti-tool-configuration"].delete("target_link_uri")
+            invalid_params
+          end
+
+          it "returns a 422 with validation errors" do
+            subject
+            expect(response).to have_http_status(:unprocessable_entity)
+            expect(response.body).to match(/target_link_uri/)
+          end
+        end
+
+        context "with a nil target_link_uri" do
+          let(:invalid_registration_params) do
+            invalid_params = registration_params
+            invalid_params["https://purl.imsglobal.org/spec/lti-tool-configuration"]["target_link_uri"] = nil
+            invalid_params
+          end
+
+          it "returns a 422 with validation errors" do
+            subject
+            expect(response).to have_http_status(:unprocessable_entity)
+            expect(response.body).to match(/target_link_uri/)
+          end
         end
 
         context "with invalid grant types" do

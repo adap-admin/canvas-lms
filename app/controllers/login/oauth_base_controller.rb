@@ -48,12 +48,6 @@ class Login::OAuthBaseController < ApplicationController
       yield
       true
     end
-  rescue RetriableOAuthValidationError => e
-    redirect_to aac.try(:validation_error_retry_url, e, controller: self, target_auth_provider: try(:target_auth_provider)) || login_url
-
-    increment_statsd(:failure, reason: :retriable_oauth_validation_error)
-
-    false
   rescue => e
     Canvas::Errors.capture(e,
                            type: :oauth_consumer,
@@ -78,21 +72,27 @@ class Login::OAuthBaseController < ApplicationController
     end
 
     pseudonym = @aac.account.pseudonyms.for_auth_configuration(unique_ids, @aac)
-    if !pseudonym && need_email_verification?(unique_ids, @aac)
-      increment_statsd(:failure, reason: :need_email_verification)
-      return
-    end
 
-    if pseudonym
-      @aac.apply_federated_attributes(pseudonym, provider_attributes)
-    elsif @aac.jit_provisioning?
-      pseudonym = @aac.provision_user(unique_ids, provider_attributes)
-    end
-
-    # Apply any authentication-provider-specific validations on the found pseudonym.
+    # Apply any authentication-provider-specific validations on the found pseudonym. This validation needs to happen
+    # before we apply any federated attributes so that we do not update the user and pseudonym if the validation
+    # would fail. Since we don't have a pseudonym yet when jit provisioning a user, we can only run the validation
+    # after the user has been created.
     #
     # See AuthenticationProvider::OAuth2#validate_found_pseudonym!
-    @aac.try(:validate_found_pseudonym!, pseudonym:, session:, token:, target_auth_provider: try(:target_auth_provider))
+    begin
+      if pseudonym
+        @aac.try(:validate_found_pseudonym!, pseudonym:, session:, token:, target_auth_provider: try(:target_auth_provider))
+        @aac.apply_federated_attributes(pseudonym, provider_attributes)
+      elsif @aac.jit_provisioning?
+        pseudonym = @aac.provision_user(unique_ids, provider_attributes)
+        @aac.try(:validate_found_pseudonym!, pseudonym:, session:, token:, target_auth_provider: try(:target_auth_provider))
+      end
+    rescue RetriableOAuthValidationError => e
+      redirect_to @aac.try(:validation_error_retry_url, e, controller: self, target_auth_provider: try(:target_auth_provider)) || login_url
+
+      increment_statsd(:failure, reason: :retriable_oauth_validation_error)
+      return
+    end
 
     if pseudonym && (user = pseudonym.login_assertions_for_user)
       # Successful login and we have a user

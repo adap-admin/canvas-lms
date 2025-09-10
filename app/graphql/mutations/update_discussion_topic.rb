@@ -47,6 +47,8 @@ class Mutations::UpdateDiscussionTopic < Mutations::DiscussionBase
     if input[:message] != discussion_topic.message && discussion_topic.editing_restricted?(:content)
       # editing is impossible frontwise, so we're just gonna ignore auto formatting
       input[:message] = discussion_topic.message
+    elsif !input[:message].nil?
+      input[:message] = Api::Html::Content.process_incoming(input[:message], host: context[:request].host, port: context[:request].port)
     end
 
     if input[:anonymous_state].present? && discussion_topic.discussion_subentry_count > 0
@@ -107,7 +109,7 @@ class Mutations::UpdateDiscussionTopic < Mutations::DiscussionBase
     end
 
     #  we need this to be set before the process commands since those will add group_category_id from the input
-    is_already_a_group_discussion = discussion_topic.group_category_id.present?
+    discussion_topic.group_category_id.present?
 
     process_common_inputs(input, discussion_topic.is_announcement, discussion_topic)
     process_future_date_inputs(input.slice(:delayed_post_at, :lock_at), discussion_topic)
@@ -122,18 +124,10 @@ class Mutations::UpdateDiscussionTopic < Mutations::DiscussionBase
         # If discussion topic has checkpoints, the sum of possible points cannot exceed the max for the assignment
         err_message = validate_possible_points_with_checkpoints(input)
         return validation_error(err_message) unless err_message.nil?
-
-        if is_already_a_group_discussion
-          # Already a group discussion
-          if !discussion_topic.checkpoints? && !discussion_topic.context.checkpoints_group_discussions_enabled?
-            return validation_error(I18n.t("Group discussions cannot have checkpoints."))
-          end
-        elsif input[:group_category_id].present? && !discussion_topic.context.checkpoints_group_discussions_enabled?
-          # Not already a group discussion, but trying to make it one
-          return validation_error(I18n.t("Group discussions cannot have checkpoints."))
-        end
       end
     end
+
+    discussion_topic.saving_user = current_user
 
     # Save the discussion topic before updating the assignment if the group category is being updated,
     # because creating group assignment overrides are dependent on the group category being set
@@ -156,6 +150,7 @@ class Mutations::UpdateDiscussionTopic < Mutations::DiscussionBase
           # Instantiate and execute UpdateAssignment mutation
           assignment_mutation = Mutations::UpdateAssignment.new(object: nil, context:, field: nil)
           assignment_result = assignment_mutation.resolve(input: updated_assignment_args)
+          discussion_topic.assignment = assignment_result[:assignment] if input[:assignment][:set_assignment] != false
           discussion_topic.lock_at = input[:assignment][:lock_at] if input[:assignment][:set_assignment] != false
           discussion_topic.unlock_at = input[:assignment][:unlock_at] if input[:assignment][:set_assignment] != false
 
@@ -207,7 +202,8 @@ class Mutations::UpdateDiscussionTopic < Mutations::DiscussionBase
             checkpoint_label: checkpoint[:checkpoint_label],
             points_possible: checkpoint[:points_possible],
             dates:,
-            replies_required: checkpoint[:replies_required]
+            replies_required: checkpoint[:replies_required],
+            saving_user: current_user
           )
         end
       end
@@ -227,6 +223,7 @@ class Mutations::UpdateDiscussionTopic < Mutations::DiscussionBase
     end
 
     discussion_topic.editor = current_user
+    discussion_topic.saving_user = current_user
     return errors_for(discussion_topic) unless discussion_topic.save!
 
     if input.key?(:ungraded_discussion_overrides)
@@ -278,6 +275,7 @@ def set_discussion_assignment_association(assignment_params, discussion_topic)
     discussion_topic.assignment = assignment
     discussion_topic.sync_assignment
     # This save is required to prevent an extra discussion_topic from being created in the updateAssignment
+    assignment.saving_user = current_user
     assignment.save!
   end
 end

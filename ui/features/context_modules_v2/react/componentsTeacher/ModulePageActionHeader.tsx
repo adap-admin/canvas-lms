@@ -17,26 +17,28 @@
  */
 
 import React, {useCallback} from 'react'
-import {Button} from '@instructure/ui-buttons'
-import {useScope as createI18nScope} from '@canvas/i18n'
 import {queryClient} from '@canvas/query'
-import {handleOpeningModuleUpdateTray} from '../handlers/modulePageActionHandlers'
 import ContextModulesHeader from '@canvas/context-modules/react/ContextModulesHeader'
 import {useContextModule} from '../hooks/useModuleContext'
+import {MODULE_ITEMS, MODULES} from '../utils/constants'
+import {handleAddModule} from '../handlers/moduleActionHandlers'
+import {ModulesPageLegend} from '../components/ModulesPageLegend'
 import {useModules} from '../hooks/queries/useModules'
-
-const I18n = createI18nScope('context_modules_v2')
 
 interface ModulePageActionHeaderProps {
   onCollapseAll: () => void
   onExpandAll: () => void
   anyModuleExpanded?: boolean
+  disabled?: boolean
+  hasModules?: boolean
 }
 
 const ModulePageActionHeader: React.FC<ModulePageActionHeaderProps> = ({
   onCollapseAll,
   onExpandAll,
   anyModuleExpanded = true,
+  disabled = false,
+  hasModules = false,
 }) => {
   const {courseId} = useContextModule()
   const {data} = useModules(courseId)
@@ -50,47 +52,32 @@ const ModulePageActionHeader: React.FC<ModulePageActionHeaderProps> = ({
   }, [anyModuleExpanded, onCollapseAll, onExpandAll])
 
   const handlePublishComplete = useCallback(() => {
-    queryClient.invalidateQueries({queryKey: ['modules', courseId]})
+    queryClient.invalidateQueries({queryKey: [MODULES, courseId]})
     // invalidate all queries that start with 'moduleItems' in their query key
-    queryClient.invalidateQueries({queryKey: ['moduleItems']})
+    queryClient.invalidateQueries({queryKey: [MODULE_ITEMS]})
+    queryClient.invalidateQueries({queryKey: ['MODULE_ITEMS_ALL']})
   }, [courseId])
-
-  const handleAddModule = useCallback(() => {
-    handleOpeningModuleUpdateTray(data, courseId, undefined)
-  }, [data, courseId])
-
-  const renderExpandCollapseAll = useCallback(
-    (displayOptions?: {
-      display: 'block' | 'inline-block' | undefined
-      ariaExpanded: boolean
-      dataExpand: boolean
-      ariaLabel: string
-    }) => {
-      return (
-        <Button
-          onClick={handleCollapseExpandClick}
-          display={displayOptions?.display}
-          aria-expanded={displayOptions?.ariaExpanded}
-          data-expand={displayOptions?.dataExpand}
-          aria-label={displayOptions?.ariaLabel}
-        >
-          {anyModuleExpanded ? I18n.t('Collapse All') : I18n.t('Expand All')}
-        </Button>
-      )
-    },
-    [anyModuleExpanded, handleCollapseExpandClick],
-  )
 
   return (
     <ContextModulesHeader
-      // @ts-expect-error
       {...ENV.CONTEXT_MODULES_HEADER_PROPS}
       overrides={{
-        expandCollapseAll: {renderComponent: renderExpandCollapseAll},
+        hasModules: hasModules,
         publishMenu: {
           onPublishComplete: handlePublishComplete,
         },
-        handleAddModule: handleAddModule,
+        expandCollapseAll: {
+          onExpandCollapseAll: handleCollapseExpandClick,
+          anyModuleExpanded,
+          disabled,
+        },
+        handleAddModule: () => handleAddModule(courseId, data),
+        renderIconLegend: () => (
+          <ModulesPageLegend
+            is_student={false}
+            is_blueprint_course={!!ENV.MASTER_COURSE_SETTINGS}
+          />
+        ),
       }}
     />
   )

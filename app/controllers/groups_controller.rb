@@ -259,7 +259,7 @@ class GroupsController < ApplicationController
           scope.preload(:group_category, :context)
         end
         @groups = Api.paginate(@groups, self, api_v1_current_user_groups_url)
-        render json: (@groups.map { |g| group_json(g, @current_user, session, includes) })
+        render json: @groups.map { |g| group_json(g, @current_user, session, includes) }
       end
     end
   end
@@ -413,8 +413,11 @@ class GroupsController < ApplicationController
             js_env(student_section_count: @context.enrollments.active_or_pending.where(type: "StudentEnrollment").distinct.count(:course_section_id))
             js_env(self_signup_deadline_enabled: @context.account.feature_enabled?(:self_signup_deadline))
           end
+
           # since there are generally lots of users in an account, always do large roster view
-          @js_env[:IS_LARGE_ROSTER] ||= @context.is_a?(Account)
+          if @context.is_a?(Account)
+            js_env({ IS_LARGE_ROSTER: true }, true)
+          end
           render :context_manage_groups
         else
           return render_unauthorized_action if @context.is_a?(Account)
@@ -448,6 +451,54 @@ class GroupsController < ApplicationController
         }
       end
     end
+  end
+
+  # @API Bulk fetch user tags for multiple users in a course
+  #
+  # Returns a mapping of user IDs to arrays of non-collaborative group (tag) IDs for each user in the given course.
+  #
+  # @argument course_id [Integer]
+  #   The ID of the course context (from the route).
+  #
+  # @argument user_ids[] [Integer]
+  #   An array of user IDs to fetch tags for.
+  #
+  # @example_request
+  #     curl "https://<canvas>/api/v1/courses/1/bulk_user_tags?user_ids[]=35&user_ids[]=79" \
+  #          -H 'Authorization: Bearer <token>'
+  #
+  # @returns [Hash]
+  #   A mapping of user IDs to arrays of tag (group) IDs.
+  #   Example:
+  #     {
+  #       "35": [5],
+  #       "79": [3, 4, 5]
+  #     }
+  def bulk_user_tags
+    return unless authorized_action(@context, @current_user, %i[manage_tags_add manage_tags_manage manage_tags_delete])
+
+    course_id = params[:course_id].to_i
+
+    @groups = Group.where(
+      non_collaborative: true,
+      context_type: "Course",
+      context_id: course_id
+    )
+
+    user_ids = Array(params[:user_ids]).map(&:to_i)
+    result = {}
+
+    user_groups = @groups.left_outer_joins(:users)
+                         .where(users: { id: user_ids })
+                         .select("groups.id as group_id, users.id as user_id")
+                         .distinct
+
+    user_groups_by_user = user_groups.group_by(&:user_id)
+
+    user_ids.each do |user_id|
+      result[user_id] = user_groups_by_user[user_id]&.map(&:group_id) || []
+    end
+    render json: result
   end
 
   # @API Get a single group
@@ -662,7 +713,7 @@ class GroupsController < ApplicationController
   # Modifies an existing group.  Note that to set an avatar image for the
   # group, you must first upload the image file to the group, and the use the
   # id in the response as the argument to this function.  See the
-  # {file:file_uploads.html File Upload Documentation} for details on the file
+  # {file:file.file_uploads.html File Upload Documentation} for details on the file
   # upload workflow.
   #
   # @argument name [String]
@@ -882,6 +933,7 @@ class GroupsController < ApplicationController
   end
 
   include Api::V1::User
+
   # @API List group's users
   #
   # Returns a paginated list of users in the group.
@@ -967,7 +1019,7 @@ class GroupsController < ApplicationController
   # Upload a file to the group.
   #
   # This API endpoint is the first step in uploading a file to a group.
-  # See the {file:file_uploads.html File Upload Documentation} for details on
+  # See the {file:file.file_uploads.html File Upload Documentation} for details on
   # the file upload workflow.
   #
   # Only those with the "Manage Files" permission on a group can upload files
@@ -996,6 +1048,7 @@ class GroupsController < ApplicationController
   end
 
   include Api::V1::PreviewHtml
+
   # @API Preview processed html
   #
   # Preview html content processed for this group
@@ -1020,6 +1073,7 @@ class GroupsController < ApplicationController
   end
 
   include Api::V1::StreamItem
+
   # @API Group activity stream
   # Returns the current user's group-specific activity stream, paginated.
   #
@@ -1057,7 +1111,7 @@ class GroupsController < ApplicationController
   #
   # @argument permissions[] [String]
   #   List of permissions to check against the authenticated user.
-  #   Permission names are documented in the {api:RoleOverridesController#add_role Create a role} endpoint.
+  #   Permission names are documented in the {api:RoleOverridesController#manageable_permissions List assignable permissions} endpoint.
   #
   # @example_request
   #     curl https://<canvas>/api/v1/groups/<group_id>/permissions \

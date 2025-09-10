@@ -22,10 +22,12 @@ class ContextModulesController < ApplicationController
   include Api::V1::ContextModule
   include WebZipExportHelper
   include ContextExternalToolsHelper
+  include ObserverModuleInfo
 
   before_action :require_context
 
   include HorizonMode
+
   before_action :load_canvas_career, only: [:index, :show]
 
   add_crumb(proc { t("#crumbs.modules", "Modules") }) { |c| c.send :named_context_url, c.instance_variable_get(:@context), :context_context_modules_url }
@@ -77,12 +79,8 @@ class ContextModulesController < ApplicationController
       module_collapsed_base = ContextModuleProgression.for_user(@current_user)
                                                       .for_modules(@modules)
                                                       .pluck(:context_module_id, :collapsed)
-      if module_performance_improvement_is_enabled?(@context, @current_user)
-        @collapsed_modules = module_collapsed_base.select { |_cm_id, collapsed| collapsed == true }.map(&:first)
-        @expanded_modules = module_collapsed_base.select { |_cm_id, collapsed| collapsed == false }.map(&:first)
-      else
-        @collapsed_modules = module_collapsed_base.select { |_cm_id, collapsed| collapsed }.map(&:first)
-      end
+      @collapsed_modules = module_collapsed_base.select { |_cm_id, collapsed| collapsed == true }.map(&:first)
+      @expanded_modules = module_collapsed_base.select { |_cm_id, collapsed| collapsed == false }.map(&:first)
       @section_visibility = @context.course_section_visibility(@current_user)
       @combined_active_quizzes = combined_active_quizzes
 
@@ -110,6 +108,8 @@ class ContextModulesController < ApplicationController
 
       assign_to_tags = @context.account.feature_enabled?(:assign_to_differentiation_tags) && @context.account.allow_assign_to_differentiation_tags?
 
+      new_quizzes_enabled = NewQuizzesFeaturesHelper.new_quizzes_enabled?(@context)
+
       hash = {
         course_id: @context.id,
         CONTEXT_URL_ROOT: polymorphic_path([@context]),
@@ -123,7 +123,10 @@ class ContextModulesController < ApplicationController
         CAN_MANAGE_DIFFERENTIATION_TAGS: @context.grants_any_right?(@current_user, *RoleOverride::GRANULAR_MANAGE_TAGS_PERMISSIONS) && assign_to_tags,
         MODULE_TOOLS: module_tool_definitions,
         DEFAULT_POST_TO_SIS: @context.account.sis_default_grade_export[:value] && !AssignmentUtil.due_date_required_for_account?(@context.account),
-        PUBLISH_FINAL_GRADE: Canvas::Plugin.find!("grade_export").enabled?
+        PUBLISH_FINAL_GRADE: Canvas::Plugin.find!("grade_export").enabled?,
+        restrict_quantitative_data: @context.is_a?(Course) ? @context.restrict_quantitative_data?(@current_user) : false,
+        NEW_QUIZZES_ENABLED: new_quizzes_enabled,
+        NEW_QUIZZES_BY_DEFAULT: new_quizzes_enabled && @context.feature_enabled?(:new_quizzes_by_default)
       }
 
       is_master_course = MasterCourses::MasterTemplate.is_master_course?(@context)
@@ -144,11 +147,21 @@ class ContextModulesController < ApplicationController
 
       @feature_student_module_selection = @context.account.feature_enabled?(:modules_student_module_selection)
       @feature_teacher_module_selection = @context.account.feature_enabled?(:modules_teacher_module_selection)
-
+      hash[:MODULE_FEATURES] = {}
       if @can_edit && (@feature_student_module_selection || @feature_teacher_module_selection)
-        hash[:MODULE_FEATURES] = {}
         hash[:MODULE_FEATURES][:STUDENT_MODULE_SELECTION] = true if @feature_student_module_selection
         hash[:MODULE_FEATURES][:TEACHER_MODULE_SELECTION] = true if @feature_teacher_module_selection
+      end
+
+      if @context.use_modules_rewrite_view?(@current_user, session)
+        tags_count = GuardRail.activate(:secondary) { context.module_items_visible_to(@current_user).count }
+        module_perf_threshold = Setting.get("module_perf_threshold", 100).to_i
+        module_perf_page_size = Setting.get("module_perf_page_size", 10).to_i
+        modules_are_paginated = tags_count > module_perf_threshold
+        page_size = modules_are_paginated ? module_perf_page_size : module_perf_threshold
+
+        hash[:MODULE_FEATURES][:PAGE_SIZE] = page_size
+        hash[:MODULE_FEATURES][:MODULES_ARE_PAGINATED] = modules_are_paginated
       end
 
       append_default_due_time_js_env(@context, hash)
@@ -201,20 +214,17 @@ class ContextModulesController < ApplicationController
       @feature_teacher_module_selection = @context.account.feature_enabled?(:modules_teacher_module_selection)
 
       if @feature_student_module_selection || @feature_teacher_module_selection
-        # if the feature is enabled, and you can edit course content, you get the teacher version
-        # everyone else, if the feature is enabled gets the student limited version (so students and unenrolled)
-        # default is show all the things
-        @module_show_setting = if @can_edit && @feature_teacher_module_selection
+        is_teacher = @context.user_has_been_teacher?(@current_user)
+        has_admin_permissions = @context.grants_right?(@current_user, :read_as_admin)
+        @module_show_setting = if @feature_teacher_module_selection && is_teacher
                                  @context.show_teacher_only_module_id
-                               elsif @feature_student_module_selection
+                               elsif @feature_student_module_selection && !has_admin_permissions
                                  @context.show_student_only_module_id
                                else
                                  0
                                end&.to_i
         @module_show_setting = nil if @module_show_setting&.zero?
-        @module_show_setting
       end
-      nil
     end
 
     private
@@ -222,7 +232,7 @@ class ContextModulesController < ApplicationController
     def module_tool_definitions
       tools = {}
       # commons favorites tray placements expect tool in display_hash format
-      %i[module_index_menu module_group_menu].each do |type|
+      %i[module_index_menu module_group_menu module_menu].each do |type|
         tools[type] = @menu_tools[type].map { |t| external_tool_display_hash(t, type) }
       end
       # newer modal placements expect tool in launch_definition format
@@ -276,9 +286,8 @@ class ContextModulesController < ApplicationController
 
       js_env(CONTEXT_MODULE_ASSIGNMENT_INFO_URL: context_url(@context, :context_context_modules_assignment_info_url))
       js_env(CONTEXT_MODULE_ESTIMATED_DURATION_INFO_URL: context_url(@context, :context_context_modules_estimated_duration_info_url))
-      css_bundle :content_next, :context_modules2
 
-      if (@context.grants_right?(@current_user, session, :read_as_admin) && @context.root_account.feature_enabled?(:modules_page_rewrite)) || (@is_student && @context.feature_enabled?(:modules_page_rewrite_student_view))
+      if @context.use_modules_rewrite_view?(@current_user, session)
         # Load new modules page assets
         context_modules_header_props = {
           title: t("Modules"),
@@ -292,13 +301,6 @@ class ContextModulesController < ApplicationController
             runningProgressId: @progress&.id,
             disabled: @modules.empty?,
             visible: @context.grants_right?(@current_user, session, :manage_course_content_edit),
-          },
-          expandCollapseAll: {
-            label: t("Collapse All"),
-            dataUrl: context_url(@context, :context_url) + "/collapse_all_modules",
-            dataExpand: false,
-            ariaExpanded: false,
-            ariaLabel: t("Collapse All Modules"),
           },
           addModule: {
             label: t("Add Module"),
@@ -329,18 +331,40 @@ class ContextModulesController < ApplicationController
           canAdd: @can_add,
           canEdit: @can_edit,
           canDelete: @can_delete,
+          canView: @can_view,
           canViewUnpublished: @can_view_unpublished,
           canDirectShare: can_do(@context, @current_user, :direct_share),
-          readAsAdmin: @context.grants_right?(@current_user, session, :read_as_admin)
+          readAsAdmin: @context.grants_right?(@current_user, session, :read_as_admin),
+          canManageSpeedGrader: @context.allows_speed_grader? && @context.grants_any_right?(@current_user, :manage_grades, :view_all_grades)
         }
 
+        # Only set observer options if user has observer data
+        if @current_user
+          observed_users_list = observed_users(@current_user, session, @context.id)
+          if observed_users_list.present?
+            js_env({ OBSERVER_OPTIONS: {
+                     OBSERVED_USERS_LIST: observed_users_list,
+                     CAN_ADD_OBSERVEE: @current_user
+                                        .profile
+                                        .tabs_available(@current_user, root_account: @domain_root_account)
+                                        .any? { |t| t[:id] == UserProfile::TAB_OBSERVEES }
+                   } })
+          end
+        end
+
         js_env(MODULES_PERMISSIONS: modules_permissions)
+        js_env(MODULES_OBSERVER_INFO: observer_module_info)
+
+        js_env(PAGE_TITLE: "#{t("titles.course_modules", "Course Modules")}: #{@context.name}")
 
         js_bundle :context_modules_v2
+        css_bundle :content_next, :context_modules2, :context_modules_v2
+
         render html: "", layout: true
       else
         # Load legacy modules page assets
         js_bundle :context_modules
+        css_bundle :content_next, :context_modules2
         render stream: can_stream_template?
       end
     end
@@ -791,7 +815,26 @@ class ContextModulesController < ApplicationController
       progression = collapse(@module, params[:collapse])
       respond_to do |format|
         format.html { redirect_to named_context_url(@context, :context_context_modules_url) }
-        format.json { render json: (progression.collapsed ? progression : @module.content_tags_visible_to(@current_user)) }
+        format.json do
+          if progression.collapsed
+            render json: progression
+          else
+            # Preload content associations to prevent N+1 queries when rendering JSON
+            content_tags = @module.content_tags_visible_to(@current_user)
+            assignment_ids = content_tags.filter_map { |ct| ct.content_id if ct.content_type == "Assignment" }
+
+            if assignment_ids.any?
+              assignments = Assignment.where(id: assignment_ids).index_by(&:id)
+              content_tags.each do |ct|
+                if ct.content_type == "Assignment" && assignments[ct.content_id]
+                  ct.association(:content).target = assignments[ct.content_id]
+                end
+              end
+            end
+
+            render json: content_tags
+          end
+        end
       end
     end
   end
@@ -886,6 +929,7 @@ class ContextModulesController < ApplicationController
   end
 
   include ContextModulesHelper
+
   def add_item
     @module = @context.context_modules.not_deleted.find(params[:context_module_id])
 

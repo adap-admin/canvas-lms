@@ -25,7 +25,7 @@
 # from their use, making things harder to find
 
 begin
-  require "debug"
+  require "debug/prelude"
 rescue LoadError
   nil
 end
@@ -91,6 +91,7 @@ WebMock.enable!
 # unlike webmock/rspec, only reset in groups that actually do stubbing
 module WebMock::API
   include WebMock::Matchers
+
   def self.included(other)
     other.before { allow(CanvasHttp).to receive(:insecure_host?).and_return(false) }
     other.after { WebMock.reset! }
@@ -109,7 +110,6 @@ TestDatabaseUtils.reset_database! unless ENV["DB_VALIDITY_ENSURED"] == "1"
 TestDatabaseUtils.check_migrations! unless ENV["DB_VALIDITY_ENSURED"] == "1"
 Setting.reset_cache!
 BlankSlateProtection.install!
-GreatExpectations.install!
 
 ActionView::TestCase::TestController.view_paths = ApplicationController.view_paths
 ActionView::Base.streaming_completion_on_exception = "</html>"
@@ -331,8 +331,8 @@ module RenderWithHelpers
 
       controller_class._helper_methods.each do |helper|
         class_eval <<~RUBY, __FILE__, __LINE__ + 1
-          def #{helper}(*args, &block)
-            real_controller.send(:#{helper}, *args, &block)
+          def #{helper}(*args, **kwargs, &block)
+            real_controller.send(:#{helper}, *args, **kwargs, &block)
           end
         RUBY
       end
@@ -812,7 +812,7 @@ RSpec.configure do |config|
     BACKENDS = %w[FileSystem S3].map { |backend| AttachmentFu::Backends.const_get(:"#{backend}Backend") }.freeze
 
     class As # :nodoc:
-      private(*instance_methods.grep_v(/(^__|^\W|^binding$|^untaint$|^object_id$)/)) # rubocop:disable Style/AccessModifierDeclarations
+      private(*instance_methods.grep_v(/(^__|^\W|^binding$|^untaint$|^object_id$)/))
 
       def initialize(subject, ancestor)
         @subject = subject
@@ -1009,13 +1009,7 @@ RSpec.configure do |config|
   end
 
   def skip_if_prepended_class_method_stubs_broken
-    versions = [
-      "2.4.6",
-      "2.4.9",
-      "2.5.1",
-      "2.5.3"
-    ]
-    skip("stubbing prepended class methods is broken in this version of ruby") if versions.include?(RUBY_VERSION) || RUBY_VERSION >= "2.6"
+    skip("stubbing prepended class methods is broken in new versions of ruby")
   end
 end
 

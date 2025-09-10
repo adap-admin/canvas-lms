@@ -36,16 +36,38 @@ export const escapeNewLineText = (text?: string) => {
   }
 }
 
-export const rangingFrom = (ratings: RubricRating[], index: number, ratingOrder?: string) => {
+export const rangingFrom = (
+  ratings: RubricRating[],
+  index: number,
+  ratingOrder?: string,
+  includeZeroFrom?: boolean,
+) => {
   const previousRatingPoints = ratings[index - 1]?.points
   const previousPointModifier = getAdjustedDecimalRatingModifier(previousRatingPoints)
   const nextRatingPoints = ratings[index + 1]?.points
   const nextPointModifier = getAdjustedDecimalRatingModifier(nextRatingPoints)
+  const currentRatingPoints = ratings[index]?.points
 
   if (ratingOrder === 'ascending') {
+    if (currentRatingPoints === previousRatingPoints) {
+      return undefined
+    }
+
+    if (includeZeroFrom && index === 0) {
+      return 0
+    }
+
     return index > 0
       ? roundToTwoDecimalPlaces(previousRatingPoints + previousPointModifier)
       : undefined
+  }
+
+  if (currentRatingPoints === nextRatingPoints) {
+    return undefined
+  }
+
+  if (includeZeroFrom && index === ratings.length - 1) {
+    return 0
   }
 
   return index < ratings.length - 1

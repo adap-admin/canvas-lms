@@ -195,6 +195,7 @@ class UsersController < ApplicationController
   include DashboardHelper
   include Api::V1::Submission
   include ObserverEnrollmentsHelper
+  include HorizonMode
 
   before_action :require_user, only: %i[grades
                                         merge
@@ -230,6 +231,9 @@ class UsersController < ApplicationController
   skip_before_action :load_user, only: [:create_self_registered_user]
   before_action :require_self_registration, only: %i[new create create_self_registered_user]
   before_action :check_limited_access_for_students, only: %i[create_file set_custom_color]
+  before_action :load_canvas_career, only: %i[user_dashboard]
+
+  MAX_UUIDS_IN_FILTER = 100
 
   def grades
     @user = User.where(id: params[:user_id]).first if params[:user_id].present?
@@ -395,6 +399,10 @@ class UsersController < ApplicationController
   #   When set to true and used with an account context, returns users who have deleted
   #   pseudonyms for the context
   #
+  # @argument uuids [Array]
+  #   When set, only return users with the specified UUIDs. UUIDs after the first 100
+  #   are ignored.
+  #
   #  @example_request
   #    curl https://<canvas>/api/v1/accounts/self/users?search_term=<search value> \
   #       -X GET \
@@ -411,6 +419,7 @@ class UsersController < ApplicationController
     includes << "deleted_pseudonyms" if include_deleted_users
 
     search_term = params[:search_term].presence
+
     if search_term
       users = UserSearch.for_user_in_context(search_term,
                                              @context,
@@ -438,6 +447,15 @@ class UsersController < ApplicationController
                                    })
       users = users.with_last_login if params[:sort] == "last_login"
     end
+
+    if params[:uuids].present? && Array(params[:uuids]).size > MAX_UUIDS_IN_FILTER
+      return render json: { error: "Too many UUIDs in filter. Current limit is #{MAX_UUIDS_IN_FILTER}" }, status: :bad_request
+    end
+
+    if params[:uuids].present? && (uuids = Array(params[:uuids]).flatten)
+      users = users.where(uuid: uuids)
+    end
+
     users.preload(:pseudonyms) if includes.include? "deleted_pseudonyms"
 
     page_opts = { total_entries: nil }
@@ -452,8 +470,13 @@ class UsersController < ApplicationController
     GuardRail.activate(:secondary) do
       users = Api.paginate(users, self, api_v1_account_users_url, page_opts)
 
-      user_json_preloads(users, includes.include?("email"))
-      User.preload_last_login(users, @context.resolved_root_account_id) if includes.include?("last_login") && params[:sort] != "last_login"
+      preload_profiles = @domain_root_account.enable_profiles?
+      user_json_preloads(users, includes.include?("email"), profile: preload_profiles)
+
+      if includes.include?("last_login") && params[:sort] != "last_login"
+        User.preload_last_login(users, @context.resolved_root_account_id)
+      end
+
       render json: users.map { |u| user_json(u, @current_user, session, includes) }
     end
   end
@@ -503,6 +526,35 @@ class UsersController < ApplicationController
   end
 
   def user_dashboard
+    if !k5_user? && !@current_user.non_student_enrollment? && @domain_root_account.feature_enabled?(:widget_dashboard)
+      # things needed only for widget dashboard (students only)
+      js_bundle :widget_dashboard
+      css_bundle :dashboard_card
+
+      # Set up observer options if user has observer data
+      observed_users_list = observed_users(@current_user, session)
+
+      # Fetch course data with grades for shared context
+      # Use the first observed user if available, otherwise use current user
+      observed_user = observed_users_list.first if observed_users_list.present?
+      course_data_with_grades = fetch_courses_with_grades(@current_user, observed_user)
+
+      js_env({
+               PREFERENCES: {
+                 dashboard_view: @current_user.dashboard_view(@domain_root_account),
+                 hide_dashcard_color_overlays: @current_user.preferences[:hide_dashcard_color_overlays],
+                 custom_colors: @current_user.custom_colors
+               },
+               OBSERVED_USERS_LIST: observed_users_list,
+               CAN_ADD_OBSERVEE: @current_user
+                                   .profile
+                                   .tabs_available(@current_user, root_account: @domain_root_account)
+                                   .any? { |t| t[:id] == UserProfile::TAB_OBSERVEES },
+               SHARED_COURSE_DATA: course_data_with_grades
+             })
+      return render html: "", layout: true
+    end
+
     # Use the legacy to do list for non-students until it is ready for other roles
     if planner_enabled? && !@current_user.non_student_enrollment?
       css_bundle :react_todo_sidebar
@@ -577,7 +629,7 @@ class UsersController < ApplicationController
              })
 
       css_bundle :k5_common, :k5_dashboard, :dashboard_card
-      css_bundle :k5_font unless use_classic_font?
+      css_bundle :k5_font unless use_classic_font? || @current_user.prefers_dyslexic_font? || mobile_device?
       js_bundle :k5_dashboard
     else
       # things needed only for classic dashboard
@@ -876,7 +928,7 @@ class UsersController < ApplicationController
               else
                 @context.manageable_courses(include_concluded).limit(limit)
               end
-      @courses += scope.select("courses.*,#{Course.best_unicode_collation_key("name")} AS sort_key").order("sort_key").preload(:enrollment_term).to_a
+      @courses += scope.select("courses.*,#{Course.best_unicode_collation_key("name")} AS sort_key").order(:sort_key).preload(:enrollment_term).to_a
     end
 
     @courses = @courses.sort_by do |c|
@@ -919,6 +971,7 @@ class UsersController < ApplicationController
   end
 
   include Api::V1::TodoItem
+
   # @API List the TODO items
   # A paginated list of the current user's list of todo items.
   #
@@ -977,7 +1030,9 @@ class UsersController < ApplicationController
       submitting_scope = @current_user
                          .assignments_needing_submitting(
                            include_ungraded: true,
-                           scope_only: true
+                           scope_only: true,
+                           course_ids: @current_user.courses.pluck(:id),
+                           include_concluded: false
                          )
                          .reorder(:due_at, :id).preload(:external_tool_tag, :rubric_association, :rubric, :discussion_topic, :quiz).eager_load(:duplicate_of)
 
@@ -1265,7 +1320,7 @@ class UsersController < ApplicationController
   # Upload a file to the user's personal files section.
   #
   # This API endpoint is the first step in uploading a file to a user's files.
-  # See the {file:file_uploads.html File Upload Documentation} for details on
+  # See the {file:file.file_uploads.html File Upload Documentation} for details on
   # the file upload workflow.
   #
   # Note that typically users will only be able to upload files to their
@@ -1299,11 +1354,8 @@ class UsersController < ApplicationController
     user_name = params[:user_service][:user_name]
     password = params[:user_service][:password]
     service = ServiceCredentials.new(user_name, password)
-    case params[:user_service][:service]
-    when "diigo"
+    if params[:user_service][:service] == "diigo"
       Diigo::Connection.diigo_get_bookmarks(service)
-    when "skype"
-      true
     else
       return render json: { errors: true }, status: :bad_request
     end
@@ -1380,7 +1432,8 @@ class UsersController < ApplicationController
 
           js_permissions = {
             can_manage_sis_pseudonyms: @context_account.root_account.grants_right?(@current_user, :manage_sis),
-            can_manage_user_details: @user.grants_right?(@current_user, :manage_user_details)
+            can_manage_user_details: @user.grants_right?(@current_user, :manage_user_details),
+            can_manage_dsr_requests: @context_account.grants_right?(@current_user, :manage_dsr_requests)
           }
           if @context_account.root_account.feature_enabled?(:temporary_enrollments)
             js_permissions[:can_read_sis] = @context_account.grants_right?(@current_user, session, :read_sis)
@@ -1528,7 +1581,14 @@ class UsersController < ApplicationController
 
     set_active_tab @tool.asset_string
     add_crumb(@current_user.short_name, user_profile_path(@current_user))
-    render Lti::AppUtil.display_template
+
+    @display_override = if @domain_root_account.feature_enabled?("open_tools_in_new_tab") && @tool.extension_setting("user_navigation", "windowTarget") == "_blank"
+                          "borderless"
+                        else
+                          nil
+                        end
+
+    render Lti::AppUtil.display_template(@tool.display_type(placement), display_override: @display_override)
     timing_end = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     InstStatsd::Statsd.timing("lti.user_external_tool.request_time", timing_end - timing_start, tags: { lti_version: @tool.lti_version })
   end
@@ -1662,7 +1722,7 @@ class UsersController < ApplicationController
   #
   # @argument enable_sis_reactivation [Boolean]
   #   When true, will first try to re-activate a deleted user with matching sis_user_id if possible.
-  #   This is commonly done with user[skip_registration] and communication_channel[skip_confirmation]
+  #   This is commonly done with +user[skip_registration]+ and +communication_channel[skip_confirmation]+
   #   so that the default communication_channel is also restored.
   #
   # @argument destination [URL]
@@ -1729,7 +1789,16 @@ class UsersController < ApplicationController
     create_user
   end
 
-  BOOLEAN_PREFS = %i[manual_mark_as_read collapse_global_nav collapse_course_nav hide_dashcard_color_overlays release_notes_badge_disabled comment_library_suggestions_enabled elementary_dashboard_disabled default_to_block_editor].freeze
+  BOOLEAN_PREFS = %i[
+    manual_mark_as_read
+    collapse_global_nav
+    collapse_course_nav
+    hide_dashcard_color_overlays
+    release_notes_badge_disabled
+    comment_library_suggestions_enabled
+    elementary_dashboard_disabled
+    default_to_block_editor
+  ].freeze
 
   # @API Update user settings.
   # Update an existing user's settings.
@@ -2139,7 +2208,7 @@ class UsersController < ApplicationController
   # @argument user[avatar][token] [String]
   #   A unique representation of the avatar record to assign as the user's
   #   current avatar. This token can be obtained from the user avatars endpoint.
-  #   This supersedes the user [avatar] [url] argument, and if both are included
+  #   This supersedes the +user[avatar][url]+ argument, and if both are included
   #   the url will be ignored. Note: this is an internal representation and is
   #   subject to change without notice. It should be consumed with this api
   #   endpoint and used in the user update endpoint, and should not be
@@ -2887,7 +2956,7 @@ class UsersController < ApplicationController
   end
 
   # @API Get a users most recently graded submissions
-  #
+  # Returns a list of the user's most recently graded submissions.
   # @example_request
   #     curl https://<canvas>/api/v1/users/<user_id>/graded_submissions \
   #          -X POST \
@@ -2967,7 +3036,7 @@ class UsersController < ApplicationController
 
     # find last interactions
     last_comment_dates = SubmissionCommentInteraction.in_course_between(course, teacher.id, ids)
-    last_comment_dates.each do |(user_id, _author_id), date| # rubocop:disable Style/HashEachMethods
+    last_comment_dates.each do |(user_id, _author_id), date|
       next unless (student = data[user_id])
 
       student[:last_interaction] = [student[:last_interaction], date].compact.max
@@ -3435,5 +3504,51 @@ class UsersController < ApplicationController
         end_at_locale: datetime_string(course.conclude_at, :verbose, nil, true)
       }
     end
+  end
+
+  def fetch_courses_with_grades(user, observed_user = nil)
+    # Use the observed user if provided and it's a User object, otherwise use the current user
+    target_user = (observed_user.is_a?(User) ? observed_user : user)
+
+    # Return empty array if no target user
+    return [] unless target_user.is_a?(User)
+
+    # Get current enrollments for the user
+    enrollments = target_user.enrollments.current.preload(:course, :scores)
+
+    course_data = enrollments.map do |enrollment|
+      course = enrollment.course
+
+      # Get the grade data similar to how the GraphQL query does it
+      grades = enrollment.find_score(grading_period: nil)
+
+      # Determine display grade - prioritize override, then final, then current
+      display_grade = nil
+      display_grade_string = nil
+
+      if grades
+        if grades.override_score.present?
+          display_grade = grades.override_score
+          display_grade_string = grades.override_grade
+        elsif grades.final_score.present?
+          display_grade = grades.final_score
+          display_grade_string = grades.final_grade
+        elsif grades.current_score.present?
+          display_grade = grades.current_score
+          display_grade_string = grades.current_grade
+        end
+      end
+
+      {
+        courseId: course.id.to_s,
+        courseCode: course.course_code || "N/A",
+        courseName: course.name,
+        currentGrade: display_grade,
+        gradingScheme: display_grade_string.present? ? "letter" : "percentage",
+        lastUpdated: enrollment.updated_at.iso8601
+      }
+    end
+
+    course_data.compact
   end
 end

@@ -91,6 +91,7 @@ const ReviewModal = () => {
       onDismiss={handleClose}
       size="large"
       label={I18n.t('Review Evaluation')}
+      data-testid="reviewModal"
       shouldCloseOnDocumentClick
     >
       <Modal.Header>
@@ -115,7 +116,7 @@ const ReviewModal = () => {
                 <Text color="secondary">{formatDate(new Date(entry.entry_updated_at))}</Text>
               </FlexItem>
             </Flex>
-            <Button as="a" href={replyUrl} size="small">
+            <Button as="a" href={replyUrl} size="small" data-testid="seeReplyInContext">
               {I18n.t('See Reply in Context')}
             </Button>
           </Flex>
@@ -141,8 +142,10 @@ const ReviewModal = () => {
           <Pagination
             as="nav"
             variant="input"
-            labelNext="Next Page"
-            labelPrev="Previous Page"
+            labelNext={I18n.t('Next Review')}
+            labelPrev={I18n.t('Previous Review')}
+            labelFirst={I18n.t('First Review')}
+            labelLast={I18n.t('Last Review')}
             currentPage={currentPage}
             totalPageNumber={entries.length}
             onPageChange={handlePageChange}

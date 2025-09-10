@@ -667,7 +667,7 @@ class SubmissionsApiController < ApplicationController
   # Upload a file to a submission.
   #
   # This API endpoint is the first step in uploading a file to a submission as a student.
-  # See the {file:file_uploads.html File Upload Documentation} for details on the file upload workflow.
+  # See the {file:file.file_uploads.html File Upload Documentation} for details on the file upload workflow.
   #
   # The final step of the file upload workflow will return the attachment data,
   # including the new file id. The caller can then POST to submit the
@@ -1164,13 +1164,19 @@ class SubmissionsApiController < ApplicationController
 
   # @API List gradeable students
   #
-  # A paginated list of students eligible to submit the assignment. The caller must have permission to view grades.
+  # A paginated list of gradeable students for the assignment. The caller must have permission to view grades.
   #
   # If anonymous grading is enabled for the current assignment and the allow_new_anonymous_id parameter is passed,
   # the returned data will not include any values identifying the student, but will instead include an
   # assignment-specific anonymous ID for each student.
   #
   # Section-limited instructors will only see students in their own sections.
+  #
+  # @argument sort [String, "name"]
+  #   Sort results by this field.
+  #
+  # @argument order [String, "asc"|"desc"]
+  #   The sorting order. Defaults to 'asc'.
   #
   # @returns [UserDisplay] if anonymous grading is not enabled for the assignment or if the
   #   allow_new_anonymous_id parameter is not true
@@ -1187,7 +1193,20 @@ class SubmissionsApiController < ApplicationController
 
       student_scope = context.students_visible_to(@current_user, include: :inactive)
       submission_scope = @assignment.submissions.except(:preload).where(user_id: student_scope)
-                                    .order(can_view_student_names ? :user_id : :anonymous_id)
+
+      if params[:sort] == "name"
+        order = (params[:order].to_s.downcase == "desc") ? "DESC" : "ASC"
+        if can_view_student_names
+          order_clause = User.sortable_name_order_by_clause("users")
+          order_clause = "#{order_clause} #{order}"
+          submission_scope = submission_scope.joins(:user).order(Arel.sql(order_clause))
+        else
+          # For anonymous grading, we can't sort by name, so fall back to anonymous_id
+          submission_scope = submission_scope.order("anonymous_id #{order}")
+        end
+      else
+        submission_scope = submission_scope.order(can_view_student_names ? :user_id : :anonymous_id)
+      end
       submission_scope = submission_scope.preload(:user) if can_view_student_names
       if (include_pg = includes.include?("provisional_grades"))
         render_unauthorized_action and return unless @assignment.permits_moderation?(@current_user)
@@ -1567,6 +1586,10 @@ class SubmissionsApiController < ApplicationController
   # @argument grouped [Boolean]
   #   If this argument is true, the response will take into account student groups.
   #
+  # @argument include_deactivated [Boolean]
+  #   If this argument is true, the response will include deactivated students in the summary
+  #   (defaults to false).
+  #
   # @example_response
   #   {
   #     "graded": 5,
@@ -1578,6 +1601,12 @@ class SubmissionsApiController < ApplicationController
       @assignment = api_find(@context.assignments.active, params[:assignment_id])
       student_ids = if should_group?
                       @assignment.representatives(user: @current_user).map(&:id)
+                    elsif include_deactivated_students_in_summary?
+                      @context.students_visible_to(@current_user, include: :inactive)
+                              .merge(Enrollment.not_fake)
+                              .where(enrollments: { workflow_state: %i[active inactive] })
+                              .distinct
+                              .pluck(:id)
                     else
                       student_scope = @context.students_visible_to(@current_user)
                                               .where("enrollments.type<>'StudentViewEnrollment' AND enrollments.workflow_state = 'active'").distinct
@@ -1607,6 +1636,10 @@ class SubmissionsApiController < ApplicationController
   end
 
   private
+
+  def include_deactivated_students_in_summary?
+    value_to_boolean(params[:include_deactivated])
+  end
 
   def change_topic_read_state(new_state)
     @assignment = api_find(@context.assignments.active, params[:assignment_id])

@@ -54,7 +54,7 @@ describe GraphQLHelpers::AutoGradeEligibilityHelper do
 
         allow(CedarClient).to receive(:enabled?).and_return(false)
         issues = described_class.validate_assignment(assignment:)
-        expect(issues).to include("Grading Assistance is not available right now.")
+        expect(issues).to eq({ level: "error", message: "Grading assistance is not available right now." })
       end
     end
 
@@ -62,7 +62,7 @@ describe GraphQLHelpers::AutoGradeEligibilityHelper do
       it "returns a missing rubric error" do
         allow(CedarClient).to receive(:enabled?).and_return(true)
         issues = described_class.validate_assignment(assignment:)
-        expect(issues).to include("No rubric is attached to this assignment.")
+        expect(issues).to eq({ level: "error", message: "No rubric is attached to this assignment." })
       end
     end
 
@@ -85,7 +85,7 @@ describe GraphQLHelpers::AutoGradeEligibilityHelper do
         expect(assignment.rubric_association.rubric).to eq(rubric)
 
         issues = described_class.validate_assignment(assignment:)
-        expect(issues).to include("Rubric is missing rating description.")
+        expect(issues).to eq({ level: "error", message: "Rubric is missing rating description." })
       end
     end
   end
@@ -108,7 +108,7 @@ describe GraphQLHelpers::AutoGradeEligibilityHelper do
           attachments: []
         )
         issues = described_class.validate_submission(submission:)
-        expect(issues).to be_empty
+        expect(issues).to be_nil
       end
     end
 
@@ -122,7 +122,7 @@ describe GraphQLHelpers::AutoGradeEligibilityHelper do
           attachments: []
         )
         issues = described_class.validate_submission(submission:)
-        expect(issues).to include("No essay submission found.")
+        expect(issues).to eq({ level: "error", message: "No essay submission found." })
       end
     end
 
@@ -135,8 +135,9 @@ describe GraphQLHelpers::AutoGradeEligibilityHelper do
           submission_type: "online_text_entry",
           attachments: []
         )
+        allow(submission).to receive(:word_count).and_return(nil)
         issues = described_class.validate_submission(submission:)
-        expect(issues).to include("Submission must be at least 5 words.")
+        expect(issues).to eq({ level: "error", message: "Submission must be at least 5 words." })
       end
     end
 
@@ -146,16 +147,16 @@ describe GraphQLHelpers::AutoGradeEligibilityHelper do
           user: @student,
           assignment:,
           body: "This is a valid essay submission.",
-          submission_type: "online_upload",
+          submission_type: "online_url",
           attachments: []
         )
         issues = described_class.validate_submission(submission:)
-        expect(issues).to include("Submission must be a text entry type.")
+        expect(issues).to eq({ level: "error", message: "Submission must be a text entry type or file upload." })
       end
     end
 
     context "when word count is null" do
-      it "returns missing submission error like this" do
+      it "returns submission must be at least 5 words." do
         submission = submission_model(
           user: @student,
           assignment: @assignment,
@@ -165,45 +166,60 @@ describe GraphQLHelpers::AutoGradeEligibilityHelper do
         )
         allow(submission).to receive(:word_count).and_return(nil)
         issues = described_class.validate_submission(submission:)
-        expect(issues).to include("No essay submission found.")
+        expect(issues).to eq({ level: "error", message: "Submission must be at least 5 words." })
       end
     end
 
-    context "when submission contains attachments" do
-      it "returns attachment error" do
+    context "when submission contains attachments with invalid mime type" do
+      it "returns file type error" do
+        Account.site_admin.enable_feature!(:grading_assistance_file_uploads)
         submission = submission_model(
           user: @student,
           assignment:,
-          body: "This is a valid essay.",
-          submission_type: "online_text_entry",
-          attachments: []
-        )
-
-        fake_attachment = double("Attachment", id: 123, context: assignment, recently_created?: true)
-        allow(submission).to receive(:attachments).and_return([fake_attachment])
-
-        issues = described_class.validate_submission(submission:)
-        expect(issues).to include("Submission contains file attachments.")
-      end
-    end
-
-    context "when submission has multiple issues" do
-      it "returns all applicable issues" do
-        submission = submission_model(
-          user: @student,
-          assignment:,
-          body: "",
           submission_type: "online_upload",
           attachments: []
         )
 
-        fake_attachment = double("Attachment", id: 123, context: assignment, recently_created?: true)
-        allow(submission).to receive_messages(word_count: nil, attachments: [fake_attachment])
+        bad_attachment = instance_double(Attachment, mimetype: "text/plain")
+        allow(submission).to receive_messages(attachments: [bad_attachment], extract_text_from_upload?: true, attachment_contains_images: false, word_count: 50)
 
         issues = described_class.validate_submission(submission:)
+        expect(issues).to eq({ level: "error", message: "Only PDF and DOCX files are supported." })
+      end
 
-        expect(issues).to include("Submission must be a text entry type.")
-        expect(issues).to include("Submission contains file attachments.")
+      it "returns file uploads disabled error when feature flag is off" do
+        Account.site_admin.disable_feature!(:grading_assistance_file_uploads)
+        submission = submission_model(
+          user: @student,
+          assignment:,
+          submission_type: "online_upload",
+          attachments: []
+        )
+
+        bad_attachment = instance_double(Attachment, mimetype: "text/plain")
+        allow(submission).to receive_messages(attachments: [bad_attachment], extract_text_from_upload?: true, attachment_contains_images: false, word_count: 50)
+
+        issues = described_class.validate_submission(submission:)
+        expect(issues).to eq({ level: "error", message: "Grading assistance is disabled for file uploads." })
+      end
+    end
+
+    context "when submission contains PDF attachments images" do
+      it "returns there are images embedded in the file that can not be parsed" do
+        Account.site_admin.enable_feature!(:grading_assistance_file_uploads)
+        submission = submission_model(
+          user: @student,
+          assignment:,
+          submission_type: "online_upload",
+          attachments: []
+        )
+
+        bad_attachment = instance_double(Attachment, mimetype: "application/pdf")
+        allow(submission).to receive_messages(attachments: [bad_attachment], extract_text_from_upload?: true, attachment_contains_images: true, word_count: 50)
+        allow(submission).to receive(:contains_images).and_return(true)
+
+        issues = described_class.validate_submission(submission:)
+        expect(issues).to eq({ level: "warning", message: "Please note that AI Grading Assistance for this submission will ignore any embedded images and only evaluate the text portion of the submission." })
       end
     end
 
@@ -221,7 +237,7 @@ describe GraphQLHelpers::AutoGradeEligibilityHelper do
         allow(submission).to receive(:attempt).and_return(0)
 
         issues = described_class.validate_submission(submission:)
-        expect(issues).to include("No essay submission found.")
+        expect(issues).to eq({ level: "error", message: "No essay submission found." })
       end
     end
   end

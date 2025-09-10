@@ -131,7 +131,7 @@ module DatesOverridable
 
   def self.preload_overrides(learning_objects)
     assignment_ids, quiz_ids, discussion_topic_ids, wiki_page_ids = learning_objects.each_with_object([[], [], [], []]) do |lo, (a_ids, q_ids, d_ids, w_ids)|
-      a_ids << lo.id if lo.is_a?(Assignment)
+      a_ids << lo.id if lo.is_a?(Assignment) || lo.is_a?(SubAssignment)
       q_ids << lo.id if lo.is_a?(Quizzes::Quiz)
       d_ids << lo.id if lo.is_a?(DiscussionTopic)
       w_ids << lo.id if lo.is_a?(WikiPage)
@@ -178,8 +178,9 @@ module DatesOverridable
   end
 
   def self.preload_module_ids(learning_objects)
-    assignments, lo_quizzes, lo_discussions, lo_wiki_pages = learning_objects.each_with_object([[], [], [], []]) do |lo, (a, q, d, w)|
+    assignments, sub_assignments, lo_quizzes, lo_discussions, lo_wiki_pages = learning_objects.each_with_object([[], [], [], [], []]) do |lo, (a, sa, q, d, w)|
       a << lo if lo.is_a?(AbstractAssignment)
+      sa << lo if lo.is_a?(SubAssignment)
       q << lo if lo.is_a?(Quizzes::Quiz)
       d << lo if lo.is_a?(DiscussionTopic)
       w << lo if lo.is_a?(WikiPage)
@@ -187,7 +188,9 @@ module DatesOverridable
     quizzes_with_assignments = Quizzes::Quiz.where(assignment_id: assignments)
     quizzes = lo_quizzes + quizzes_with_assignments
     discussions_with_assignments = DiscussionTopic.where(assignment_id: assignments)
-    discussion_topics = lo_discussions + discussions_with_assignments
+    parent_assignment_ids = sub_assignments.pluck(:parent_assignment_id).uniq
+    discussions_with_sub_assignments = DiscussionTopic.where(assignment_id: parent_assignment_ids)
+    discussion_topics = lo_discussions + discussions_with_assignments + discussions_with_sub_assignments
     pages_with_assignments = WikiPage.where(assignment_id: assignments)
     wiki_pages = lo_wiki_pages + pages_with_assignments
     tags_scope = ContentTag.not_deleted.where(tag_type: "context_module")
@@ -201,6 +204,11 @@ module DatesOverridable
     quiz_ids_by_assignment_ids = quizzes_with_assignments.index_by(&:assignment_id).transform_values(&:id)
     discussion_ids_by_assignment_ids = discussions_with_assignments.index_by(&:assignment_id).transform_values(&:id)
     page_ids_by_assignment_ids = pages_with_assignments.index_by(&:assignment_id).transform_values(&:id)
+
+    sub_assignments.each do |sub_assignment|
+      discussion = discussions_with_sub_assignments.find { |d| d.assignment_id == sub_assignment.parent_assignment_id }
+      discussion_ids_by_assignment_ids[sub_assignment.id] = discussion.id if discussion
+    end
 
     grouped_mids = module_ids.group_by { |m| [m[0], m[1]] }
     grouped_mids.default = []
@@ -226,10 +234,11 @@ module DatesOverridable
   end
 
   def self.preload_module_overrides(learning_objects)
-    all_module_ids = learning_objects.map(&:module_ids).flatten.uniq
+    # Use preloaded module IDs instead of calling module_ids to avoid N+1 queries
+    all_module_ids = learning_objects.map(&:preloaded_module_ids).flatten.uniq
     all_module_overrides = AssignmentOverride.active.where(context_module_id: all_module_ids)
     learning_objects.each do |lo|
-      lo.preloaded_module_overrides = all_module_overrides.select { |ao| lo.module_ids.include?(ao.context_module_id) }
+      lo.preloaded_module_overrides = all_module_overrides.select { |ao| lo.preloaded_module_ids.include?(ao.context_module_id) }
     end
   end
 
@@ -395,111 +404,6 @@ module DatesOverridable
     hash
   end
 
-  def get_overridden_assignees(assignment_overrides = [], user = nil)
-    # return a list of any duplicate ids for each type (student, section, group)
-    section_ids = assignment_overrides&.select { |override| override.set_type == "CourseSection" }&.map(&:set_id)
-    group_ids = assignment_overrides&.select { |override| override.set_type == "Group" }&.map(&:set_id)
-    student_ids = assignment_overrides&.select { |override| override.set_type == "ADHOC" }&.map do |override|
-      get_student_ids(override, assignment_overrides, user)
-    end
-    student_ids.flatten!
-
-    duplicate_section_ids = section_ids.tally.select { |_, count| count > 1 }.keys
-    duplicate_group_ids = group_ids.tally.select { |_, count| count > 1 }.keys
-    duplicate_student_ids = student_ids.tally.select { |_, count| count > 1 }.keys
-
-    overridden_targets = {
-      sections: duplicate_section_ids,
-      groups: duplicate_group_ids,
-      students: duplicate_student_ids
-    }
-
-    overridden_targets || []
-  end
-
-  def get_student_ids(override, assignment_overrides, user)
-    visible_users_ids = AssignmentOverride.visible_enrollments_for(assignment_overrides.compact, user).select(:user_id)
-    if override.preloaded_student_ids
-      override.preloaded_student_ids
-    elsif visible_users_ids.present?
-      override.assignment_override_students.where(user_id: visible_users_ids).pluck(:user_id)
-    else
-      override.assignment_override_students.pluck(:user_id)
-    end
-  end
-
-  def merge_base_with_course(all_dates)
-    base_override_index = all_dates.find_index { |override| override[:base] }
-    course_override_index = all_dates.find_index do |o|
-      override = o[:override]
-      override.is_a?(AssignmentOverride) && override.set_type == "Course"
-    end
-    if !base_override_index.nil? && !course_override_index.nil?
-      all_dates.delete_at(base_override_index)
-      all_dates[course_override_index][:title] = (all_dates.length > 1) ? "Everyone Else" : "Everyone"
-    end
-  end
-
-  def formatted_dates_hash_visible_to(user, include_all_dates: false)
-    # All overrides that could contain a Hash or an AssignmentOverride.
-    # Everyone option is represented in a Hash
-    # all other override types should be an AssignmentOverride.
-    all_dates = include_all_dates ? all_due_dates : all_dates_visible_to(user)
-
-    unless all_dates
-      return [due_date_hash]
-    end
-
-    assignment_overrides = all_dates.filter_map { |o| o[:override].presence }
-
-    merge_base_with_course(all_dates)
-    overridden_targets = get_overridden_assignees(assignment_overrides, user)
-    everyone_override_ids = []
-    section_override_ids = []
-    student_ids = []
-    result = []
-    all_dates.each do |o|
-      override = o[:override] || o
-      next if override[:unassign_item]
-
-      context_module_id = override[:context_module_id]
-      set_id = override[:set_id]
-
-      case override[:set_type]
-      when "CourseSection"
-        next if context_module_id && overridden_targets[:sections]&.include?(set_id)
-
-        section_override_ids << set_id
-      when "Group"
-        next if context_module_id && overridden_targets[:groups]&.include?(set_id)
-      when "ADHOC"
-        student_ids = get_student_ids(override, assignment_overrides, user)
-        overridden_students = context_module_id && !!overridden_targets[:students].intersect?(student_ids)
-        next if overridden_students
-      end
-
-      if override[:set_type] == "Course" || (override.is_a?(Hash) && override[:base])
-        everyone_override_ids << override[:id]
-      end
-
-      new_result = o.slice(:id, :due_at, :unlock_at, :lock_at, :title, :base, :set_type, :set_id)
-      if new_result[:set_type] == "ADHOC"
-        new_result[:set_id] = student_ids
-      end
-      result << new_result
-    end
-
-    # If all sections has overrides, remove the 'everyone' option
-    if context.is_a?(Course) && section_override_ids.length == context.active_course_sections.count
-      result.reject! { |o| everyone_override_ids.include?(o[:id]) }
-    end
-
-    result.sort_by do |date|
-      due_at = date[:due_at]
-      [due_at.present? ? CanvasSort::First : CanvasSort::Last, due_at.presence || CanvasSort::First]
-    end
-  end
-
   def merge_overrides_by_date(overrides)
     result = {}
 
@@ -514,22 +418,132 @@ module DatesOverridable
           options: []
         }
       end
-      override_option = case override[:set_type]
-                        when "CourseSection"
-                          ["section-#{override[:set_id]}"]
-                        when "Group"
-                          ["group-#{override[:set_id]}"]
-                        when "ADHOC"
-                          override[:set_id]&.map { |id| "student-#{id}" }
-                        when "Noop"
-                          ["mastery_paths"]
-                        else
-                          ["everyone"]
-                        end
-      result[key][:options].concat(override_option) unless override_option.nil?
+
+      result[key][:options] << if override[:set_type] == "ADHOC"
+                                 override[:title]
+                               else
+                                 override[:set_type]
+                               end
     end
 
     result.values
+  end
+
+  def get_overridden_assignees(assignment_overrides = [], visible_users_ids = nil)
+    # return a list of any duplicate ids for each type (student, section, group)
+    section_ids = assignment_overrides&.select { |override| override.set_type == "CourseSection" }&.map(&:set_id)
+    group_ids = assignment_overrides&.select { |override| override.set_type == "Group" }&.map(&:set_id)
+    student_ids = assignment_overrides&.select { |override| override.set_type == "ADHOC" }&.map do |override|
+      get_student_ids(override, visible_users_ids)
+    end
+    student_ids.flatten!
+
+    duplicate_section_ids = section_ids.tally.select { |_, count| count > 1 }.keys
+    duplicate_group_ids = group_ids.tally.select { |_, count| count > 1 }.keys
+    duplicate_student_ids = student_ids.tally.select { |_, count| count > 1 }.keys
+
+    if duplicate_section_ids.empty? && duplicate_group_ids.empty? && duplicate_student_ids.empty?
+      return {}
+    end
+
+    {
+      sections: duplicate_section_ids,
+      groups: duplicate_group_ids,
+      students: duplicate_student_ids
+    }
+  end
+
+  def get_student_ids(override, visible_users_ids = nil)
+    if override.preloaded_student_ids
+      override.preloaded_student_ids
+    elsif visible_users_ids.present?
+      override.assignment_override_students.where(user_id: visible_users_ids).pluck(:user_id)
+    else
+      override.assignment_override_students.pluck(:user_id)
+    end
+  end
+
+  def dates_hash_visible_to(user, include_all_dates: false)
+    all_dates = include_all_dates ? all_due_dates : all_dates_visible_to(user)
+    return [due_date_hash] unless all_dates
+
+    assignment_overrides = all_dates.filter_map { |o| o[:override].presence }
+    # only need to check for overridden assignees if there are module overrides
+    visible_users_ids, overridden_targets = if assignment_overrides.any?(&:context_module_id)
+                                              user_ids = AssignmentOverride.visible_enrollments_for(assignment_overrides.compact, user).select(:user_id)
+                                              duplicate_overrides = get_overridden_assignees(assignment_overrides, user_ids)
+                                              [user_ids, duplicate_overrides]
+                                            end
+
+    everyone_overrides = []
+    section_override_ids = []
+    result = []
+
+    # remove any overridden module overrides or unassigned overrides
+    all_dates.each do |o|
+      override = o[:override] || o
+      next if override[:unassign_item]
+
+      set_id = override[:set_id]
+
+      if override[:context_module_id]
+        case override[:set_type]
+        when "CourseSection"
+          next if overridden_targets[:sections]&.include?(set_id)
+        when "Group"
+          next if overridden_targets[:groups]&.include?(set_id)
+        when "ADHOC"
+          student_ids = get_student_ids(override, visible_users_ids)
+          if overridden_targets[:students].present?
+            student_ids -= overridden_targets[:students]
+            next if student_ids.empty?
+          end
+          o[:title] = "#{student_ids.length} students" if student_ids.present?
+        end
+      end
+
+      if override[:set_type] == "CourseSection"
+        section_override_ids << set_id
+      end
+
+      if override[:set_type] == "Course" || (override.is_a?(Hash) && override[:base])
+        everyone_overrides << o
+        next
+      end
+
+      new_result = o.slice(:id, :due_at, :unlock_at, :lock_at, :title, :base, :set_type, :set_id)
+      result << new_result
+    end
+
+    # if all sections have overrides, do not include the 'everyone' option
+    active_sections_count = context.active_course_sections.size
+
+    include_everyone =
+      if active_sections_count.positive?
+        !everyone_overrides.empty? &&
+          !(context.is_a?(Course) && section_override_ids.length == active_sections_count)
+      else
+        true
+      end
+
+    if include_everyone
+      # if there is a course override and a base override, remove the base override
+      if everyone_overrides.length > 1
+        everyone_overrides.reject! { |o| o[:base] }
+      end
+
+      everyone_override = everyone_overrides.first
+      everyone_override[:title] = result.empty? ? "Everyone" : "Everyone else"
+
+      result << everyone_override.slice(
+        :id, :due_at, :unlock_at, :lock_at, :title, :base, :set_type, :set_id
+      )
+    end
+
+    result.sort_by do |date|
+      due_at = date[:due_at]
+      [due_at.present? ? CanvasSort::First : CanvasSort::Last, due_at.presence || CanvasSort::First]
+    end
   end
 
   def base_due_date_hash

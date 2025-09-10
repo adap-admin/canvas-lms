@@ -108,8 +108,10 @@ module AccountReports
 
   def self.generate_report(account_report, attempt: 1)
     account_report.capture_job_id
-    account_report.update(workflow_state: "running", start_at: Time.zone.now)
     begin
+      raise ReportHelper::ReportStopped if account_report.stopped?
+
+      account_report.update(workflow_state: "running", start_at: Time.zone.now)
       I18n.with_locale(account_report.parameters["locale"]) do
         REPORTS[account_report.report_type].proc.call(account_report)
       end
@@ -219,14 +221,16 @@ module AccountReports
         attachment.display_name = filename
         attachment.filename = filename
         attachment.user = account_report.user
-        attachment.save!
+        Attachment.skip_touch_context { attachment.save! }
       else
-        attachment = account_report.account.attachments.create!(
-          uploaded_data: data,
-          display_name: filename,
-          filename:,
-          user: account_report.user
-        )
+        Attachment.skip_touch_context do
+          attachment = account_report.account.attachments.create!(
+            uploaded_data: data,
+            display_name: filename,
+            filename:,
+            user: account_report.user
+          )
+        end
       end
     end
     account_report.attachment = attachment

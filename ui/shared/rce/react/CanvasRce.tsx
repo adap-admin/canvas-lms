@@ -53,6 +53,8 @@ const CanvasRce = forwardRef(function CanvasRce(
     onInit,
     resourceType,
     resourceId,
+    flashAlertTimeout,
+    features,
     ...rest
   } = props
 
@@ -60,19 +62,22 @@ const CanvasRce = forwardRef(function CanvasRce(
   const [tinymceConfig] = useState(() => {
     // tinymce is a global by now via import of CanvasRce importing tinyRCE
     const editorConfig = new EditorConfig(tinymce, window.INST, textareaId)
-    const config = {...editorConfig.defaultConfig(), ...editorOptions}
+    const config = {...editorConfig.defaultConfig(), ...(editorOptions ?? {})}
     if (editorOptions?.init_instance_callback) {
       // @ts-expect-error
       config.init_instance_callback = createChainedFunction(
         config.init_instance_callback,
-        editorOptions?.init_instance_callback,
+        editorOptions.init_instance_callback,
       )
     }
     return config
   })
   const [autosave_] = useState<RCEPropTypes['autosave']>({
-    enabled: props.autosave,
-    interval: Number.isNaN(ENV.rce_auto_save_max_age_ms) ? 3600000 : ENV.rce_auto_save_max_age_ms,
+    enabled: autosave ?? true,
+    maxAge:
+      Number.isNaN(ENV.rce_auto_save_max_age_ms) || ENV.rce_auto_save_max_age_ms === undefined
+        ? 3600000
+        : ENV.rce_auto_save_max_age_ms,
   })
   const [refCreated, setRefCreated] = useState<Element | null>(null)
 
@@ -121,21 +126,23 @@ const CanvasRce = forwardRef(function CanvasRce(
       liveRegion={() => document.getElementById('flash_screenreader_holder')}
       // @ts-expect-error
       ltiTools={window.INST?.editorButtons}
-      maxInitRenderedRCEs={props.maxInitRenderedRCEs}
-      mirroredAttrs={mirroredAttrs}
-      readOnly={readOnly}
-      textareaClassName={textareaClassName}
+      maxInitRenderedRCEs={props.maxInitRenderedRCEs ?? -1}
+      mirroredAttrs={mirroredAttrs ?? {}}
+      readOnly={readOnly ?? false}
+      textareaClassName={textareaClassName ?? 'input-block-level'}
       textareaId={textareaId}
       height={height}
       // @ts-expect-error
       rcsProps={RCSProps}
-      onFocus={onFocus}
-      onBlur={onBlur}
-      onContentChange={onContentChange}
-      onInit={onInit}
+      onFocus={onFocus ?? (() => {})}
+      onBlur={onBlur ?? (() => {})}
+      onContentChange={onContentChange ?? (() => {})}
+      onInit={onInit ?? (() => {})}
       use_rce_icon_maker={shouldUseFeature(Feature.IconMaker, window.ENV)}
       resourceType={resourceType}
       resourceId={resourceId}
+      flashAlertTimeout={flashAlertTimeout ?? ENV?.flashAlertTimeout ?? 10000}
+      features={features ?? window.ENV?.FEATURES ?? {}}
       // @ts-expect-error
       ai_text_tools={window.ENV?.RICH_CONTENT_AI_TEXT_TOOLS}
       externalToolsConfig={{
@@ -219,7 +226,7 @@ export interface CanvasRcePropTypes {
   timezone?: string
 
   onFocus?: (rceWrapper: RCEWrapper) => void
-  onBlur: (event: React.FocusEvent<HTMLElement>) => void
+  onBlur?: (event: React.FocusEvent<HTMLElement>) => void
   onInit?: (tinymce_editor: Editor) => void
 
   /**
@@ -242,23 +249,5 @@ export interface CanvasRcePropTypes {
    */
   [key: string]: any
 }
-
-const defaultProps: Partial<CanvasRcePropTypes> = {
-  autosave: true,
-  editorOptions: {},
-  maxInitRenderedRCEs: -1,
-  mirroredAttrs: {},
-  readOnly: false,
-  textareaClassName: 'input-block-level',
-  features: ENV?.FEATURES || {},
-  flashAlertTimeout: ENV?.flashAlertTimeout || 10000,
-  timezone: ENV?.TIMEZONE,
-  onFocus: () => {},
-  onBlur: () => {},
-  onContentChange: () => {},
-  onInit: () => {},
-}
-
-CanvasRce.defaultProps = defaultProps
 
 export default CanvasRce

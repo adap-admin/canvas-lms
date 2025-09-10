@@ -17,10 +17,10 @@
 # You should have received a copy of the GNU Affero General Public License along
 # with this program. If not, see <http://www.gnu.org/licenses/>.
 
-require "spec_helper"
 require_relative "rule_test_helper"
+require_relative "../../../../app/models/accessibility/rules/img_alt_rule_helper"
 
-RSpec.describe "ImgAltRule", type: :feature do
+describe Accessibility::Rules::ImgAltRule do
   include RuleTestHelper
 
   context "when testing image alt text" do
@@ -47,6 +47,49 @@ RSpec.describe "ImgAltRule", type: :feature do
         expect(assignment_issues.first[:data][:id]).to include("assignment-456")
         expect(file_issues.first[:data][:id]).to include("file-789")
       end
+    end
+  end
+
+  context "when fixing image alt text" do
+    it "updates the alt text of an image" do
+      input_html = '<div><img id="test-element" src="image.jpg" alt=""></div>'
+      fixed_html = fix_issue(:img_alt, input_html, './/img[@id="test-element"]', "Descriptive alt text")
+
+      expect(fixed_html).to include('<img id="test-element" src="image.jpg" alt="Descriptive alt text">')
+    end
+  end
+
+  context "when generating form for image alt text" do
+    it "returns a TextInputWithCheckboxField with correct configuration" do
+      input_html = '<div><img src="image.jpg"></div>'
+      elem = Nokogiri::HTML.fragment(input_html).css("img").first
+      form = Accessibility::Rules::ImgAltRule.new.form(elem)
+
+      expect(form).to be_a(Accessibility::Forms::TextInputWithCheckboxField)
+      expect(form.value).to eq("")
+    end
+  end
+
+  context "when generating alt text automatically" do
+    it "calls ImgAltRuleHelper and returns generated text" do
+      # Create HTML with an image that has a source
+      input_html = '<figure><img src="https://example.com/image.jpg" class="hero-image" width="500" height="300"><figcaption>Beautiful scenery</figcaption></figure>'
+      document = Nokogiri::HTML.fragment(input_html)
+      extend_nokogiri_with_dom_adapter(document) # Using method from RuleTestHelper
+      img_element = document.at_css("img")
+
+      # Mock ImgAltRuleHelper to verify the call but still use a controlled return value
+      helper_class = Accessibility::Rules::ImgAltRuleHelper
+      generated_alt = "A beautiful landscape with mountains"
+      expect(helper_class).to receive(:generate_alt_text)
+        .with("https://example.com/image.jpg")
+        .and_return(generated_alt)
+
+      # Call the method with our image element
+      result = Accessibility::Rules::ImgAltRule.new.generate_fix(img_element)
+
+      # Verify the result is what our mock returned
+      expect(result).to eq(generated_alt)
     end
   end
 end

@@ -18,8 +18,8 @@
 
 import * as React from 'react'
 import {useOutletContext, Link as RouterLink} from 'react-router-dom'
-import {ToolDetailsOutletContext} from '../ToolDetails'
-import {View, ViewProps} from '@instructure/ui-view'
+import type {ToolDetailsOutletContext} from '../ToolDetails'
+import {View, type ViewProps} from '@instructure/ui-view'
 import {useScope as createI18nScope} from '@canvas/i18n'
 import {Button} from '@instructure/ui-buttons'
 import {Heading} from '@instructure/ui-heading'
@@ -27,7 +27,7 @@ import {Tooltip} from '@instructure/ui-tooltip'
 import {IconCopyLine, IconRefreshLine} from '@instructure/ui-icons'
 import {Text} from '@instructure/ui-text'
 import {Flex} from '@instructure/ui-flex'
-import {Spacing} from '@instructure/emotion'
+import type {Spacing} from '@instructure/emotion'
 import {i18nLtiScope} from '@canvas/lti/model/i18nLtiScope'
 import {i18nLtiPrivacyLevel} from '../../../model/i18nLtiPrivacyLevel'
 import {i18nLtiPlacement} from '../../../model/i18nLtiPlacement'
@@ -35,14 +35,14 @@ import {DefaultLtiPrivacyLevel} from '../../../model/LtiPrivacyLevel'
 import {isLtiPlacementWithDefaultIcon, isLtiPlacementWithIcon} from '../../../model/LtiPlacement'
 import {ltiToolDefaultIconUrl} from '../../../model/ltiToolIcons'
 import {ToolConfigurationFooter} from './ToolConfigurationFooter'
-import {isForcedOn} from '../../../model/LtiRegistration'
 import {showFlashAlert} from '@canvas/alerts/react/FlashAlert'
 import {showConfirmationDialog} from '@canvas/feature-flags/react/ConfirmationDialog'
 import {
-  resetLtiRegistration,
+  useResetLtiRegistration,
   fetchLtiRegistrationWithLegacyConfig,
 } from '../../../api/registrations'
 import {isSuccessful} from '../../../../common/lib/apiResult/ApiResult'
+import {PlacementInfoTooltip} from '../../../components/PlacementInfoTooltip'
 
 const I18n = createI18nScope('lti_registrations')
 
@@ -92,7 +92,8 @@ const SubSection = ({
 }
 
 export const ToolConfigurationView = () => {
-  const {registration, refreshRegistration} = useOutletContext<ToolDetailsOutletContext>()
+  const {registration} = useOutletContext<ToolDetailsOutletContext>()
+  const mutation = useResetLtiRegistration()
 
   const customFields = Object.entries(registration.overlaid_configuration.custom_fields || {})
   const redirectUris = registration.overlaid_configuration.redirect_uris || []
@@ -105,10 +106,6 @@ export const ToolConfigurationView = () => {
   )
 
   const [tooltipShowing, setTooltipShowing] = React.useState(false)
-  const resetAppConfiguration = async () => {
-    const result = await resetLtiRegistration(registration.account_id, registration.id)
-    await refreshRegistration()
-  }
 
   const canRestoreDefault = !registration.inherited
 
@@ -126,10 +123,13 @@ export const ToolConfigurationView = () => {
       })
 
       if (confirmed) {
-        resetAppConfiguration()
+        await mutation.mutateAsync({
+          ltiRegistrationId: registration.id,
+          accountId: registration.account_id,
+        })
       }
     },
-    [],
+    [mutation, registration.account_id, registration.id],
   )
 
   const handleCopyJsonConfig = React.useCallback(
@@ -233,14 +233,14 @@ export const ToolConfigurationView = () => {
       ) : null}
 
       <Section title={I18n.t('Permissions')}>
-        <Flex direction="column" data-testid="permissions">
+        <Flex direction="column" data-testid="permissions" gap="xx-small">
           {registration.overlaid_configuration.scopes.length === 0 ? (
             <Text fontStyle="italic">{I18n.t('This app has no permissions configured.')}</Text>
           ) : (
             registration.overlaid_configuration.scopes.map(scope => (
-              <Text key={scope} as="div">
-                {i18nLtiScope(scope)}
-              </Text>
+              <Flex.Item key={scope}>
+                <Text as="div">{i18nLtiScope(scope)}</Text>
+              </Flex.Item>
             ))
           )}
         </Flex>
@@ -253,36 +253,47 @@ export const ToolConfigurationView = () => {
       </Section>
 
       <Section title={I18n.t('Placements')}>
-        <Flex direction="column">
+        <Flex direction="column" gap="xx-small">
           {enabledPlacements.length === 0 ? (
             <Text fontStyle="italic">{I18n.t('No placements enabled.')}</Text>
           ) : (
-            enabledPlacements.map((p, i) => <Text key={i}>{i18nLtiPlacement(p.placement)}</Text>)
+            enabledPlacements.map((p, i) => (
+              <Flex.Item key={p.placement}>
+                <Flex gap="x-small">
+                  <Flex.Item>
+                    <Text key={i}>{i18nLtiPlacement(p.placement)}</Text>
+                  </Flex.Item>
+                  <Flex.Item>
+                    <PlacementInfoTooltip placement={p.placement} />
+                  </Flex.Item>
+                </Flex>
+              </Flex.Item>
+            ))
           )}
         </Flex>
       </Section>
 
       <Section title={I18n.t('Administration Nickname and Description')}>
-        <Flex direction="row" alignItems="end" margin="small 0 0">
+        <Flex direction="row" alignItems="center" margin="small 0 0">
           <Flex.Item margin="0 xx-small 0 0">
             <Text weight="bold">{I18n.t('Administration Nickname:')}</Text>
           </Flex.Item>
-          <Flex.Item>
+          <Flex.Item shouldShrink>
             {registration.admin_nickname ? (
-              <Text>{registration.admin_nickname}</Text>
+              <Text wrap="break-word">{registration.admin_nickname}</Text>
             ) : (
               <Text fontStyle="italic">{I18n.t('No nickname')}</Text>
             )}
           </Flex.Item>
         </Flex>
 
-        <Flex direction="row" alignItems="end" margin="small 0 0">
+        <Flex direction="column" alignItems="start" margin="small 0 0">
           <Flex.Item margin="0 xx-small 0 0">
             <Text weight="bold">{I18n.t('Description:')}</Text>
           </Flex.Item>
-          <Flex.Item>
+          <Flex.Item shouldShrink>
             {registration.overlaid_configuration.description ? (
-              <Text>{registration.overlaid_configuration.description}</Text>
+              <Text wrap="break-word">{registration.overlaid_configuration.description}</Text>
             ) : (
               <Text fontStyle="italic">{I18n.t('No description')}</Text>
             )}
@@ -293,12 +304,16 @@ export const ToolConfigurationView = () => {
           {I18n.t('Placement Names')}
         </Heading>
         {enabledPlacements.map((p, i) => (
-          <Flex direction="row" alignItems="end" margin="small 0 0" key={i}>
-            <Flex.Item margin="0 xx-small 0 0">
+          <Flex direction="row" alignItems="center" margin="small 0 0" key={i} gap="xx-small">
+            <Flex.Item>
               <Text weight="bold">{i18nLtiPlacement(p.placement)}:</Text>
             </Flex.Item>
-            <Flex.Item>
-              {p.text ? <Text>{p.text}</Text> : <Text fontStyle="italic">{I18n.t('No text')}</Text>}
+            <Flex.Item shouldShrink>
+              {p.text ? (
+                <Text wrap="break-word">{p.text}</Text>
+              ) : (
+                <Text fontStyle="italic">{I18n.t('No text')}</Text>
+              )}
             </Flex.Item>
           </Flex>
         ))}
@@ -375,15 +390,16 @@ export const ToolConfigurationView = () => {
                     "This account does not own this app and therefore can't reset its configuration.",
                   )}
                   isShowingContent={tooltipShowing}
-                  onShowContent={e => {
+                  onShowContent={() => {
                     // The tooltip should only be shown if they *can't* click the restore default button
                     setTooltipShowing(!canRestoreDefault)
                   }}
-                  onHideContent={e => {
+                  onHideContent={() => {
                     setTooltipShowing(false)
                   }}
                 >
                   <Button
+                    data-pendo="lti-registrations-restore-default"
                     color="primary-inverse"
                     interaction={canRestoreDefault ? 'enabled' : 'disabled'}
                     renderIcon={<IconRefreshLine />}
@@ -410,6 +426,7 @@ export const ToolConfigurationView = () => {
           </Flex.Item>
           <Flex.Item>
             <Button
+              data-pendo="lti-registrations-edit-config"
               color="primary"
               as={RouterLink}
               to={`/manage/${registration.id}/configuration/edit`}

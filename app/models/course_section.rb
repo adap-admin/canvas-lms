@@ -62,6 +62,7 @@ class CourseSection < ActiveRecord::Base
   after_save :republish_course_pace_if_needed
 
   include StickySisFields
+
   are_sis_sticky :course_id, :name, :start_at, :end_at, :restrict_enrollments_to_section_dates
 
   delegate :account, to: :course
@@ -334,16 +335,20 @@ class CourseSection < ActiveRecord::Base
     move_to_course(course, **)
   end
 
-  def uncrosslist(**)
+  def uncrosslist(**opts)
     return unless self.nonxlist_course_id
 
     if nonxlist_course.workflow_state == "deleted"
       nonxlist_course.workflow_state = "claimed"
       nonxlist_course.save!
+
+      if (user = opts[:updating_user]) && (source = opts[:source])
+        Auditors::Course.record_claimed(nonxlist_course, user, source:)
+      end
     end
     nonxlist_course = self.nonxlist_course
     self.nonxlist_course = nil
-    move_to_course(nonxlist_course, **)
+    move_to_course(nonxlist_course, **opts)
   end
 
   def crosslisted?

@@ -20,8 +20,15 @@ import 'jquery-migrate'
 import fakeENV from '@canvas/test-utils/fakeENV'
 import SpeedGrader from '../speed_grader'
 import '@canvas/jquery/jquery.ajaxJSON'
+import {setupServer} from 'msw/node'
+import {http, HttpResponse} from 'msw'
+
+const server = setupServer()
 
 describe('SpeedGrader Media Comments', () => {
+  beforeAll(() => server.listen())
+  afterEach(() => server.resetHandlers())
+  afterAll(() => server.close())
   const requiredDOMFixtures = `
     <div id="hide-assignment-grades-tray"></div>
     <div id="post-assignment-grades-tray"></div>
@@ -57,6 +64,24 @@ describe('SpeedGrader Media Comments', () => {
     document.body.appendChild(fixtures)
     fixtures.innerHTML = `${requiredDOMFixtures}${commentBlankHtml}`
 
+    window.INST = {
+      kalturaSettings: {
+        resource_domain: 'example.com',
+        partner_id: 'asdf',
+      },
+    }
+
+    window.jsonData = {
+      id: 27,
+      GROUP_GRADING_MODE: false,
+      points_possible: 10,
+      context: {
+        students: [],
+        enrollments: [],
+      },
+      submissions: [],
+    }
+
     fakeENV.setup({
       assignment_id: '17',
       course_id: '29',
@@ -69,22 +94,20 @@ describe('SpeedGrader Media Comments', () => {
       },
     })
 
-    jest.spyOn(window.$, 'ajaxJSON').mockImplementation(() => ({always: () => {}}))
-    jest.spyOn(window.$, 'getJSON').mockImplementation(() => ({always: () => {}}))
+    server.use(
+      http.get('*', () => {
+        return HttpResponse.json({})
+      }),
+      http.post('*', () => {
+        return HttpResponse.json({})
+      }),
+      http.put('*', () => {
+        return HttpResponse.json({})
+      }),
+    )
     jest.spyOn(SpeedGrader.EG, 'domReady').mockImplementation(() => {})
-
-    window.INST = {
-      kalturaSettings: {
-        resource_domain: 'example.com',
-        partner_id: 'asdf',
-      },
-    }
-
-    window.jsonData = {
-      id: 27,
-      GROUP_GRADING_MODE: false,
-      points_possible: 10,
-    }
+    jest.spyOn(SpeedGrader.EG, 'jsonReady').mockImplementation(() => {})
+    jest.spyOn(SpeedGrader.EG, 'setInitiallyLoadedStudent').mockImplementation(() => {})
 
     SpeedGrader.EG.currentStudent = {
       id: 4,

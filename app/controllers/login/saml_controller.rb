@@ -30,9 +30,17 @@ class Login::SamlController < ApplicationController
   def new
     aac
     increment_statsd(:attempts)
-    redirect_to aac.generate_authn_request_redirect(host: request.host_with_port,
-                                                    parent_registration: session[:parent_registration],
-                                                    relay_state: Rails.env.development? && params[:RelayState])
+    redirect_to aac.generate_authn_request_redirect(
+      host: request.host_with_port,
+      relay_state: forced_relay_state,
+      force_login: force_login_after_logout? ||
+       session[:parent_registration] ||
+       Canvas::Plugin.value_to_boolean(params[:force_login])
+    )
+  end
+
+  def forced_relay_state
+    Rails.env.development? && params[:RelayState]
   end
 
   def create
@@ -235,8 +243,7 @@ class Login::SamlController < ApplicationController
         next unless message.is_a?(SAML2::LogoutRequest)
         next if (certificates = aac.signing_certificates).blank?
 
-        certificates.map do |cert_base64|
-          certificate = OpenSSL::X509::Certificate.new(Base64.decode64(cert_base64))
+        certificates.map do |certificate|
           key = certificate.public_key
           key_to_certificate[key] = certificate
           key
@@ -355,7 +362,7 @@ class Login::SamlController < ApplicationController
       status = SAML2::Status::RESPONDER
       error_message = "No current session"
     elsif message.name_id.id != session[:name_id] ||
-          message.name_id.format != session[:name_identifier_format] ||
+          (message.name_id.format || SAML2::NameID::Format::UNSPECIFIED) != (session[:name_identifier_format] || SAML2::NameID::Format::UNSPECIFIED) ||
           message.name_id.name_qualifier != session[:name_qualifier] ||
           message.name_id.sp_name_qualifier != session[:sp_name_qualifier]
       increment_statsd(:failure, reason: :name_id_mismatch)
@@ -407,7 +414,7 @@ class Login::SamlController < ApplicationController
   def observee_validation
     redirect_to
     @domain_root_account.parent_registration_ap.generate_authn_request_redirect(host: request.host_with_port,
-                                                                                parent_registration: session[:parent_registration])
+                                                                                force_login: session[:parent_registration])
   end
 
   protected

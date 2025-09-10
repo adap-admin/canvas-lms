@@ -25,6 +25,7 @@ class Submission < ActiveRecord::Base
   include CustomValidations
   include SendToStream
   include Workflow
+  include LinkedAttachmentHandler
 
   GRADE_STATUS_MESSAGES_MAP = {
     success: {
@@ -134,6 +135,7 @@ class Submission < ActiveRecord::Base
   attr_writer :regraded
   attr_writer :audit_grade_changes
   attr_writer :versioned_originality_reports
+  attr_writer :auto_grade_result_present
 
   belongs_to :attachment # this refers to the screenshot of the submission if it is a url submission
   belongs_to :assignment, inverse_of: :submissions, class_name: "AbstractAssignment"
@@ -151,6 +153,7 @@ class Submission < ActiveRecord::Base
   belongs_to :root_account, class_name: "Account"
 
   belongs_to :quiz_submission, class_name: "Quizzes::QuizSubmission"
+  belongs_to :real_submitter, class_name: "User", optional: true
   has_many :all_submission_comments, -> { order(:created_at) }, class_name: "SubmissionComment", dependent: :destroy
   has_many :all_submission_comments_for_groups, -> { for_groups.order(:created_at) }, class_name: "SubmissionComment"
   has_many :group_memberships, through: :assignment
@@ -158,7 +161,7 @@ class Submission < ActiveRecord::Base
   has_many :visible_submission_comments,
            -> { published.visible.for_final_grade.order(:created_at, :id) },
            class_name: "SubmissionComment"
-  has_many :hidden_submission_comments, -> { order("created_at, id").where(provisional_grade_id: nil, hidden: true) }, class_name: "SubmissionComment"
+  has_many :hidden_submission_comments, -> { order(:created_at, :id).where(provisional_grade_id: nil, hidden: true) }, class_name: "SubmissionComment"
   has_many :assessment_requests, as: :asset
   has_many :assigned_assessments, class_name: "AssessmentRequest", as: :assessor_asset
   has_many :rubric_assessments, as: :artifact
@@ -184,12 +187,14 @@ class Submission < ActiveRecord::Base
   has_many :content_participations, as: :content
 
   has_many :canvadocs_annotation_contexts, inverse_of: :submission, dependent: :destroy
-  has_many :canvadocs_submissions
+  has_many :canvadocs_submissions, dependent: :destroy
 
   has_many :auditor_grade_change_records,
            class_name: "Auditors::ActiveRecord::GradeChangeRecord",
            dependent: :destroy,
            inverse_of: :submission
+  has_many :submission_texts, dependent: :destroy
+  has_many :auto_grade_results, dependent: :destroy
 
   serialize :turnitin_data, type: Hash
 
@@ -240,9 +245,27 @@ class Submission < ActiveRecord::Base
       .joins(:assignment)
       .joins("JOIN #{Course.quoted_table_name} ON courses.id=assignments.context_id")
       .where("graded_at>? AND user_id=? AND muted=?", date, user_id, false)
-      .order("graded_at DESC")
+      .order(graded_at: :desc)
       .limit(limit)
   }
+
+  # Returns true if an AutoGradeResult exists for this submission and attempt.
+  # Used by GraphQL SubmissionInterface to surface AI-grading disclaimer flags.
+  def auto_grade_result_present?
+    return @auto_grade_result_present if defined?(@auto_grade_result_present)
+
+    auto_grade_results.where(attempt: attempt || 1).exists?
+  end
+
+  alias_method :auto_grade_result_present, :auto_grade_result_present?
+
+  def self.preload_auto_grade_result_present(submissions)
+    ids_with_auto_grade_results = Submission.joins(:auto_grade_results)
+                                            .where(submissions: { id: submissions })
+                                            .where("auto_grade_results.attempt = COALESCE(submissions.attempt, 1)")
+                                            .pluck("submissions.id")
+    submissions.each { |sub| sub.auto_grade_result_present = ids_with_auto_grade_results.include?(sub.id) }
+  end
 
   scope :for_course, ->(course) { where(course_id: course) }
   scope :for_assignment, ->(assignment) { where(assignment:) }
@@ -257,8 +280,8 @@ class Submission < ActiveRecord::Base
         AND custom_grade_status_id IS NULL
         AND (late_policy_status IS DISTINCT FROM 'extended')
         AND NOT (
-          /* teacher said it's missing, 'nuff said. */
-          /* we're doing a double 'NOT' here to avoid 'ORs' that could slow down the query */
+          /* teacher said it is missing, nuff said. */
+          /* we are doing a double NOT here to avoid ORs that could slow down the query */
           late_policy_status IS DISTINCT FROM 'missing' AND NOT
           (
             cached_due_date IS NOT NULL
@@ -347,6 +370,14 @@ class Submission < ActiveRecord::Base
     anonymized.for_assignment(assignment).pluck(:anonymous_id)
   end
 
+  def self.anonymous_id_order_clause
+    'anonymous_id COLLATE "C"'
+  end
+
+  def self.html_fields
+    %w[body]
+  end
+
   # see #needs_grading?
   # When changing these conditions, update index_submissions_needs_grading to
   # maintain performance.
@@ -379,7 +410,7 @@ class Submission < ActiveRecord::Base
     return false unless assignment.checkpoints_parent?
 
     Submission.active.having_submission.where(user_id:)
-              .where(assignment_id: SubAssignment.select(:id).where(parent_assignment_id: assignment_id))
+              .where(assignment_id: SubAssignment.active.select(:id).where(parent_assignment_id: assignment_id))
               .find_each do |sub_assignment_submission|
       return true if sub_assignment_submission.needs_grading?
     end
@@ -441,11 +472,11 @@ class Submission < ActiveRecord::Base
   before_save :clear_body_word_count, if: -> { body.nil? }
   before_save :set_lti_id
   after_save :update_body_word_count_later, if: -> { saved_change_to_body? && get_word_count_from_body? }
+  after_save :extract_text_later, if: -> { need_to_extract_text? }
   after_save :touch_user
   after_save :clear_user_submissions_cache
   after_save :touch_graders
   after_save :update_assignment
-  after_save :update_attachment_associations
   after_save :submit_attachments_to_canvadocs
   after_save :queue_websnap
   after_save :aggregate_checkpoint_submissions, if: :checkpoint_changes?
@@ -783,6 +814,7 @@ class Submission < ActiveRecord::Base
 
   def plaintext_body
     extend HtmlTextHelper
+
     strip_tags((body || "").gsub(%r{<\s*br\s*/>}, "\n<br/>").gsub(%r{</p>}, "</p>\n"))
   end
 
@@ -937,23 +969,52 @@ class Submission < ActiveRecord::Base
   def originality_report_url(asset_string, user, attempt = nil)
     return unless grants_right?(user, :view_turnitin_report)
 
-    version_sub = if attempt.present?
-                    (attempt.to_i == self.attempt) ? self : versions.find { |v| v.model&.attempt == attempt.to_i }&.model
-                  end
-    requested_attachment = all_versioned_attachments.find_by_asset_string(asset_string) unless asset_string == self.asset_string
-    scope = association(:originality_reports).loaded? ? versioned_originality_reports : originality_reports
-    scope = scope.where(submission_time: version_sub.submitted_at) if version_sub
-    # This ordering ensures that if multiple reports exist for this submission and attachment combo,
-    # we grab the desired report. This is the reversed ordering of
-    # OriginalityReport::PREFERRED_STATE_ORDER
-    report = scope.where(attachment: requested_attachment).order(Arel.sql("CASE
-      WHEN workflow_state = 'scored' THEN 0
-      WHEN workflow_state = 'error' THEN 1
-      WHEN workflow_state = 'pending' THEN 2
-      END"),
-                                                                 updated_at: :desc).first
+    # Find the attachment, returning early if requested but not found.
+    is_attachment_request = (asset_string != self.asset_string)
+    requested_attachment = find_versioned_attachment(asset_string) if is_attachment_request
+    return nil if is_attachment_request && requested_attachment.nil?
+
+    # Start with a base scope for reports.
+    base_scope = association(:originality_reports).loaded? ? versioned_originality_reports : originality_reports
+
+    report = nil
+
+    # Try to find a report for the specific attempt.
+    if attempt.present?
+      submission_version = submission_for_attempt(attempt)
+      if submission_version
+        attempt_scope = base_scope.where(submission_time: submission_version.submitted_at)
+        report = find_preferred_report(attempt_scope, requested_attachment)
+      end
+    end
+
+    # If no report was found (or no attempt was given), search all attempts as a fallback.
+    # We sometimes show scores for the same attachment from a different attempt (see 32f7585d)
+    report ||= find_preferred_report(base_scope, requested_attachment)
+
+    # Return the final launch path.
     report&.report_launch_path(assignment)
   end
+
+  def submission_for_attempt(attempt_number)
+    return self if attempt_number.to_i == attempt
+
+    versions.find { |v| v.model&.attempt == attempt_number.to_i }&.model
+  end
+  private :submission_for_attempt
+
+  def find_versioned_attachment(asset_string)
+    all_versioned_attachments.find_by_asset_string(asset_string)
+  end
+  private :find_versioned_attachment
+
+  def find_preferred_report(scope, attachment)
+    scope.where(attachment:)
+         .in_order_of(:workflow_state, %w[scored error pending])
+         .order(updated_at: :desc)
+         .first
+  end
+  private :find_preferred_report
 
   def has_originality_report?
     versioned_originality_reports.present?
@@ -1023,6 +1084,18 @@ class Submission < ActiveRecord::Base
 
   def turnitinable_by_lti?
     turnitin_data.any? { |_, v| v.is_a?(Hash) && v.key?(:outcome_response) }
+  end
+
+  def text_entry_submission?
+    submission_type == "online_text_entry" && body.present?
+  end
+
+  def asset_processor_compatible?
+    (submission_type == "online_upload" || text_entry_submission?) && root_account.feature_enabled?(:lti_asset_processor)
+  end
+
+  def asset_processor_for_discussions_compatible?
+    assignment.discussion_topic? && root_account.feature_enabled?(:lti_asset_processor) && root_account.feature_enabled?(:lti_asset_processor_discussions)
   end
 
   # VeriCite
@@ -1454,23 +1527,28 @@ class Submission < ActiveRecord::Base
   def update_attachment_associations
     return if @assignment_changed_not_sub
 
-    association_ids = attachment_associations.pluck(:attachment_id)
-    ids = (attachment_ids || "").split(",").map(&:to_i)
-    ids << attachment_id if attachment_id
-    ids.uniq!
-    associations_to_delete = association_ids - ids
-    attachment_associations.where(attachment_id: associations_to_delete).delete_all unless associations_to_delete.empty?
-    unassociated_ids = ids - association_ids
-    return if unassociated_ids.empty?
+    if submission_type == "online_text_entry"
+      self.saving_user = user
+      super
+    else
+      association_ids = attachment_associations.pluck(:attachment_id)
+      ids = (attachment_ids || "").split(",").map(&:to_i)
+      ids << attachment_id if attachment_id
+      ids.uniq!
+      associations_to_delete = association_ids - ids
+      attachment_associations.where(attachment_id: associations_to_delete).delete_all unless associations_to_delete.empty?
+      unassociated_ids = ids - association_ids
+      return if unassociated_ids.empty?
 
-    attachments = Attachment.where(id: unassociated_ids)
-    attachments.each do |a|
-      next unless (a.context_type == "User" && a.context_id == user_id) ||
-                  (a.context_type == "Group" && (a.context_id == group_id || user.membership_for_group_id?(a.context_id))) ||
-                  (a.context_type == "Assignment" && a.context_id == assignment_id && a.available?) ||
-                  attachment_fake_belongs_to_group(a)
+      attachments = Attachment.where(id: unassociated_ids)
+      attachments.each do |a|
+        next unless (a.context_type == "User" && a.context_id == user_id) ||
+                    (a.context_type == "Group" && (a.context_id == group_id || user.membership_for_group_id?(a.context_id))) ||
+                    (a.context_type == "Assignment" && a.context_id == assignment_id && a.available?) ||
+                    attachment_fake_belongs_to_group(a)
 
-      attachment_associations.where(attachment: a).first_or_create
+        attachment_associations.where(attachment: a).first_or_create
+      end
     end
   end
 
@@ -1636,6 +1714,13 @@ class Submission < ActiveRecord::Base
 
     submission = submission_history.find { |sub| sub.attempt == attempt }
     submission&.submission_type
+  end
+
+  def body_for_attempt(attempt)
+    return body if attempt == self.attempt
+
+    submission = submission_history.find { |sub| sub.attempt == attempt }
+    submission&.body
   end
 
   def submission_history(include_version: false)
@@ -1876,6 +1961,20 @@ class Submission < ActiveRecord::Base
     end
   end
 
+  # Determines if an originality report is associated with this submission version
+  # based on matching submission times or attachment relationships.
+  #
+  # @param originality_report [OriginalityReport] The report to check
+  # @return [Boolean] true if the report is associated with this submission version
+  def originality_report_matches_current_version?(originality_report)
+    originality_report.submission_time&.iso8601(6) == submitted_at&.iso8601(6) ||
+      # ...and sometimes originality reports don't have submission times, so we're doing our
+      # best to guess based on attachment_id (or the lack) and creation times
+      (originality_report.attachment_id.present? && attachment_ids&.split(",")&.include?(originality_report.attachment_id.to_s)) ||
+      (originality_report.submission_time.nil? && originality_report.created_at > submitted_at &&
+        (attachment_ids&.split(",").presence || [""]).include?(originality_report.attachment_id.to_s))
+  end
+
   def versioned_originality_reports
     # Turns out the database stores timestamps with 9 decimal places, but Ruby/Rails only serves
     # up 6 (plus three zeros). However, submission versions (when deserialized into a Submission
@@ -1885,14 +1984,7 @@ class Submission < ActiveRecord::Base
       if submitted_at.nil?
         []
       else
-        originality_reports.select do |o|
-          o.submission_time&.iso8601(6) == submitted_at&.iso8601(6) ||
-            # ...and sometimes originality reports don't have submission times, so we're doing our
-            # best to guess based on attachment_id (or the lack) and creation times
-            (o.attachment_id.present? && attachment_ids&.split(",")&.include?(o.attachment_id.to_s)) ||
-            (o.submission_time.nil? && o.created_at > submitted_at &&
-              (attachment_ids&.split(",").presence || [""]).include?(o.attachment_id.to_s))
-        end
+        originality_reports.select { |o| originality_report_matches_current_version?(o) }
       end
   end
 
@@ -2175,9 +2267,18 @@ class Submission < ActiveRecord::Base
     strand = "conditional_release_grade_change:#{global_assignment_id}"
 
     progress = Progress.create!(context: self, tag: "conditional_release_handler")
+    priority = case Canvas::Plugin.find("conditional_release_tuning").settings[:priority]
+               when "high"
+                 Delayed::HIGH_PRIORITY
+               when "normal"
+                 Delayed::NORMAL_PRIORITY
+               else
+                 Delayed::LOW_PRIORITY
+               end
+
     progress.process_job(ConditionalRelease::OverrideHandler,
                          :handle_grade_change,
-                         { priority: Delayed::LOW_PRIORITY, strand: },
+                         { priority:, strand: },
                          self)
 
     assignment&.delay_if_production(strand:)&.multiple_module_actions([user_id], :scored, score)
@@ -2185,10 +2286,17 @@ class Submission < ActiveRecord::Base
 
   def maybe_queue_conditional_release_grade_change_handler
     shard.activate do
-      return unless graded? && posted?
+      if Account.site_admin.feature_enabled? :mastery_path_submission_trigger_reloaded_evaluation
+        reloaded = Submission.find(id)
+        return unless reloaded.graded? && reloaded.posted?
+      else
+        return unless graded? && posted?
+      end
 
       if assignment.present? && assignment.queue_conditional_release_grade_change_handler?
         queue_conditional_release_grade_change_handler
+      elsif assignment.blank?
+        logger.warn("No assignment present for submission #{id}; skipping conditional release handler")
       end
     end
   end
@@ -2737,6 +2845,37 @@ class Submission < ActiveRecord::Base
     end
   end
 
+  def visible_provisional_comments(current_user, provisional_comments: nil)
+    return [] unless assignment.moderated_grading?
+
+    if provisional_comments.nil?
+      provisional_comments = SubmissionComment.where(provisional_grade_id: provisional_grades.pluck(:id))
+    end
+
+    grades_published = assignment.grades_published?
+    can_moderate = assignment.permits_moderation?(current_user)
+    comments_visible_to_graders = assignment.grader_comments_visible_to_graders?
+    current_grader_id = grader_id if grades_published
+
+    # If grades are published, filter out the selected grader's provisional comments
+    # since they've been duplicated as non-provisional comments
+    if grades_published && current_grader_id
+      provisional_comments = provisional_comments.reject { |comment| comment.author_id == current_grader_id }
+    end
+
+    # Return appropriate comments based on user role and permissions
+    if current_user.id == user_id
+      # Students can't see provisional comments
+      []
+    elsif !can_moderate && !comments_visible_to_graders
+      # Regular graders can only see their own comments when comments aren't visible to graders
+      provisional_comments.select { |comment| comment.author_id == current_user.id }
+    else
+      # Moderators and graders (when comments are visible) can see all provisional comments
+      provisional_comments
+    end
+  end
+
   def filter_attributes_for_user(hash, user, session)
     unless user_can_read_grade?(user, session)
       %w[score grade published_score published_grade entered_score entered_grade].each do |secret_attr|
@@ -2942,7 +3081,7 @@ class Submission < ActiveRecord::Base
     !has_submission? && !graded?
   end
 
-  def visible_rubric_assessments_for(viewing_user, attempt: nil)
+  def visible_rubric_assessments_for(viewing_user, attempt: nil, include_provisional: false, provisional_assessments: nil)
     return [] unless assignment.active_rubric_association?
 
     unless posted? || grants_right?(viewing_user, :read_grade)
@@ -2953,9 +3092,20 @@ class Submission < ActiveRecord::Base
       end
     end
 
+    can_moderate = include_provisional && assignment.permits_moderation?(viewing_user)
+    target_rubric_association = assignment.rubric_association
+
     filtered_assessments = rubric_assessments_for_attempt(attempt:).select do |a|
       a.grants_right?(viewing_user, :read) &&
-        a.rubric_association == assignment.rubric_association
+        a.rubric_association == target_rubric_association
+    end
+
+    if include_provisional && provisional_assessments.present?
+      filtered_provisional = provisional_assessments.select do |assessment|
+        can_moderate || assessment.assessor_id == viewing_user.id
+      end
+
+      filtered_assessments.concat(filtered_provisional)
     end
 
     if assignment.anonymous_peer_reviews? && !grants_right?(viewing_user, :grade)
@@ -3193,6 +3343,18 @@ class Submission < ActiveRecord::Base
     end
   end
 
+  def extracted_text
+    read_or_calc_extracted_text[:text]
+  end
+
+  def contains_images
+    read_or_calc_extracted_text[:contains_images]
+  end
+
+  def extract_text_from_upload?
+    submission_type == "online_upload" && Account.site_admin.feature_enabled?(:grading_assistance_file_uploads) && attachments.any?
+  end
+
   def effective_checkpoint_submission(sub_assignment_tag)
     return self unless sub_assignment_tag.present?
     return self unless assignment.checkpoints_parent?
@@ -3259,7 +3421,7 @@ class Submission < ActiveRecord::Base
   end
 
   def get_word_count_from_body?
-    !body.nil? && submission_type != "online_quiz"
+    !body.nil? && %w[online_quiz online_upload].exclude?(submission_type)
   end
 
   def update_body_word_count_later
@@ -3314,12 +3476,6 @@ class Submission < ActiveRecord::Base
   def set_lti_id
     # Old records may not have an lti_id, so we need to set one
     self.lti_id ||= SecureRandom.uuid
-  end
-
-  # For internal use only.
-  # The lti_id field on its own is not enough to uniquely identify a submission; use lti_attempt_id instead.
-  def lti_id
-    read_attribute(:lti_id)
   end
 
   def set_anonymous_id
@@ -3426,5 +3582,104 @@ class Submission < ActiveRecord::Base
                              time,
                              Setting.get("submission_grading_timing_sample_rate", "1.0").to_f,
                              tags: { quiz_type: (submission_type == "online_quiz") ? "classic_quiz" : "new_quiz" })
+  end
+
+  # we should only extract text when the content associated with the submission has changed, and is present.
+  def need_to_extract_text?
+    # the submission body or the attached files get updated in the same update that changes the attempt number
+    return false unless saved_change_to_attempt?
+
+    if extract_text_from_upload?
+      # the attachment_ids change when something new gets uploaded
+      # and we don't want to create a SubmissionText record when there's no attachment
+      saved_change_to_attachment_ids? && attachment_ids.present?
+    else
+      # we don't want to create a SubmissionText record when there's no attachment nor body
+      saved_change_to_body? && body.present?
+    end
+  end
+
+  def extract_text_later
+    return unless course&.feature_enabled?(:project_lhotse)
+
+    delay(
+      n_strand: ["Submission#extract_text", global_root_account_id],
+      singleton: "extract_text#{global_id}-attempt#{attempt}"
+    ).extract_text
+  end
+
+  def extract_text
+    if extract_text_from_upload?
+      upsert_rows = attachments.filter_map do |attachment|
+        result = FileTextExtractionService.new(attachment:).call
+
+        next unless result && result.text.present?
+
+        build_upsert_row(
+          text: result.text,
+          contains_images: result.contains_images,
+          attachment_id: attachment.id
+        )
+      end
+
+      SubmissionText.upsert_all(upsert_rows, unique_by: :index_on_sub_attempt_attach) if upsert_rows.any?
+    elsif body.present?
+      upsert_rows = [
+        build_upsert_row(
+          text: body,
+          contains_images: contains_rce_file_link?(body)
+        )
+      ]
+
+      SubmissionText.upsert_all(upsert_rows, unique_by: :index_on_sub_attempt) if upsert_rows.any?
+    end
+  end
+
+  def build_upsert_row(text:, contains_images:, attachment_id: nil)
+    {
+      submission_id: id,
+      attachment_id:,
+      root_account_id: root_account.id,
+      text:,
+      contains_images:,
+      attempt:,
+      updated_at: Time.current,
+      created_at: Time.current,
+      submission_type:
+    }
+  end
+
+  def read_or_calc_extracted_text
+    @read_or_calc_extracted_text ||= begin
+      result = read_extracted_text
+
+      if result[:text].blank? && !result[:contains_images]
+        extract_text
+        result = read_extracted_text
+      end
+
+      result
+    end
+  end
+
+  def read_extracted_text
+    rows = submission_texts.where(attempt:).pluck(:text, :contains_images)
+
+    rows.each_with_object({ text: +"", contains_images: false }) do |(row_txt, has_img), result|
+      result[:text] << "\n\n" unless result[:text].empty?
+      result[:text] << row_txt.to_s
+      result[:contains_images] ||= has_img
+    end
+  rescue => e
+    Rails.logger.error("Failed to read extracted attachment for submission #{id}: #{e.message}")
+    { text: "", contains_images: false }
+  end
+
+  def contains_rce_file_link?(html_body)
+    return false if html_body.blank?
+
+    normalized_html = html_body.gsub('\"', '"')
+    decoded_html = CGI.unescapeHTML(normalized_html)
+    decoded_html.match?(/<(img|a)[^>]+(data-api-returntype="File"|class="instructure_file_link")[^>]*>/)
   end
 end

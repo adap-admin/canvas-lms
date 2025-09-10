@@ -628,7 +628,7 @@ module CanvasSanitize # :nodoc:
 
     protocols: {
       "a" => {
-        "href" => ["ftp", "http", "https", "mailto", "tel", "skype", :relative].freeze,
+        "href" => ["ftp", "http", "https", "mailto", "tel", :relative].freeze,
         "data-url" => DEFAULT_PROTOCOLS,
         "data-item-href" => DEFAULT_PROTOCOLS
       }.freeze,
@@ -802,7 +802,7 @@ module CanvasSanitize # :nodoc:
         next unless f.is_a?(String) || f.is_a?(IO)
 
         val = Sanitize.clean(f, config)
-        send((field.to_s + "="), val)
+        send(field.to_s + "=", val)
       end
     end
   end # InstanceMethods

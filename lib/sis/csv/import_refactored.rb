@@ -52,8 +52,11 @@ module SIS
                      enrollment
                      admin
                      group_category
+                     differentiation_tag_set
                      group
+                     differentiation_tag
                      group_membership
+                     differentiation_tag_membership
                      grade_publishing_results
                      user_observer].freeze
 
@@ -119,7 +122,7 @@ module SIS
             Dir[File.join(tmp_dir, "**/**")].each do |fn|
               next if File.directory?(fn) || !!(fn =~ IGNORE_FILES)
 
-              file_name = fn[tmp_dir.size + 1..]
+              file_name = fn[(tmp_dir.size + 1)..]
               att = create_batch_attachment(File.join(tmp_dir, file_name))
               process_file(tmp_dir, file_name, att)
             end

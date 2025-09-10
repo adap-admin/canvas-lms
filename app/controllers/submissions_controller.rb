@@ -96,6 +96,7 @@ class SubmissionsController < SubmissionsBaseController
   before_action :require_context
 
   include HorizonMode
+
   before_action :load_canvas_career, only: [:index, :show]
 
   include K5Mode
@@ -179,8 +180,8 @@ class SubmissionsController < SubmissionsBaseController
   #   include this submission type as an allowed option, or the submission will be rejected with a 400 error.
   #
   #   The submission_type given determines which of the following parameters is
-  #   used. For instance, to submit a URL, submission [submission_type] must be
-  #   set to "online_url", otherwise the submission [url] parameter will be
+  #   used. For instance, to submit a URL, +submission[submission_type]+ must be
+  #   set to "online_url", otherwise the +submission[url]+ parameter will be
   #   ignored.
   #
   #   "basic_lti_launch" requires the assignment submission_type "online" or "external_tool"

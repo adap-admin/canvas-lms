@@ -208,7 +208,7 @@ describe ContentMigration do
       att = Attachment.create!(filename: "test.txt", display_name: "testing.txt", uploaded_data: StringIO.new("file"), folder: Folder.root_folders(@copy_from).first, context: @copy_from)
       att.update_attribute(:hidden, true)
       expect(att.reload).to be_hidden
-      topic = @copy_from.discussion_topics.create!(title: "some topic", message: "<img src='/courses/#{@copy_from.id}/files/#{att.id}/preview'>")
+      topic = @copy_from.discussion_topics.create!(title: "some topic", message: "<img src='/courses/#{@copy_from.id}/files/#{att.id}/preview'>", user: @user, saving_user: @user)
 
       run_course_copy
 
@@ -224,7 +224,7 @@ describe ContentMigration do
       rf = Folder.root_folders(@copy_from).first
       folder = rf.sub_folders.create!(name: "course files", context: @copy_from)
       att = Attachment.create!(filename: "test.txt", display_name: "testing.txt", uploaded_data: StringIO.new("file"), folder:, context: @copy_from)
-      topic = @copy_from.discussion_topics.create!(title: "some topic", message: "<img src='/courses/#{@copy_from.id}/files/#{att.id}/preview'>")
+      topic = @copy_from.discussion_topics.create!(title: "some topic", message: "<img src='/courses/#{@copy_from.id}/files/#{att.id}/preview'>", user: @user, saving_user: @user)
 
       run_course_copy
 
@@ -335,8 +335,8 @@ describe ContentMigration do
       body = "<a class='instructure_file_link' href='/courses/#{@copy_from.id}/files/#{att1.id}/download'>link</a>"
       body += "<a class='instructure_file_link' href='/courses/#{@copy_from.id}/files/#{att2.id}/download'>link</a>"
       body += "<img src='/courses/#{@copy_from.id}/files/#{img.id}/preview'>"
-      dt = @copy_from.discussion_topics.create!(message: body, title: "discussion title")
-      page = @copy_from.wiki_pages.create!(title: "some page", body:)
+      dt = @copy_from.discussion_topics.create!(message: body, title: "discussion title", user: @user, saving_user: @user)
+      page = @copy_from.wiki_pages.create!(title: "some page", body:, saving_user: @user)
 
       run_course_copy
 
@@ -554,7 +554,35 @@ describe ContentMigration do
       @copy_from.allow_student_discussion_reporting = true
       @copy_from.allow_student_anonymous_discussion_topics = true
 
-      tool = external_tool_1_3_model(context: @copy_from)
+      # Course level tool
+      registration = lti_developer_key_model(account: @copy_from.root_account).tap do |k|
+        lti_tool_configuration_model(developer_key: k, lti_registration: k.lti_registration)
+      end.lti_registration
+      tool = registration.new_external_tool(@copy_from)
+
+      # Account level tool with course level context control
+      registration2 = lti_developer_key_model(account: @copy_from.root_account).tap do |k|
+        lti_tool_configuration_model(developer_key: k,
+                                     lti_registration: k.lti_registration,
+                                     domain: "example.com",
+                                     target_link_uri: "https://example.com/other-tool")
+      end.lti_registration
+      account_tool = registration2.new_external_tool(@copy_from.root_account)
+      Lti::ContextControl.create!(
+        deployment: account_tool,
+        course: @copy_from,
+        registration: registration2,
+        available: false
+      )
+
+      # Cross-account tool so the account level tool with course control can be copied over.
+      duplicate_cross_account_registration = lti_developer_key_model(account: @copy_to.root_account).tap do |k|
+        lti_tool_configuration_model(developer_key: k,
+                                     lti_registration: k.lti_registration,
+                                     domain: "example.com",
+                                     target_link_uri: "https://example.com/other-tool")
+      end.lti_registration
+      duplicate_cross_account_registration.new_external_tool(@copy_from.root_account)
 
       @copy_from.lti_resource_links.create!(
         context_external_tool: tool,
@@ -597,6 +625,7 @@ describe ContentMigration do
       expect(@copy_to.tab_configuration).to eq @copy_from.tab_configuration
 
       expect(@copy_to.lti_resource_links.size).to eq 2
+      expect(Lti::ContextControl.where(course: @copy_to).size).to eq 2
       rla = @copy_to.lti_resource_links.find { |rl| rl.lookup_uuid == "1b302c1e-c0a2-42dc-88b6-c029699a7c7a" }
       expect(rla.url).to eq "http://example.com/resource-link-url"
 
@@ -1054,8 +1083,8 @@ describe ContentMigration do
         media_id2 = "0_livecrab"
         att = attachment_model(display_name: "lolcats.mp4", context: @copy_from, media_entry_id: media_id)
         att2 = attachment_model(display_name: "yodawg.mp4", context: @copy_from, media_entry_id: media_id2)
-        wiki = @copy_from.wiki_pages.create!(title: "lolcat", body: %(<p><iframe style="width: 400px; height: 225px; display: inline-block;" title="this is a media comment" data-media-type="video" data-media-id="#{media_id}" allowfullscreen="allowfullscreen" allow="fullscreen" src="/media_attachments_iframe/#{att.id}?type=video"></iframe></p>))
-        wiki2 = @copy_from.wiki_pages.create!(title: "yodawg", body: %(<p><iframe style="width: 400px; height: 225px; display: inline-block;" title="this is a media comment" data-media-type="video" data-media-id="#{media_id2}" allowfullscreen="allowfullscreen" allow="fullscreen" src="/media_attachments_iframe/#{att2.id}?type=video"></iframe></p>))
+        wiki = @copy_from.wiki_pages.create!(title: "lolcat", body: %(<p><iframe style="width: 400px; height: 225px; display: inline-block;" title="this is a media comment" data-media-type="video" data-media-id="#{media_id}" allowfullscreen="allowfullscreen" allow="fullscreen" src="/media_attachments_iframe/#{att.id}?type=video"></iframe></p>), saving_user: @user)
+        wiki2 = @copy_from.wiki_pages.create!(title: "yodawg", body: %(<p><iframe style="width: 400px; height: 225px; display: inline-block;" title="this is a media comment" data-media-type="video" data-media-id="#{media_id2}" allowfullscreen="allowfullscreen" allow="fullscreen" src="/media_attachments_iframe/#{att2.id}?type=video"></iframe></p>), saving_user: @user)
         @cm = ContentMigration.create!(
           context: @copy_to,
           user: @user,
@@ -1163,7 +1192,7 @@ describe ContentMigration do
         att.save!
         att.media_tracks.create!(content: "en subs", media_object_id: media_object, kind: "subtitles", locale: "en", user_id: att.user_id)
 
-        @copy_from.announcements.create!(title: "links", message: <<~HTML)
+        @copy_from.announcements.create!(title: "links", message: <<~HTML, user: @user, saving_user: @user)
           <p><img src="/courses/#{@copy_from.id}/files/#{img_att.id}/preview" alt="assoc_1.png" /></p>
           <p><iframe data-media-type="video" src="/media_attachments_iframe/#{att}?type=video" data-media-id="#{media_id}"></iframe></p>
         HTML
@@ -1229,7 +1258,7 @@ describe ContentMigration do
                                uploaded_data: StringIO.new("file"),
                                folder: Folder.root_folders(@copy_from).first,
                                context: @copy_from)
-      topic = @copy_from.discussion_topics.create!(title: "some topic", message: "<img src='/courses/#{@copy_from.id}/files/#{att.id}/preview'>")
+      topic = @copy_from.discussion_topics.create!(title: "some topic", message: "<img src='/courses/#{@copy_from.id}/files/#{att.id}/preview'>", user: @user, saving_user: @user)
 
       allow(Importers::WikiPageImporter).to receive(:process_migration).and_raise(ArgumentError)
 
@@ -1493,6 +1522,58 @@ describe ContentMigration do
         expect(copied_page2).not_to be_nil
         expect(copied_page2.body).to include("https://www.google.com//")
       end
+    end
+
+    it "copies resource links with same lookup_uuid but different custom parameters" do
+      registration = lti_registration_with_tool(account: @copy_from.root_account, created_by: user_model)
+      tool = registration.deployments.first
+      lookup_uuid = "1b302c1e-c0a2-42dc-88b6-c029699a7c7a"
+
+      # Create first assignment with resource link
+      assignment1 = @copy_from.assignments.create!(
+        title: "Assignment 1",
+        submission_types: "external_tool",
+        external_tool_tag_attributes: { content: tool,
+                                        url: tool.url, },
+        points_possible: 10
+      )
+      resource_link1 = assignment1.lti_resource_links.first
+      resource_link1.update!(
+        lookup_uuid:,
+        custom: { "param1" => "value1", "assignment" => "first" }
+      )
+
+      # Create second assignment with resource link using same lookup_uuid
+      assignment2 = @copy_from.assignments.create!(
+        title: "Assignment 2",
+        submission_types: "external_tool",
+        external_tool_tag_attributes: { content: tool,
+                                        url: tool.url, },
+        points_possible: 15
+      )
+      resource_link2 = assignment2.lti_resource_links.first
+      resource_link2.update!(
+        lookup_uuid:,
+        custom: { "param1" => "value2", "assignment" => "second" }
+      )
+
+      run_course_copy
+
+      # Verify assignments were copied
+      copied_assignment1 = @copy_to.assignments.where(migration_id: mig_id(assignment1)).first
+      copied_assignment2 = @copy_to.assignments.where(migration_id: mig_id(assignment2)).first
+      expect(copied_assignment1).not_to be_nil
+      expect(copied_assignment2).not_to be_nil
+
+      # Verify resource links were copied with correct custom parameters
+      copied_resource_link1 = copied_assignment1.lti_resource_links.first
+      copied_resource_link2 = copied_assignment2.lti_resource_links.first
+
+      expect(copied_resource_link1.lookup_uuid).to eq lookup_uuid
+      expect(copied_resource_link1.custom).to eq({ "param1" => "value1", "assignment" => "first" })
+
+      expect(copied_resource_link2.lookup_uuid).to eq lookup_uuid
+      expect(copied_resource_link2.custom).to eq({ "param1" => "value2", "assignment" => "second" })
     end
   end
 end

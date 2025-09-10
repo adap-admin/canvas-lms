@@ -34,9 +34,8 @@ import {RubricCreateModal} from './RubricCreateModal'
 import type {Rubric, RubricAssociation} from '../../types/rubric'
 import {RubricAssessmentTray} from '../../RubricAssessment'
 import {addRubricToAssignment, AssignmentRubric, removeRubricFromAssignment} from '../queries'
-import {RubricSearchTray} from './RubricSearchTray'
+import {RubricSearchTray} from './RubricSearchTray/RubricSearchTray'
 import {showFlashError, showFlashSuccess} from '@canvas/alerts/react/FlashAlert'
-import {CopyEditConfirmModal} from './CopyEditConfirmModal'
 import {RubricSelfAssessmentSettings} from './RubricSelfAssessmentSettings'
 import {DeleteConfirmModal} from './DeleteConfirmModal'
 import {Tooltip} from '@instructure/ui-tooltip'
@@ -46,24 +45,24 @@ import {QueryClientProvider} from '@tanstack/react-query'
 const I18n = createI18nScope('enhanced-rubrics-assignment-container')
 
 export type RubricAssignmentContainerProps = {
-  accountMasterScalesEnabled: boolean
   assignmentId: string
+  assignmentPointsPossible?: number
   assignmentRubric?: AssignmentRubric
   assignmentRubricAssociation?: RubricAssociation
   canManageRubrics: boolean
-  contextAssetString: string
   courseId: string
+  currentUserId: string
   rubricSelfAssessmentFFEnabled: boolean
   aiRubricsEnabled: boolean
 }
 export const RubricAssignmentContainer = ({
-  accountMasterScalesEnabled,
   assignmentId,
+  assignmentPointsPossible,
   assignmentRubric,
   assignmentRubricAssociation,
   canManageRubrics,
-  contextAssetString,
   courseId,
+  currentUserId,
   rubricSelfAssessmentFFEnabled,
   aiRubricsEnabled,
 }: RubricAssignmentContainerProps) => {
@@ -73,16 +72,23 @@ export const RubricAssignmentContainer = ({
   const [isPreviewTrayOpen, setIsPreviewTrayOpen] = useState(false)
   const [isSearchTrayOpen, setIsSearchTrayOpen] = useState(false)
   const [searchPreviewRubric, setSearchPreviewRubric] = useState<Rubric>()
-  const [canUpdateRubric, setCanUpdateRubric] = useState(assignmentRubric?.can_update)
-  const [copyEditConfirmModalOpen, setCopyEditConfirmModalOpen] = useState(false)
   const [isDeleteConfirmModalOpen, setIsDeleteConfirmModalOpen] = useState(false)
-  const [criteriaViaLlm, setCriteriaViaLlm] = useState(false)
+  const [_criteriaViaLlm, setCriteriaViaLlm] = useState(false)
+  const [assignmentPoints, setAssignmentPoints] = useState(assignmentPointsPossible)
 
-  const handleSaveRubric = (savedRubricResponse: SaveRubricResponse) => {
+  const handleSaveRubric = (
+    savedRubricResponse: SaveRubricResponse,
+    updatePointsPossible?: boolean,
+  ) => {
     setRubric(savedRubricResponse.rubric)
     setRubricAssociation(savedRubricResponse.rubricAssociation)
-    setCanUpdateRubric(savedRubricResponse.rubric.canUpdate)
     setRubricCreateModalOpen(false)
+
+    handleUpdateAssignmentPoints(
+      savedRubricResponse.rubric?.pointsPossible,
+      savedRubricResponse.rubricAssociation?.useForGrading,
+      updatePointsPossible,
+    )
   }
 
   const handleRemoveRubric = async () => {
@@ -103,7 +109,6 @@ export const RubricAssignmentContainer = ({
         updatedAssociation,
       )
       setRubric(response.rubric)
-      setCanUpdateRubric(response.rubric.can_update)
       setRubricAssociation(response.rubricAssociation)
       setIsSearchTrayOpen(false)
       showFlashSuccess(I18n.t('Rubric added to assignment'))()
@@ -113,12 +118,43 @@ export const RubricAssignmentContainer = ({
   }
 
   const handleEditClick = () => {
-    if (canUpdateRubric) {
-      setRubricCreateModalOpen(true)
+    if (!canManageRubrics) {
       return
     }
 
-    setCopyEditConfirmModalOpen(true)
+    setCriteriaViaLlm(false)
+    setRubricCreateModalOpen(true)
+  }
+
+  const handleUpdateAssignmentPoints = (
+    pointsPossible?: number,
+    useForGrading?: boolean,
+    updatePointsPossible?: boolean,
+  ) => {
+    if (useForGrading && updatePointsPossible) {
+      setAssignmentPoints(pointsPossible ?? 0)
+      // Vanilla JS is used here because the assignment points are updated in the assignment
+      // show page which is rendered by ERB and needs to update existing DOM elements.
+      const pointsPossibleElement = document.querySelector('#assignment_show .points_possible')
+      if (pointsPossibleElement) {
+        pointsPossibleElement.textContent = String(pointsPossible ?? 0)
+      }
+
+      const discussion_points_text = I18n.t(
+        'discussion_points_possible',
+        {one: '%{count} point possible', other: '%{count} points possible'},
+        {
+          count: pointsPossible,
+          precision: 2,
+          strip_insignificant_zeros: true,
+        },
+      )
+
+      const discussionPointsElement = document.querySelector('.discussion-title .discussion-points')
+      if (discussionPointsElement) {
+        discussionPointsElement.textContent = discussion_points_text
+      }
+    }
   }
 
   return (
@@ -219,18 +255,6 @@ export const RubricAssignmentContainer = ({
           </View>
         )}
       </View>
-      <CopyEditConfirmModal
-        accountMasterScalesEnabled={accountMasterScalesEnabled}
-        contextAssetString={contextAssetString}
-        isOpen={copyEditConfirmModalOpen}
-        onConfirm={() => {
-          setCopyEditConfirmModalOpen(false)
-          setCriteriaViaLlm(false)
-          setRubricCreateModalOpen(true)
-        }}
-        onDismiss={() => setCopyEditConfirmModalOpen(false)}
-        rubric={rubric}
-      />
       <DeleteConfirmModal
         associationCount={rubric?.association_count ?? 0}
         isOpen={isDeleteConfirmModalOpen}
@@ -238,6 +262,8 @@ export const RubricAssignmentContainer = ({
         onDismiss={() => setIsDeleteConfirmModalOpen(false)}
       />
       <RubricCreateModal
+        assignmentId={assignmentId}
+        assignmentPointsPossible={assignmentPoints}
         isOpen={rubricCreateModalOpen}
         rubric={rubric}
         rubricAssociation={rubricAssociation}
@@ -249,6 +275,7 @@ export const RubricAssignmentContainer = ({
         onSaveRubric={handleSaveRubric}
       />
       <RubricAssessmentTray
+        currentUserId={currentUserId}
         hidePoints={rubricAssociation?.hidePoints}
         isOpen={isPreviewTrayOpen}
         isPreviewMode={false}

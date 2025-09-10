@@ -27,6 +27,20 @@ module Types
              required: false
   end
 
+  class DiscussionParticipantFilterInputType < BaseInputObject
+    graphql_name "DiscussionParticipantFilter"
+    argument :is_announcement, Boolean, <<~MD, required: false
+      only return participants for discussions that are announcements (true) or
+      regular discussions (false). If not provided, returns both.
+    MD
+    argument :course_id, ID, <<~MD, required: false, prepare: GraphQLHelpers.relay_or_legacy_id_prepare_func("Course")
+      only return participants for discussions in the specified course
+    MD
+    argument :read_state, String, <<~MD, required: false
+      only return participants with specific read state: 'read', 'unread', or 'all' (default)
+    MD
+  end
+
   class UserType < ApplicationObjectType
     #
     # !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -47,6 +61,8 @@ module Types
 
     global_id_field :id
 
+    field :first_name, HtmlEncodedStringType, null: true
+    field :last_name, HtmlEncodedStringType, null: true
     field :name, HtmlEncodedStringType, null: true
     field :short_name,
           HtmlEncodedStringType,
@@ -183,10 +199,12 @@ module Types
                required: false
     end
 
+    # TODO: handle N+1
     field :login_id, String, null: true
     def login_id
       course = context[:course]
       return nil unless course
+      return nil unless course.grants_right?(current_user, session, :view_user_logins)
 
       pseudonym = SisPseudonym.for(
         object,
@@ -196,7 +214,7 @@ module Types
         root_account: context[:domain_root_account],
         in_region: true
       )
-      return nil unless pseudonym && course.grants_right?(context[:current_user], context[:session], :view_user_logins)
+      return nil unless pseudonym
 
       pseudonym.unique_id
     end
@@ -216,6 +234,85 @@ module Types
             enrollment.grants_right?(context[:current_user], context[:session], :read)
         end
       end
+    end
+
+    field :enrollments_connection, EnrollmentType.connection_type, null: true do
+      argument :course_id,
+               ID,
+               "only return enrollments for this course",
+               required: false,
+               prepare: GraphQLHelpers.relay_or_legacy_id_prepare_func("Course")
+      argument :course_ids,
+               [ID],
+               "only return enrollments for these courses",
+               required: false,
+               prepare: GraphQLHelpers.relay_or_legacy_ids_prepare_func("Course")
+      argument :current_only,
+               Boolean,
+               "Whether or not to restrict results to `active` enrollments in `available` courses",
+               required: false
+      argument :enrollment_types,
+               [EnrollmentTypeType],
+               "Filter by enrollment types (e.g., TeacherEnrollment, TaEnrollment)",
+               required: false
+      argument :exclude_concluded,
+               Boolean,
+               "Whether or not to exclude `completed` enrollments",
+               required: false
+      argument :horizon_courses,
+               Boolean,
+               "Whether or not to include or exclude Canvas Career courses",
+               required: false
+      argument :order_by,
+               [String],
+               "The fields to order the results by",
+               required: false,
+               validates: { all: { inclusion: { in: ALLOWED_ORDER_BY_VALUES } } }
+      argument :sort,
+               EnrollmentsSortInputType,
+               "The sort field and direction for the results. Secondary sort is by section name",
+               required: false
+    end
+    def enrollments_connection(course_id: nil, course_ids: nil, current_only: false, order_by: [], exclude_concluded: false, horizon_courses: nil, sort: {}, enrollment_types: nil)
+      # Check basic permission - return empty instead of nil
+      unless object == current_user || object.grants_right?(current_user, session, :read_profile)
+        return Enrollment.none
+      end
+
+      # Start with user's enrollments, but only for courses where current_user has permission
+      enrollments = object.enrollments.joins(:course)
+
+      # If not viewing own enrollments, filter to only courses where current_user has read permissions
+      if object != current_user
+        # For GraphQL connections, we need to filter at SQL level. Use a subquery to find
+        # courses where the current user has enrollments (which grants read permission)
+        # TODO: This may be too restrictive - consider including completed courses where teacher had enrollment
+        permitted_course_ids = current_user.enrollments.select(:course_id)
+        enrollments = enrollments.where(course_id: permitted_course_ids)
+      end
+
+      # Apply course filtering - support both single course_id and multiple course_ids
+      if course_id
+        enrollments = enrollments.where(course_id:)
+      elsif course_ids.present?
+        enrollments = enrollments.where(course_id: course_ids)
+      end
+
+      if current_only
+        enrollments = enrollments.where(workflow_state: "active")
+                                 .where(courses: { workflow_state: "available" })
+      end
+
+      if exclude_concluded
+        enrollments = enrollments.where.not(workflow_state: "completed")
+      end
+
+      # Filter by enrollment types if specified
+      if enrollment_types.present?
+        enrollments = enrollments.where(type: enrollment_types.map(&:to_s))
+      end
+
+      enrollments.order(:id)
     end
 
     field :notification_preferences_enabled, Boolean, null: false do
@@ -330,14 +427,21 @@ module Types
           base_url: self.context[:request].base_url
         )
 
-        collections = search_contexts_and_users(
+        search_options = {
           search:,
           context:,
           synthetic_contexts: true,
           messageable_only: true,
           base_url: self.context[:request].base_url,
           include_concluded: false
-        )
+        }
+
+        # Only allow students to search for teachers to prevent them from messaging other students
+        if object.has_student_enrollment? && object.account.root_account.feature_enabled?(:restrict_student_access)
+          search_options[:restrict_to_teacher_recipients] = true
+        end
+
+        collections = search_contexts_and_users(**search_options)
 
         contexts_collection = collections.select { |c| c[0] == "contexts" }
         users_collection = collections.select { |c| c[0] == "participants" }
@@ -383,6 +487,20 @@ module Types
 
       # Normalize recipients should remove any observers that the current user is not able to message
       normalize_recipients(recipients: course_observers_observing_recipients_ids, context_code:)
+    end
+
+    field :group_memberships, [GroupMembershipType], null: false do
+      argument :filter, Types::UserGroupMembershipsFilterInputType, required: false
+    end
+    def group_memberships(filter: {})
+      Loaders::UserLoaders::GroupMembershipsLoader.for(executing_user: current_user, filter:).load(object.id)
+    end
+
+    field :differentiation_tags_connection, GroupMembershipType.connection_type, null: true do
+      argument :course_id, ID, required: true, prepare: GraphQLHelpers.relay_or_legacy_id_prepare_func("Course")
+    end
+    def differentiation_tags_connection(course_id: nil)
+      Loaders::UserLoaders::DifferentiationTagsLoader.for(current_user, course_id).load(object.id)
     end
 
     # TODO: deprecate this
@@ -489,6 +607,95 @@ module Types
       end
     end
 
+    field :course_work_submissions_connection, Types::SubmissionType.connection_type, null: true do
+      description "All actionable submissions for the current user across enrolled courses, for course work widget"
+      argument :course_filter, String, required: false
+      argument :end_date, GraphQL::Types::ISO8601DateTime, required: false, description: "End date for due date range filter"
+      argument :include_no_due_date, Boolean, required: false, description: "Include assignments with no due date"
+      argument :include_overdue, Boolean, required: false, description: "Include overdue assignments"
+      argument :only_submitted, Boolean, required: false, description: "Show only submitted assignments"
+      argument :start_date, GraphQL::Types::ISO8601DateTime, required: false, description: "Start date for due date range filter"
+    end
+    def course_work_submissions_connection(course_filter: nil, start_date: nil, end_date: nil, include_overdue: false, include_no_due_date: false, only_submitted: false)
+      return [] unless object == current_user
+
+      # Get active course enrollments
+      active_course_ids = object.enrollments
+                                .joins(:course)
+                                .where(courses: { workflow_state: "available" })
+                                .where(workflow_state: ["active", "invited"])
+                                .pluck(:course_id)
+                                .uniq
+
+      if active_course_ids.empty?
+        return []
+      end
+
+      # Apply course filter if provided
+      if course_filter.present?
+        active_course_ids = [course_filter.to_i] & active_course_ids
+        return [] if active_course_ids.empty?
+      end
+
+      # Build a more efficient query for submissions instead of loading everything
+      # Start with submissions for the user
+      submissions_query = Submission
+                          .joins(assignment: :course)
+                          .where(user: object)
+                          .where(assignments: { context_id: active_course_ids, context_type: "Course" })
+                          .where(assignments: { workflow_state: "published" })
+                          .where(courses: { workflow_state: "available" })
+
+      # Filter by submission status
+      submissions_query = if only_submitted
+                            submissions_query.where.not(submitted_at: nil)
+                          else
+                            # Default: show unsubmitted, non-excused assignments (actionable items)
+                            submissions_query.where(submitted_at: nil).where("excused = FALSE OR excused IS NULL")
+                          end
+
+      # Apply date filtering using flexible date parameters (skip for submitted items)
+      unless only_submitted
+        today = Time.zone.now.beginning_of_day
+        conditions = []
+        params = []
+
+        # Add date range filter if provided
+        if start_date.present? && end_date.present?
+          conditions << "((cached_due_date IS NOT NULL AND cached_due_date BETWEEN ? AND ?) OR (cached_due_date IS NULL AND assignments.due_at IS NOT NULL AND assignments.due_at BETWEEN ? AND ?))"
+          params += [start_date, end_date, start_date, end_date]
+        elsif start_date.present?
+          conditions << "((cached_due_date IS NOT NULL AND cached_due_date >= ?) OR (cached_due_date IS NULL AND assignments.due_at IS NOT NULL AND assignments.due_at >= ?))"
+          params += [start_date, start_date]
+        elsif end_date.present?
+          conditions << "((cached_due_date IS NOT NULL AND cached_due_date <= ?) OR (cached_due_date IS NULL AND assignments.due_at IS NOT NULL AND assignments.due_at <= ?))"
+          params += [end_date, end_date]
+        end
+
+        # Add overdue filter if requested
+        if include_overdue
+          conditions << "(cached_due_date < ?) OR (cached_due_date IS NULL AND assignments.due_at < ?)"
+          params += [today, today]
+        end
+
+        # Add no due date filter if requested
+        if include_no_due_date
+          conditions << "(cached_due_date IS NULL AND assignments.due_at IS NULL)"
+        end
+
+        # Apply the combined conditions
+        if conditions.any?
+          submissions_query = submissions_query.where(conditions.join(" OR "), *params)
+        end
+      end
+
+      # Order by cached_due_date first (nulls last), then by assignment due_at (nulls last)
+      submissions_query = submissions_query.order(:cached_due_date, assignments: { due_at: :asc })
+
+      # Use eager_load for essential associations to avoid N+1 queries
+      submissions_query.eager_load(assignment: :course)
+    end
+
     field :viewable_submissions_connection, Types::SubmissionType.connection_type, null: true do
       description "All submissions with comments that the current_user is able to view"
       argument :filter, [String], required: false
@@ -544,14 +751,19 @@ module Types
       argument :query, String, <<~MD, required: false
         Only include comments that match the query string.
       MD
+      argument :assignment_id, ID, required: false
+      argument :course_id, ID, required: false
       argument :limit, Integer, required: false
     end
-    def comment_bank_items_connection(query: nil, limit: nil)
+    def comment_bank_items_connection(query: nil, course_id: nil, assignment_id: nil, limit: nil)
       return unless object == current_user
 
       comments = current_user.comment_bank_items.shard(object)
 
       comments = comments.where(ActiveRecord::Base.wildcard("comment", query.strip)) if query&.strip.present?
+      comments = comments.where(course_id:) if course_id.present?
+      comments = comments.where(assignment_id:) if assignment_id.present?
+
       # .to_a gets around the .shard() bug documented in FOO-1989 so that it can be properly limited.
       # After that bug is fixed and Switchman is upgraded in Canvas, we can remove the block below
       # and use the 'first' argument on the connection instead of 'limit'.
@@ -561,6 +773,83 @@ module Types
       end
 
       comments
+    end
+
+    field :discussion_participants_connection, Types::DiscussionParticipantType.connection_type, null: true do
+      description "All discussion topic participants for the user, optionally filtered by announcement status"
+      argument :filter, DiscussionParticipantFilterInputType, required: false
+    end
+    def discussion_participants_connection(filter: {})
+      return unless object == current_user
+
+      # Start with user's discussion topic participants, joining discussion_topic for filtering
+      participants = current_user.discussion_topic_participants
+                                 .joins(:discussion_topic)
+
+      # Filter by announcement status if specified
+      if filter[:is_announcement] == true
+        participants = participants.where(discussion_topics: { type: "Announcement" })
+      elsif filter[:is_announcement] == false
+        participants = participants.where(discussion_topics: { type: ["DiscussionTopic", nil] })
+      end
+
+      # Filter by course if specified
+      if filter[:course_id].present?
+        participants = participants.where(discussion_topics: { context_id: filter[:course_id], context_type: "Course" })
+      end
+
+      # Filter by read state if specified
+      if filter[:read_state] == "read"
+        participants = participants.where(workflow_state: "read")
+      elsif filter[:read_state] == "unread"
+        participants = participants.where(workflow_state: "unread")
+      end
+      # For 'all' or no filter, include both read and unread
+
+      # Apply visibility filtering - only active/unpublished discussions
+      participants = participants.where(
+        discussion_topics: {
+          workflow_state: ["active", "unpublished"]
+        }
+      )
+
+      # Filter to only discussions in courses where user has active enrollment
+      # Use a subquery to avoid loading all enrollment IDs into memory
+      enrollment_subquery = current_user.enrollments
+                                        .active_by_date
+                                        .joins(:course)
+                                        .where(courses: { workflow_state: "available" })
+                                        .select(:course_id)
+
+      participants = participants.where(
+        discussion_topics: {
+          context_id: enrollment_subquery,
+          context_type: "Course"
+        }
+      )
+
+      # Apply time-based filtering for announcements (similar to official announcements page)
+      if filter[:is_announcement] == true
+        current_time = Time.now.utc
+        participants = participants.where(
+          "(discussion_topics.unlock_at IS NULL OR discussion_topics.unlock_at < :current_time) AND
+           (discussion_topics.delayed_post_at IS NULL OR discussion_topics.delayed_post_at < :current_time) AND
+           (discussion_topics.lock_at IS NULL OR discussion_topics.lock_at > :current_time)",
+          current_time:
+        )
+      end
+
+      # Order by discussion topic creation date (newest first) for announcements
+      if filter[:is_announcement] == false
+        participants.order("discussion_topics.id ASC")
+      else
+        participants.order("discussion_topics.created_at DESC")
+      end
+    end
+
+    field :comment_bank_items_count, Integer, null: true
+    def comment_bank_items_count
+      Loaders::CommentBankItemCountLoader.load(object)
     end
 
     field :course_roles, [String], null: true do

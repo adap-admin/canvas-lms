@@ -16,20 +16,26 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-import doFetchApi from '@canvas/do-fetch-api-effect'
+import doFetchApi, {FetchApiError} from '@canvas/do-fetch-api-effect'
 import {Alert} from '@instructure/ui-alerts'
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import React, {useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react'
 import {useScope as createI18nScope} from '@canvas/i18n'
 import {Spinner} from '@instructure/ui-spinner'
 import SubaccountItem from './SubaccountItem'
 import type {AccountWithCounts, SubaccountQueryKey} from './types'
 import {Flex} from '@instructure/ui-flex'
 import SubaccountNameForm from './SubaccountNameForm'
-import {calculateIndent, fetchSubAccounts, FetchSubAccountsResponse, generateQueryKey} from './util'
+import {
+  calculateIndent,
+  getSubAccounts,
+  FetchSubAccountsResponse,
+  generateQueryKey,
+  SubaccountContext,
+} from './util'
 import {showFlashAlert} from '@canvas/alerts/react/FlashAlert'
-import {queryClient, useAllPages} from '@canvas/query'
+import {queryClient} from '@canvas/query'
 import DeleteSubaccountModal from './DeleteSubaccountModal'
-import {InfiniteData} from '@tanstack/react-query'
+import {InfiniteData, useInfiniteQuery} from '@tanstack/react-query'
 
 const I18n = createI18nScope('sub_accounts')
 
@@ -37,10 +43,12 @@ const I18n = createI18nScope('sub_accounts')
 // we will not auto expand themselves or their children
 // this also applies to top-level accounts
 const THRESHOLD_FOR_AUTO_EXPAND = 100
+const RATE_LIMIT_REFETCH_INTERVAL = 20_000 // 20 seconds
+type ModifyType = 'delete' | 'edit' | 'add'
 
 interface Props {
   parentAccount?: AccountWithCounts
-  handleParent?: (account: AccountWithCounts, modifyType: string) => void
+  handleParent?: (account: AccountWithCounts, modifyType: ModifyType) => void
   rootAccount: AccountWithCounts
   depth: number
   parentExpanded?: boolean
@@ -51,6 +59,8 @@ interface Props {
 export default function SubaccountTree(props: Props) {
   const defaultExpanded = useRef(false)
   const newSubaccount = useRef('')
+  const observerRef = useRef<IntersectionObserver | null>(null)
+  const [isEnabled, setIsEnabled] = useState(false)
   const [hasFocus, setHasFocus] = useState(props.isFocus || false)
   const [subCount, setSubCount] = useState(props.rootAccount.sub_account_count || 0)
   const [subaccounts, setSubaccounts] = useState([] as AccountWithCounts[])
@@ -58,19 +68,63 @@ export default function SubaccountTree(props: Props) {
   const [isExpanded, setIsExpanded] = useState(false)
   const [displayConfirmation, setDisplayConfirmation] = useState(false)
 
-  const {data, isFetching, isLoading, isFetchingNextPage, hasNextPage, error} = useAllPages<
+  const queue = useContext(SubaccountContext)
+
+  const {
+    data,
+    isFetching,
+    isLoading,
+    fetchNextPage,
+    isFetchingNextPage,
+    hasNextPage,
+    error,
+    promise,
+  } = useInfiniteQuery<
     FetchSubAccountsResponse,
     unknown,
     InfiniteData<FetchSubAccountsResponse>,
     SubaccountQueryKey
   >({
-    queryKey: generateQueryKey(props.rootAccount.id),
-    queryFn: fetchSubAccounts,
+    queryKey: generateQueryKey(props.rootAccount.id, props.depth),
+    queryFn: getSubAccounts,
     getNextPageParam: (lastPage: {nextPage: any}) => lastPage.nextPage,
-    enabled: isExpanded,
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    enabled: isExpanded && isEnabled,
+    staleTime: 10 * 60 * 1000, // 10 minutes
     initialPageParam: '1',
+    refetchInterval: query => {
+      if (
+        query.state.error &&
+        query.state.error instanceof FetchApiError &&
+        query.state.error.response.status === 403
+      ) {
+        // this is a rate limit error; let's wait and refetch in 20 seconds
+        return RATE_LIMIT_REFETCH_INTERVAL
+      } else {
+        return false
+      }
+    },
   })
+
+  useEffect(() => {
+    if (isEnabled || !queue || subCount < 1 || !isExpanded) return
+    queue?.addItem(async () => {
+      if (!isEnabled) {
+        setIsEnabled(true)
+      }
+      // 10 second timeout to prevent the queue from getting stuck
+      // this query can still resolve, even after the timeout occurs
+      const timeout = new Promise<void>((resolve, _reject) =>
+        setTimeout(() => {
+          resolve()
+        }, 10_000),
+      )
+      await Promise.race([promise, timeout])
+    })
+
+    // only run this effect when we expand the tree
+    // isExpand defaults to false until checked
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isExpanded])
 
   useEffect(() => {
     if (!isFetching && data != null) {
@@ -153,33 +207,36 @@ export default function SubaccountTree(props: Props) {
     [props.handleParent, props.rootAccount],
   )
 
-  const updateList = useCallback((json: AccountWithCounts, modifyType: string) => {
-    if (modifyType === 'delete') {
-      // deleted
-      setSubaccounts(subs => subs.filter(account => account.id !== json.id))
-      setSubCount(count => count - 1)
-      setHasFocus(true)
-    } else if (modifyType === 'edit') {
-      // updated
-      setSubaccounts(subs =>
-        subs.map(account => {
-          if (account.id !== json.id) {
-            return account
-          } else {
-            return json as AccountWithCounts
-          }
-        }),
-      )
-    } else {
-      // adding
-      setSubaccounts(subs => [...subs, json as AccountWithCounts])
-      setSubCount(count => count + 1)
-      newSubaccount.current = json.id
-    }
-  }, [])
+  const updateList = useCallback(
+    (json: AccountWithCounts, modifyType: ModifyType) => {
+      if (modifyType === 'delete') {
+        // deleted
+        setSubaccounts(subs => subs.filter(account => account.id !== json.id))
+        setSubCount(count => count - 1)
+        setHasFocus(true)
+      } else if (modifyType === 'edit') {
+        // updated
+        setSubaccounts(subs =>
+          subs.map(account => {
+            if (account.id !== json.id) {
+              return account
+            } else {
+              return json as AccountWithCounts
+            }
+          }),
+        )
+      } else {
+        // adding
+        setSubaccounts(subs => [...subs, json as AccountWithCounts])
+        setSubCount(count => count + 1)
+        newSubaccount.current = json.id
+      }
+      sessionStorage.removeItem(`subAccounts-${props.rootAccount.id}`)
+    },
+    [props.rootAccount.id],
+  )
 
   const renderRoot = useMemo(() => {
-    console.log('rendering root: ', props.rootAccount.id)
     const show = props.parentExpanded != null ? props.parentExpanded : true
     return (
       <SubaccountItem
@@ -246,6 +303,24 @@ export default function SubaccountTree(props: Props) {
     )
   }
 
+  function clearPageLoadTrigger() {
+    if (observerRef.current === null) return
+    observerRef.current.disconnect()
+    observerRef.current = null
+  }
+
+  function setPageLoadTrigger(ref: Element | null) {
+    if (ref === null) return
+    clearPageLoadTrigger()
+    observerRef.current = new IntersectionObserver(function (entries) {
+      if (entries[0].isIntersecting) {
+        fetchNextPage()
+        clearPageLoadTrigger()
+      }
+    })
+    observerRef.current.observe(ref)
+  }
+
   const childIndent = calculateIndent(props.depth + 1)
   if (error) {
     return (
@@ -291,6 +366,7 @@ export default function SubaccountTree(props: Props) {
             </Flex.Item>
           </Flex>
         ) : null}
+        {hasNextPage && !isFetchingNextPage ? <div ref={el => setPageLoadTrigger(el)}></div> : null}
         {parentExpanded && showForm ? (
           <SubaccountNameForm
             accountName={''}

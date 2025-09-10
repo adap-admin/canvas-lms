@@ -2,9 +2,11 @@
 # Do not edit it by hand, your changes will be overwritten.
 --- 
 tr: 
+  0_selected_1cfe37c0: "o seçilen"
   1_hour_and_count_minutes_27533c1b: 
     one: "1 saat ve dakika"
     other: "1 saat ve %{count} dakika"
+  1_item_deleted_successfully_19179407: "1 öğe başarıyla silindi."
   1_item_scores_5512cd03: "1- Öğe puanları"
   1_item_scores_examplescores_9736236: "1- Öğe  Puanları: %{exampleScores}"
   1_pt_cd3551c8: "1 puan"
@@ -141,8 +143,12 @@ tr:
     length_error: "255 karakter veya daha az olmalıdır"
     title: "Bu gruba isim verin"
   OutcomeView: 
+    calculation_int_decaying_average_error: "1 ile 99 arasında olmalı"
+    calculation_int_n_mastery_error: "1 ile 10 arasında olmalı"
     display_name: "Takma ad (opsiyonel)"
     length_error: "255 karakter veya daha az olmalıdır"
+    mastery_at_hint: "1 ile 99 arasında olmalı."
+    mastery_at_range_error: "1 ile 99 arasında olmalı."
     mastery_error: "0 a eşit ya da daha büyük olmalıdır"
     title: "Bu öğrenme çıktısına isim verin"
   OutcomesDirectoryView: 
@@ -2315,6 +2321,7 @@ tr:
   allows_users_with_international_phone_numbers_to_r_f90f8522: "Uluslararası cep telefonu numarası olan kullanıcıların Canvas'tan metin mesajları almasına izin verir."
   alphabetically_60ab47e4: Alfabetik
   alt_text_611fb322: "Etiket Metni"
+  alt_text_c12d1c1c: "Etiket Metni"
   always_3a59e701: "Her zaman"
   always_load_the_rce_and_sidebar_from_a_canvas_rich_1495e3fd: "Her zaman canvas zengin içerik hizmetinden zengin metin editörünü ve kenar kubuğunu her yere yükle. "
   an_alert_is_generated_for_each_student_that_meets__c36e3561: "Kriterlerin tümünü karşılayan her bir öğrenci için bir uyarı oluşturulur.  Uyarılar her gün kontrol edilir ve sorun sebebi çözülene kadar öğrenci, öğretmen ve/veya hesap yöneticisine bildirimler gönderilir."
@@ -4313,6 +4320,7 @@ tr:
   cancel_custom_link_creation_39ec70bd: "Özelleştirilmiş bağlantı oluşturmayı iptal et"
   cancel_submitting_comment_2666e98b: "Yorum Gönderimini İptal Et"
   cancel_updating_comment_6816d855: "Yorum Güncelleştirmeyi İptal Et"
+  canceled_5a6e0ec8: "İptal Edildi"
   cannot_access_group_in_concluded_course_90a8db52: "Sonlandırılmış derste gruplara erişilemez"
   cannot_add_section_to_a_non_section_specific_discu_d2a7f263: "Bölüm özelliği eklenmemiş tartışmaya bölüm eklenemez"
   cannot_autograde_at_this_time_a146ad9d: "Bu sefer otomatik notlandırma yapılamaz"
@@ -4369,6 +4377,9 @@ tr:
   canvas_alert_late_submission_user_name_assignment__ee1301ac: "Canvas Uyarısı - Geç Gönderim : %{user_name}, %{assignment_name}"
   canvas_attribute_eaa7e31a: "Canvas Özelliği"
   canvas_by_instructure_1490381: "Instructure Canvas"
+  canvas_can_t_bind_login_to_your_ldap_server_2642aef1: "Canvas LDAP sunucusuna bağlanamıyor"
+  canvas_can_t_connect_to_your_ldap_server_ca901b43: "Canvas LDAP sunucusuna bağlanamadı"
+  canvas_can_t_search_your_ldap_instance_7f5f53c3: "Canvas bu LDAP durumunu arayamaz"
   canvas_cartridge_description: "Bu eklenti ile canvas dışa aktarımı, içe aktarılacak bir aracı json formatına dönüştürülür"
   canvas_cartridge_display: "Ortak Canvas Paketi"
   canvas_cartridge_file_description: "Canvas Dersi Dışarı Aktarma Paketi"
@@ -4384,6 +4395,7 @@ tr:
   canvas_error_report_ff678539: "Canvas Hata Raporu"
   canvas_group_category_id_38d8cfd7: canvas_group_category_id
   canvas_introduction_video_2d81f3ad: "Canvas Tanıtım Videosu"
+  canvas_is_connecting_to_ips_9af7da93: "Canvas bağlanıyor %{ips}"
   canvas_lms_6ce68514: "Canvas LMS"
   canvas_login_failure_message_4c922f2f: "Canvas oturum açma hata mesajı"
   canvas_login_instructure_271b8d00: "Canvas'ta Oturum Aç"
@@ -4461,6 +4473,7 @@ tr:
   check_to_add_a_user_for_loginid_6cd25597: " %{loginid}'e kullanıcı eklemek için tik atın"
   check_to_select_all_98e484f1: "Tümünü seç"
   check_to_skip_adding_a_user_for_loginid_5fa643da: " %{loginid}'e kullanıcı eklemeyi atlamak için tik atın"
+  check_your_firewall_settings_are_all_canvas_ip_add_cbd119c5: "Güvenlik duvarı ayarlarınızı kontrol ediniz. Tüm Canvas IP adreslerinin sunucunuza erişim izni sağlandı mı?"
   checked_883b93fd: seçili
   child_course_must_belong_to_the_same_root_account__66ed7b8e: "Alt ders ana ders ile aynı kök ana hesapta olmalı"
   child_s_username_dde3aa9: "Alt Birim'in Kullanıcı Adı"
@@ -4977,6 +4990,7 @@ tr:
       importing_button: "İçe aktarılıyor... bu biraz zaman alabilir"
     titles: 
       home_page: "Ana Sayfa"
+  content_licensing_help_3d15e649: "İçerik Lisanslama Yardımı"
   content_link_error_assignment_name_course_name_b8be789a: "İçerik Bağlantı Hatası - %{assignment_name}, %{course_name}"
   content_locks: 
     buttons: 
@@ -5543,6 +5557,7 @@ tr:
       add: "Modül Ekle"
       add_item: "%{module} Modülüne Öğe Ekle"
       add_prerequisite: "%{module} modülüne ön koşul ekle"
+      course_modules: "Ders Modülleri"
       edit: "Modül Ayarlarını Düzenle"
       edit_item: "Öğe ayrıntılarını düzenle"
     tool_sequence_footer: 
@@ -5880,6 +5895,7 @@ tr:
   count_results_9926447c: 
     one: "Bir sonuç"
     other: "%{count} sonuç"
+    zero: "Sonuç yok"
   count_results_displayed_ed39a0f0: 
     one: "Bir sonuç gösteriliyor"
     other: "%{count} sonuç gösteriliyor"
@@ -6398,6 +6414,8 @@ tr:
     link_validator: 
       link_validator: "Ders Bağlantı Doğrulama"
       page_title: "Ders Bağlantı Doğrulama"
+    links: 
+      student_progress: "İlerleme Durumunu Göster"
     master_course_restrictions: 
       labels: 
         availability_dates: "Geçerlilik Tarihleri"
@@ -7183,6 +7201,7 @@ tr:
   deactivate_user_86c09036: "Kullanıcıyı etkisiz kıl"
   debugging_f98fcd74: "Hata  Ayıklaması"
   decaying_average_8bf6a0dd: "Azalan Ortalama"
+  decline_7eeb5ff4: Reddet
   decorative_image_3c28aa7d: "Dekoratif Görsel"
   decrease_indent_d9cf469d: "İçerden başlatma sınırını azalt"
   decrease_indent_de6343ab: "İçerden başlatma sınırını azalt"
@@ -7226,6 +7245,7 @@ tr:
   delete_grading_scheme_6b308832: "Notlandırma Şemasını Sil"
   delete_group_86c381ec: "Grubu Sil"
   delete_my_account_41060aad: "Hesabımı Sil"
+  delete_name_81c1b5b2: "Sil %{name}"
   delete_outcome_cc6546f1: "Öğrenme Çıktısını Sil"
   delete_outcome_group_6b399d34: "Öğrenme Çıktısı Grubunu Sil"
   delete_quiz_142b8099: "Kısa Sınavı Sil"
@@ -7773,6 +7793,7 @@ tr:
   do_not_count_this_assignment_towards_the_final_gra_4dd92e00: "Bu ödevi final puanı hesaplamasına katma"
   do_nothing_9672b478: "Hiçbir Şey Yapma"
   does_not_meet_expectations_b0736d20: "Beklentileri Karşılamıyor"
+  does_the_username_require_more_scoping_information_40d51df: "Kullanıcı adınının daha fazla bilgi içermesi gerekir mi? (Örn: 'cn=Canvas,ou=people,dc=example,dc=com')."
   domain_3b54c511: Alan
   domain_69fe564b: "Alan Adı:"
   domain_is_required_1d4c8b25: "Alan adı gerekli"
@@ -8083,6 +8104,10 @@ tr:
   ends_at_9a62b528: "Şu zaman bitiyor"
   ends_e3a6843f: Bitiyor
   english_c60612e2: İngilizce
+  enhanced-rubrics-assignment-container: 
+    discussion_points_possible: 
+      one: "%{count} olası puan"
+      other: "%{count} olası puan"
   enhanced_individual_gradebook: 
     avg_score: "Ortalama Puan"
     high_score: "Yüksek Puan"
@@ -10736,6 +10761,7 @@ tr:
   last_login_54565109: "Son oturum açma"
   last_modified_by_ca4bb5e1: "Son Düzenleme"
   last_name_303122f3: Soyad
+  last_run_c6eedd69: "Son Çalıştırılma"
   last_submission_activity_64ada9d0: "Son Gönderim Etkinliği"
   last_used_17553fed: "Son Kullanma"
   last_user_access_title: "Son Kullanıcı Erişimi"
@@ -13098,6 +13124,7 @@ tr:
         subject: "Web Üzerinden Canlı Ders Kaydı Hazır: %{name}"
       twitter: 
         tweet: "Canvas Uyarısı - Kayıt hazır: %{title}, %{name}"
+  messages_64e7435f: Mesajlar
   mexico_52_60d635c7: "Meksika (+52)"
   migrate_67c9f753: Aktar
   migrate_quiz_5d0f777: "Kısa Sınavı Aktar"
@@ -13115,6 +13142,7 @@ tr:
     grading_standard_type: "Notlandırma Standardı"
     group_type: Grup
     learning_outcome_type: "Öğrenme Çıktıları"
+    module_item_type: "Modül Öğesi"
     module_type: Modül
     quiz_question_type: "Kısa Sınav Sorusu"
     quiz_type: "Kısa Sınav"
@@ -13496,6 +13524,7 @@ tr:
   new_quizzes_on_the_quizzes_page_b21f338d: "Kısa sınavlar sayfasına Yeni Kısa Sınavlar"
   new_quizzes_submission_history_d81b477b: "Yeni Kısa Sınav gönderi geçmişi"
   new_ui_487a624e: "Yeni UI"
+  new_user_bd194843: "Yeni kullanıcı"
   new_user_tutorial_cdd3a446: "Yeni Kullanıcı Kılavuzu"
   new_zealand_64_f126cf2e: "Yeni Zellanda (+64)"
   newest_oldest_d768cf1a: "En Yeniden - En Eskiye"
@@ -13600,6 +13629,7 @@ tr:
   notification: 
     account_notification_display: "Genel Duyurular"
     added_to_conversation_description: "Bu mesajlaşmaya eklendiniz"
+    added_to_conversation_description_legend: "Bu mesajlaşmaya eklendiniz"
     added_to_conversation_display: "Mesajlaşmalara Eklendi"
     all_submissions_description: |-
         *Sadece Eğitmen ve Yönetici*
@@ -13609,8 +13639,12 @@ tr:
     announcement_created_by_you_description: |-
         * Tarafınızdan oluşturulan Duyurular
         * Oluşturduğunuz duyurulara verilen cevaplar
+    announcement_created_by_you_description_legend: |-
+        * Tarafınızdan oluşturulan Duyurular
+        * Oluşturduğunuz duyurulara verilen cevaplar
     announcement_created_by_you_display: "Tarafınızdan Oluşturulan Duyuru"
     announcement_description: "Dersinizdeki Yeni Duyurular"
+    announcement_description_legend: "Dersinizdeki Yeni Duyurular"
     announcement_display: Duyuru
     appointment_availability_description: |-
         *Sadece eğitmen ve yönetici:*
@@ -13618,11 +13652,14 @@ tr:
         Randevu saatlerini değiştirin
     appointment_availability_display: "Varolan Randevu"
     appointment_cancelations_description: "Randevu iptali"
+    appointment_cancelations_description_legend: "Randevu iptali"
     appointment_cancelations_display: "Randevu İptalleri"
     appointment_signups_description: "Takvime yeni randevu oluştur"
+    appointment_signups_description_legend: "Takvime yeni randevu oluştur"
     appointment_signups_display: "Randevulara Kayıt Ol"
     blueprint_display: "Şablon Eşzamanlama"
     calendar_description: "Ders takvimi üzerindeki yeni ve değişen öğeler"
+    calendar_description_legend: "Ders takvimi üzerindeki yeni ve değişen öğeler"
     calendar_display: Takvim
     categories: 
       all_submissions: "Tüm Gönderiler"
@@ -13653,10 +13690,18 @@ tr:
       submission_comment: "Gönderi Yorumu"
     content_link_error_display: "İçerik Bağlantı Hatası"
     conversation_created_description: "Bir sohbet oluşturdunuz"
+    conversation_created_description_legend: "Bir sohbet oluşturdunuz"
     conversation_created_display: "Tarafımdan Oluşturulan Mesajlar"
     conversation_message_description: "Yeni Gelen Mesajlar"
+    conversation_message_description_legend: "Yeni Gelen Mesajlar"
     conversation_message_display: "Sohbet Mesajları"
     course_content_description: |-
+        Ders içeriğine değiştir:
+        
+        * Sayfa içeriği
+        * Kısa sınav içeriği
+        * Ödev içeriği
+    course_content_description_legend: |-
         Ders içeriğine değiştir:
         
         * Sayfa içeriği
@@ -13668,8 +13713,10 @@ tr:
     discussion_post_description: "Takip ettiğiniz başlıklardaki yeni tartışma gönderileri"
     discussion_post_display: "Gönderilen Tartışma"
     due_date_description: "Ödev bitiş tarihini değiştir"
+    due_date_description_legend: "Ödev bitiş tarihini değiştir"
     due_date_display: "Bitiş Tarihi"
     files_description: "Dersinize yeni bir dosya eklendi"
+    files_description_legend: "Dersinize yeni bir dosya eklendi"
     files_display: Dosyalar
     grading_description: |-
         Şunları Kapsar:
@@ -13685,6 +13732,7 @@ tr:
     grading_display: Notlandırma
     grading_notify_include_grade: "No değişiklikleri ile ilgili uyarılarda puanları dahil et."
     grading_policies_description: "Ders değerlendirme kuralı değişikliği"
+    grading_policies_description_legend: "Ders değerlendirme kuralı değişikliği"
     grading_policies_display: "Notlandırma Kuralları"
     invitation_description: |-
         Davet:
@@ -13707,6 +13755,7 @@ tr:
         * onaylandı/reddedildi
     membership_update_display: "Üyelik Güncelleme"
     missing_description_description: "%{category} bildirimleri için"
+    missing_description_description_legend: "%{category} bildirimleri için"
     missing_display_display: "%{category} bildirimleri için"
     names: 
       account_user_notification: "Kullanıcı Hesabı Bildirimi"
@@ -13792,8 +13841,10 @@ tr:
         Öğrenci ödev kaydı
     student_appointment_display: "Öğrenci Randevu Oturumları"
     submission_comment_description: "Ödev gönderim yorumu"
+    submission_comment_description_legend: "Ödev gönderim yorumu"
     submission_comment_display: "Gönderi Yorumu"
     web_conference_recording_ready: "Bir canlı ders kaydı hazır"
+    web_conference_recording_ready_legend: "Bir canlı ders kaydı hazır"
   notification_preferences: 
     communication: 
       email: 
@@ -14250,6 +14301,7 @@ tr:
   page_name_is_required_d8c2736e: "Sayfa Adı zounludur"
   page_not_found_2b0d05f5: "Sayfa bulunamadı"
   page_pagenum_20dbfeb8: "Sayfa %{pageNum}"
+  page_title_106304bb: "Sayfa başlığı"
   page_title_d1a22bbf: "Sayfa Başlığı"
   page_views: 
     browsers: 
@@ -14417,6 +14469,7 @@ tr:
   place_title_2c183274: "\"%{title}\" yerleştir"
   placements_5b5e056b: Yerleştirmeler
   plagiarism_review_tool_error_513f47ff: "İntihal gözden geçirme araç hatası"
+  plain_text_43999c94: "Düz Metin"
   plain_text_e3ab33aa: "Düz metin"
   plain_text_view_7640af4c: "Düz Metin Görünümü"
   play_media_comment_8614d30f: "Medya Yorumunu Oynat"
@@ -14944,6 +14997,7 @@ tr:
   presentation_2d9387ca: Sunum
   prev_f82cbc48: Önceki
   preview_53003fd2: Önizleme
+  preview_9cbd064e: önizleme
   preview_your_submission_and_view_teacher_feedback__81a45279: "Gönderilerinizi ön izleyin ve varsa öğretmen geribildirimine bakın"
   previous_announcements_page_79c0ada1: "Önceki Duyurular Sayfası"
   previous_assignment_cc8cf7f3: "Önceki Ödev"
@@ -16462,6 +16516,7 @@ tr:
           score_for_quiz: "Bu kısa sınavın puanı"
           score_for_survey: "Bu anketin puanı"
           survey_score: "Anket Puanı"
+          warning_icon: Uyarı
         links: 
           click_to_view_results: "Sonuçları görmek için tıklayınız."
         questions_not_graded: "Bazı sorular henüz notlandırılmadı"
@@ -16637,6 +16692,7 @@ tr:
         details: "Ödev Değerlendirme Listesi Detayları"
     show: 
       answers: 
+        answered_correct: "Doğru cevap"
         correct: Doğru!
         correct_answers: "Doğru Cevaplar"
         incorrect: Yanlış
@@ -17056,6 +17112,7 @@ tr:
   request_id_1499afb0: "İstek ID'si"
   require_an_access_code_600e06e8: "Erişim kodu gereklidir"
   require_group_members_to_be_in_the_same_section_7f6c36af: "Grup üyeleri aynı bölümden olsun"
+  require_peer_reviews_9b5199d4: "Akran Değerlendirmesi Gerekli"
   require_respondus_lockdown_browser_31425b3a: "Respondus LockDown Tarayıcı Gerekli Olsun"
   require_usage_rights_for_uploaded_files_4507865b: "Yüklenen Dosyalar için Kullanım Hakkı İste"
   required_5f7ef8c0: Zorunlu
@@ -17688,6 +17745,7 @@ tr:
   self_signup_15b23092: self_signup
   send_a_message_to_student_b2e72576: "%{student} mesaj gönder"
   send_a_message_to_the_teacher_1ae115b6: "Eğitmene Bir Mesaj Gönderin"
+  send_a_reply_message_81d0600e: "Yanıt mesajını gönder"
   send_an_individual_message_to_each_recipient_e9ddaeb8: "Her bir alıcıya bireysel mesaj gönder"
   send_comment_to_the_whole_group_8d41e63a: "Tüm gruba yorum gönder"
   send_e3bd0ed0: Gönder
@@ -17831,6 +17889,7 @@ tr:
       nonfavorited_tooltip: "Dersler menüsüne eklemek için tıklayınız."
       published_course: Evet
       published_course_tooltip: "Bu ders yayınlandı."
+      unknown: Bilinmiyor
       unpublished_course: Hayır
       unpublished_course_tooltip: "Bu ders yayınlanmadı. Erişim için öğrencilerin dersin eğitmeni ile iletişime geçmeleri gerekmektedir."
     custom_search_results: 
@@ -18496,6 +18555,7 @@ tr:
   show_rubric_dca783f2: "Değerlendirme Listesini Göster"
   show_student_names_dcb40934: "Öğrenci İsimlerini Göster"
   show_totals_as_points_on_student_grade_page_d9cb4207: "Toplamı Öğrenci Not Sayfasında Puan olarak Göster"
+  showing_cceab2d9: Gösteriliyor
   showing_count_results_below_61ddca33: 
     zero: "Sonuç bulunamadı"
   shuffle_answers_edb602b7: "Cevapları Karıştır"
@@ -19072,6 +19132,7 @@ tr:
   successfully_updated_the_comment_946360d5: "Yorum başarılı bir şekilde güncellendi"
   suggestions_b8b03b9d: "Öneriler:"
   summary_statistics_f74852a5: "Özet İstatistikleri"
+  supply_a_valid_ldap_username_password_to_test_logi_5685760b: "Test oturumu açmak için, geçerli bir LDAP kullanıcı adı/şifresi gerekmektedir: "
   support: 
     array: 
       last_word_connector: ", ve"
@@ -19272,6 +19333,9 @@ tr:
         unspecified: "olduğu her zaman"
       timespan: "%{start_at} *ile* %{end_at} arası"
   terms_of_service_attributes_not_valid_f3f9fca9: "Kullanım Koşulları özellikleri geçerli değil"
+  test_ldap_authentication_446cce4f: "LDAP Kimlik Doğrulamasını Test et"
+  test_ldap_settings_c387f136: "LDAP Ayarlarını Test Et"
+  test_login_3dc3c119: "Oturum Açmayı Test Et"
   testing_state_effd4a82: "Durum test ediliyor"
   text_document_eacbcdb7: "Metin belgesi"
   text_entry_e1808b2f: "Metin Girişi"
@@ -19287,6 +19351,7 @@ tr:
   the_app_was_added_successfully_3f785a23: "Uygulama başarıyla eklendi"
   the_app_was_deactivated_573520ab: "Uygulama devre dışı bırakıldı"
   the_app_was_updated_successfully_3d71cd1b: "Uygulama başarıyla güncellendi"
+  the_connection_either_timed_out_or_was_refused_thi_570177f7: "Bağlantı ya reddedildi ya da zaman aşımına uğradı. Dikkat edilmesi gerekenler:"
   the_files_tab_is_the_place_to_share_lecture_slides_95a93bce: "Dosyalar sekmesi, ders slaytlarını, örnek belgeleri, derse yardımcı malzemeleri -- öğrencilerinizin indirmek isteyeceği herşeyin paylaşıldığı yerdir. Canvas ile yükleme ve yüklenen dosyaları düzenleme kolaydır. Nasıl yapıldığını göstereceğiz."
   the_grading_period_set_was_updated_successfully_d8dd5d0f: "Notlandırma Peryot ayarı başarılı bir şekilde güncellendi."
   the_group_category_can_t_be_changed_because_studen_9d7b1432: "Öğrenciler bu ödev için gönderim yaptıkları için grup kategorisi değiştirilemez."
@@ -19303,6 +19368,7 @@ tr:
   the_most_recent_scores_for_user_current_user_name__ea82f0b6: " %{current_user_name} için en son puan ve %{outcome_name} öğrenme çıktısı."
   the_profile_picture_has_been_reported_d609d6dd: "Profil resmi rapor edildi"
   the_provided_academic_benchmark_file_has_an_error_4ad2c631: "Sağlanan Academic Benchmark dosyasında hata var"
+  the_search_either_failed_or_returned_0_results_thi_b3a0e261: "Arama başarısız veya 0 sonuç verdi. Dikkat edilmesi gerekenler:"
   the_specified_user_id_is_not_a_student_in_this_cou_372573ca: "Belirtilen kullanıcı (%{id}) bu derste öğrenci değildir"
   the_specified_user_is_not_a_student_in_this_course_5a81d8a5: "Belirtilen kullanıcı bu derste öğrenci değildir"
   the_state_parameter_is_required_ffadf213: "Bölge parametresi gereklidir"
@@ -19325,6 +19391,7 @@ tr:
   there_was_a_problem_saving_the_grading_scheme_5e6076e9: "Notlandırma şemasını kaydetmede hata"
   there_was_an_error_in_processing_your_request_6513a49a: "İsteğin işlenmesinde hata ile karşılaşıldı"
   there_was_an_error_saving_the_changes_to_the_cours_ed2b1d24: "Dersteki değişiklikler kaydedilirken bir hata oluştu"
+  there_was_an_error_sending_your_email_please_reloa_44a5b0db: "E-posta'nın gönderilmesinde hata meydana geldi. Lütfen sayfayı yenileyip tekrar deneyin."
   there_was_an_error_setting_usage_rights_53739e1d: "Kullanım haklarını ayarlamada hata oluştu"
   there_were_errors_with_the_form_errors_ab5b559a: "Şu formla ilgili hatalar oluştu: %{errors}"
   this_area_will_be_used_by_the_assessor_to_leave_co_98a5db8b: "Bu bölüm, değerlendirici tarafından yorum yapılması amacıyla kullanılacaktır."
@@ -19366,6 +19433,7 @@ tr:
   this_student_f8239fed: "Bu Öğrenci"
   this_student_wrote_f1a3f22d: "Bu öğrenci şunu yazmış:"
   this_user_has_not_yet_accepted_the_invitation_to_t_7aef5391: "Bu kullanıcı henüz ders davetinizi kabul etmedi"
+  this_was_only_a_connection_test_ssl_certificates_w_79ec9c54: "Bu yalnızca bir bağlantı testidir. SSL sertifikaları doğrulanmamıştır."
   this_will_allow_you_to_authenticate_canvas_for_pos_fdfca40: "Bu, Canvas'ı notları ÖBS'ne aktarmak için yetkilendirmenizi sağlayacak"
   threshold_pts_45f0e5d8: "sınır: %{pts}"
   ticket_successfully_submitted_f6254460: "İstek başarılı bir şekilde gönderildi."
@@ -19619,6 +19687,7 @@ tr:
   to_view_all_notifications_sent_to_a_canvas_user_se_6172daa: "Bir Canvas kullanıcısına gönderilen tüm bildirimleri görmek için kullanıcıyı ve tarih aralığını seçin"
   to_view_assignments_make_sure_the_agenda_view_is_a_5695abfd: "Ödevleri görüntülemek için *Gündem* görünümünün etkin olduğundan emin olun."
   today_76e10f9c: Bugün
+  today_b7202098: bugün
   toggle_course_card_color_overlays_b5b8137a: "Renklendirilmiş ders kartları görünümüne geç"
   toggle_editing_answer_text_as_html_9a93fe6: "Cevap metnini HTML olarak düzenlemeye geçiş yap"
   token_9a020862: Token
@@ -19689,6 +19758,7 @@ tr:
   unaccepted_students_aa68ea98: "Kabul Edilmeyen Öğrenciler"
   unarchive_f245e2d6: Arşivlenmemiş
   unauthorized: yetkilendirilmemiş
+  unauthorized_5094f75c: Yetkilendirilmemiş
   unauthorized_to_delete_this_file_a1271224: "Bu dosyayı silmek için yetki yok"
   unbookmark_this_question_bank_d87d1a07: "Bu Soru Bankasını Sık Kullanılanlardan Çıkar"
   unchanged_aca18e02: "[Değişmemiş]"
@@ -19711,6 +19781,7 @@ tr:
   unknown: Bilinmiyor
   unknown_47a3b725: Bilinmiyor
   unknown_881e8eb9: bilinmeyen
+  unknown_author_40d64455: "Yazar Bilinmiyor"
   unknown_content_type_ae6d08e8: "Bilinmeyen İçerik Türü"
   unknown_question_bank: "Bilinmeyen soru bankası"
   unknown_quiz: "Bilinmeyen kısa sınav"
@@ -19820,6 +19891,7 @@ tr:
   use_this_rubric_for_assignment_grading_a02fd079: "Ödev değerlendirmesi için bu ölçeği kullan"
   use_this_same_grade_for_the_resubmission_eaa6bf55: "Tekrar gönderimde aynı notu kullan"
   used_by_permission_314a78dd: "İzinli Kullanıldı"
+  used_by_screen_readers_to_describe_the_content_of__b1e76d9e: "Ekran okuyucuları tarafından bir görselin içeriğini açıklamak için kullanılır"
   user: 
     default_user_name: Kullanıcı
     errors: 
@@ -20291,11 +20363,15 @@ tr:
   vericite_similarity_score_more_information_7df9ea5c: "VeriCite benzerlik puanı -- daha fazla bilgi"
   verification_code_5acd64ef: "Doğrulama Kodu"
   verify_3dd8f159: Onay
+  verify_that_the_user_object_in_ldap_has_search_pri_159f5647: "Sağlanan arama tabanı için LDAP kullanıcı nesnesinin arama ayrıcalıklarına sahip olduğunu doğrulayın."
+  verify_the_provided_filter_string_i_e_samaccountna_e496a81c: "Sağlanan filtre dizesini doğrulayın (Örn: '(sAMAccountName={{login}})')."
+  verify_the_provided_search_base_i_e_ou_people_dc_e_23c08588: "Girilen arama değerini doğrulayın (örn. 'ou=people,dc=example,dc=com')."
   version_5599c321: Versiyon
   video_b9f27375: Video
   video_options_24ef6e5d: "Video Seçenekleri"
   video_player_b371005: "Video Oynatıcı"
   vietnam_84_e50a2a44: "Viyetnam (+84)"
+  view_all_courses_1b4ea3e4: "Tüm dersleri göster"
   view_analytics_91a3b7a: "Analitikleri Göster"
   view_analytics_data_in_tables_instead_of_graphs_8a33f536: "Analitik verilerini grafik yerine tablo olarak göster"
   view_announcements_b6d6d819: "Duyuruları göster"
@@ -20653,11 +20729,13 @@ tr:
   your_email_address_844297ea: "E-Posta Adresiniz"
   your_email_address_f881e583: "E-Posta adresiniz"
   your_email_b5364bee: "E-Posta Adresiniz"
+  your_email_is_being_delivered_8a1d77b8: "E-Postanız iletildi."
   your_instructor_has_released_grade_changes_and_new_ffe458c8: |-
       Öğretim elemanı %{title} için not değişikliği ve yeni yorumlar yaptı. Bu değişiklikler şu anda görülebilir durumdadır.
       
       İncelemek için tıklayın:
       %{url}
+  your_ldap_server_rejected_the_bind_attempt_things__9d986660: "LDAP sunucusu bağlantı girişimini reddetti. Dikkat edilmesi gerekenler:"
   your_message_has_been_sent_thank_you_e0284316: "Mesajınız başarıyla gönderildi. Teşekkürler!"
   your_message_was_sent_977f6583: "Mesaj gönderildi!"
   your_name_7665e1d8: Adınız

@@ -27,13 +27,12 @@ import {SimpleSelect} from '@instructure/ui-simple-select'
 import {Text} from '@instructure/ui-text'
 import {Outlet, useMatch, useNavigate} from 'react-router-dom'
 import {openRegistrationWizard} from '../manage/registration_wizard/RegistrationWizardModalState'
-import {refreshRegistrations} from '../manage/pages/manage/ManagePageLoadingState'
 import {useMedia} from 'react-use'
 import {View} from '@instructure/ui-view'
-import {Pill} from '@instructure/ui-pill'
 import {LtiRegistrationsTab} from './constants'
 import {isLtiRegistrationsDiscoverEnabled} from '../discover/utils'
 import {isLtiRegistrationsUsageEnabled} from '../monitor/utils'
+import {refreshRegistrations} from '../manage/api/registrations'
 
 const I18n = createI18nScope('lti_registrations')
 
@@ -89,7 +88,6 @@ export const LtiAppsLayout = React.memo(() => {
       lti_version: '1p3',
       method: 'dynamic_registration',
       registering: false,
-      exitOnCancel: false,
       onSuccessfulInstallation: () => {
         refreshRegistrations()
       },
@@ -109,7 +107,7 @@ export const LtiAppsLayout = React.memo(() => {
         </Flex.Item>
         {isManage ? (
           <Flex.Item>
-            <Button color="primary" onClick={open}>
+            <Button color="primary" onClick={open} id="install-new-lti-app">
               {I18n.t('Install a New App')}
             </Button>
           </Flex.Item>

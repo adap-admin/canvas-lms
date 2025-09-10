@@ -49,7 +49,7 @@ import {AssignmentSubmissionTypeContainer} from '../../react/AssignmentSubmissio
 import DefaultToolForm from '../../react/DefaultToolForm'
 import UsageRightsSelectBox from '@canvas/files/react/components/UsageRightsSelectBox'
 import AssignmentExternalTools from '@canvas/assignments/react/AssignmentExternalTools'
-import {attach as assetProcessorsAttach} from '../../react/AssetProcessors'
+import {attach as assetProcessorsAttach} from '../../react/AssetProcessorsForAssignment'
 import ExternalToolModalLauncher from '@canvas/external-tools/react/components/ExternalToolModalLauncher'
 import * as returnToHelper from '@canvas/util/validateReturnToURL'
 import setUsageRights from '@canvas/files/util/setUsageRights'
@@ -111,6 +111,7 @@ const ASSIGNMENT_POINTS_POSSIBLE = '#assignment_points_possible'
 const ASSIGNMENT_POINTS_CHANGE_WARN = '#point_change_warning'
 const SECURE_PARAMS = '#secure_params'
 const PEER_REVIEWS_BOX = '#assignment_peer_reviews'
+const PEER_REVIEWS_ALLOCATION_AND_GRADING_BOX = '#assignment_peer_reviews_checkbox'
 const POST_TO_SIS_BOX = '#assignment_post_to_sis'
 const INTRA_GROUP_PEER_REVIEWS = '#intra_group_peer_reviews_toggle'
 const GROUP_CATEGORY_BOX = '#has_group_category'
@@ -120,6 +121,7 @@ const ANONYMOUS_GRADING_BOX = '#assignment_anonymous_grading'
 const HIDE_ZERO_POINT_QUIZZES_BOX = '#assignment_hide_in_gradebook'
 const HIDE_ZERO_POINT_QUIZZES_OPTION = '#assignment_hide_in_gradebook_option'
 const OMIT_FROM_FINAL_GRADE_BOX = '#assignment_omit_from_final_grade'
+const SUPPRESS_FROM_GRADEBOOK = '#assignment_suppress_from_gradebook'
 const ASSIGNMENT_EXTERNAL_TOOLS = '#assignment_external_tools'
 const USAGE_RIGHTS_CONTAINER = '#annotated_document_usage_rights_container'
 const USAGE_RIGHTS_SELECTOR = '#usageRightSelector'
@@ -279,6 +281,7 @@ EditView.prototype.els = {
     els['' + HIDE_ZERO_POINT_QUIZZES_BOX] = '$hideZeroPointQuizzesBox'
     els['' + HIDE_ZERO_POINT_QUIZZES_OPTION] = '$hideZeroPointQuizzesOption'
     els['' + OMIT_FROM_FINAL_GRADE_BOX] = '$omitFromFinalGradeBox'
+    els['' + SUPPRESS_FROM_GRADEBOOK] = '$suppressAssignment'
     return els
   })(),
 }
@@ -301,10 +304,13 @@ EditView.prototype.events = {
     events['click ' + EXTERNAL_TOOLS_URL + '_find'] = 'showExternalToolsDialog'
     events['change #assignment_points_possible'] = 'handlePointsChange'
     events['change ' + PEER_REVIEWS_BOX] = 'togglePeerReviewsAndGroupCategoryEnabled'
+    events['change ' + PEER_REVIEWS_ALLOCATION_AND_GRADING_BOX] =
+      'togglePeerReviewsAndGroupCategoryEnabled'
     events['change ' + POST_TO_SIS_BOX] = 'handlePostToSisBoxChange'
     events['change ' + GROUP_CATEGORY_BOX] = 'handleGroupCategoryChange'
     events['change ' + ANONYMOUS_GRADING_BOX] = 'handleAnonymousGradingChange'
     events['change ' + HIDE_ZERO_POINT_QUIZZES_BOX] = 'handleHideZeroPointQuizChange'
+    events['change ' + SUPPRESS_FROM_GRADEBOOK] = 'handlesuppressFromGradebookChange'
     events['input ' + `[name="${EXTERNAL_TOOL_URL_INPUT_NAME}"]`] = 'clearErrorsOnInput'
     events['input ' + `[name="${ASSIGNMENT_NAME_INPUT_NAME}"]`] = 'validateInput'
     events['input ' + `[name="${ALLOWED_EXTENSIONS_INPUT_NAME}"]`] = 'validateInput'
@@ -441,7 +447,8 @@ EditView.prototype.checkboxAccessibleAdvisory = function (box) {
     box === this.$peerReviewsBox ||
     box === this.$groupCategoryBox ||
     box === this.$anonymousGradingBox ||
-    box === this.$omitFromFinalGradeBox
+    box === this.$omitFromFinalGradeBox ||
+    box === this.$suppressAssignment
       ? ''
       : 'screenreader-only'
   advisory = label.find('div.accessible_label')
@@ -488,6 +495,10 @@ EditView.prototype.enableCheckbox = function (box) {
     this.setImplicitCheckboxValue(box, '0')
     return this.checkboxAccessibleAdvisory(box).text('')
   }
+}
+
+EditView.prototype.handlesuppressFromGradebookChange = function () {
+  return this.model.suppressAssignment(this.$suppressAssignment.prop('checked'))
 }
 
 EditView.prototype.handleGroupCategoryChange = function () {
@@ -563,12 +574,26 @@ EditView.prototype.togglePeerReviewsAndGroupCategoryEnabled = function () {
       this.$peerReviewsBox,
       I18n.t('Peer reviews cannot be enabled for moderated assignments'),
     )
+    window.top.postMessage(
+      {
+        subject: 'ASGMT.togglePeerReviews',
+        enabled: false,
+      },
+      '*',
+    )
     this.disableCheckbox(
       this.$groupCategoryBox,
       I18n.t('Group assignments cannot be enabled for moderated assignments'),
     )
   } else {
     this.enableCheckbox(this.$peerReviewsBox)
+    window.top.postMessage(
+      {
+        subject: 'ASGMT.togglePeerReviews',
+        enabled: true,
+      },
+      '*',
+    )
     if (this.model.canGroup()) {
       this.enableCheckbox(this.$groupCategoryBox)
     }
@@ -753,13 +778,19 @@ function tryJsonParse(jsonStr) {
 }
 
 EditView.prototype.showExternalToolsDialog = function () {
+  const onClose = () => {
+    $('#assignment_external_tool_tag_attributes_url_find').focus()
+  }
+
   return selectContentDialog({
     dialog_title: I18n.t('select_external_tool_dialog_title', 'Configure External Tool'),
     select_button_text: I18n.t('buttons.select_url', 'Select'),
     no_name_input: true,
+    ariaModal: 'true',
     submit: data => {
       this.handleAssignmentSelectionSubmit(data)
     },
+    close: onClose,
   })
 }
 
@@ -1022,6 +1053,7 @@ EditView.prototype.hasMasteryConnectData = function () {
 }
 
 EditView.prototype.handleSubmissionTypeChange = function (_ev) {
+  if (this.$submissionType.length === 0) return
   const subVal = this.$submissionType.val()
   this.$onlineSubmissionTypes.toggleAccessibly(subVal === 'online')
   this.$externalToolSettings.toggleAccessibly(subVal === 'external_tool')
@@ -1221,7 +1253,8 @@ EditView.prototype.handleOnlineSubmissionTypeChange = function (_env) {
   const showAssetProcessors =
     window.ENV?.FEATURES?.lti_asset_processor &&
     this.$submissionType.val() === 'online' &&
-    this.$onlineSubmissionTypes.find(ALLOW_FILE_UPLOADS).prop('checked')
+    (this.$onlineSubmissionTypes.find(ALLOW_FILE_UPLOADS).prop('checked') ||
+      this.$onlineSubmissionTypes.find(ALLOW_TEXT_ENTRY).prop('checked'))
   this.$assetProcessorsContainer.toggleAccessibly(showAssetProcessors)
 
   const showConfigTools =
@@ -1244,21 +1277,25 @@ EditView.prototype.afterRender = function () {
   // this.renderEnhancedRubrics()
   this.$graderCommentsVisibleToGradersBox = $('#assignment_grader_comment_visibility')
   this.$gradersAnonymousToGradersLabel = $('label[for="assignment_graders_anonymous_to_graders"]')
-  this.similarityDetectionTools = SimilarityDetectionTools.attach(
-    this.$similarityDetectionTools.get(0),
-    parseInt(ENV.COURSE_ID, 10),
-    this.$secureParams.val(),
-    parseInt(ENV.SELECTED_CONFIG_TOOL_ID, 10),
-    ENV.SELECTED_CONFIG_TOOL_TYPE,
-    ENV.REPORT_VISIBILITY_SETTING,
-  )
-  this.AssignmentExternalTools = AssignmentExternalTools.attach(
-    this.$assignmentExternalTools.get(0),
-    'assignment_edit',
-    parseInt(ENV.COURSE_ID, 10),
-    parseInt(this.assignment.id, 10),
-  )
-  if (window.ENV?.FEATURES?.lti_asset_processor) {
+  if (this.$similarityDetectionTools.length > 0) {
+    this.similarityDetectionTools = SimilarityDetectionTools.attach(
+      this.$similarityDetectionTools.get(0),
+      parseInt(ENV.COURSE_ID, 10),
+      this.$secureParams.val(),
+      parseInt(ENV.SELECTED_CONFIG_TOOL_ID, 10),
+      ENV.SELECTED_CONFIG_TOOL_TYPE,
+      ENV.REPORT_VISIBILITY_SETTING,
+    )
+  }
+  if (this.$assignmentExternalTools.length > 0) {
+    this.AssignmentExternalTools = AssignmentExternalTools.attach(
+      this.$assignmentExternalTools.get(0),
+      'assignment_edit',
+      parseInt(ENV.COURSE_ID, 10),
+      parseInt(this.assignment.id, 10),
+    )
+  }
+  if (window.ENV?.FEATURES?.lti_asset_processor && this.$assetProcessorsContainer.length > 0) {
     assetProcessorsAttach({
       container: this.$assetProcessorsContainer.get(0),
       courseId: ENV.COURSE_ID,
@@ -1457,10 +1494,15 @@ EditView.prototype.getFormData = function () {
     )
   }
 
-  data.asset_processors = data.asset_processors?.map(tryJsonParse)
+  // Important to set to empty array if not present so the APs are cleared
+  data.asset_processors = data.asset_processors?.map(tryJsonParse) || []
 
   if ($grader_count.length > 0) {
     data.grader_count = numberHelper.parse($grader_count[0].value)
+  }
+  if (ENV.PEER_REVIEW_ALLOCATION_AND_GRADING_ENABLED) {
+    const checkedInput = document.getElementById('assignment_peer_reviews_checkbox')
+    data.peer_reviews = checkedInput?.checked
   }
   return data
 }
@@ -1492,7 +1534,11 @@ EditView.prototype.submit = function (event) {
   event.preventDefault()
   event.stopPropagation()
   this.cacheAssignmentSettings()
-  if (this.dueDateOverrideView.containsSectionsWithoutOverrides()) {
+  if (
+    (ENV.ALLOW_ASSIGN_TO_DIFFERENTIATION_TAGS ||
+      !this.dueDateOverrideView.containsDiffTagOverrides()) &&
+    this.dueDateOverrideView.containsSectionsWithoutOverrides()
+  ) {
     missingDateDialog = new MissingDateDialog({
       success: (function (_this) {
         return function (dateDialog) {
@@ -1779,6 +1825,19 @@ EditView.prototype.validateBeforeSave = function (data, errors) {
     if (crErrors) {
       errors.conditional_release = crErrors
     }
+  }
+  const sectionViewRef = document.getElementById(
+    'manage-assign-to-container',
+  )?.reactComponentInstance
+
+  const invalidInput = sectionViewRef?.focusErrors()
+  // for the case stated in EGG-1507, ad-hoc overrides outside of the course availability
+  // dates show no visible error, but a the card is invalid, the card should be valid
+  // so it should save like everywhere else. until then, we can rely on existence of showError.
+  if (invalidInput && this.showError) {
+    errors.invalid_card = {$input: null, showError: this.showError}
+  } else {
+    delete errors.invalid_card
   }
   return errors
 }
@@ -2210,6 +2269,18 @@ EditView.prototype.renderModeratedGradingFormFieldGroup = function () {
     $(document).trigger('validateFinalGraderSelectedValue', {error: false})
     this.hideErrors('final_grader_id_errors')
   }
+  let isPeerReviewEnabled
+  if (ENV.PEER_REVIEW_ALLOCATION_AND_GRADING_ENABLED) {
+    const peerReviewCheckbox = document.getElementById('assignment_peer_reviews_checkbox')
+    if (peerReviewCheckbox) {
+      isPeerReviewEnabled = peerReviewCheckbox.checked
+    } else {
+      // The checkbox has not initialized yet, so we use the value on the assignment
+      isPeerReviewEnabled = this.assignment.peerReviews()
+    }
+  } else {
+    isPeerReviewEnabled = !!this.$peerReviewsBox.prop('checked')
+  }
   const props = {
     availableModerators: ENV.AVAILABLE_MODERATORS,
     currentGraderCount: this.assignment.get('grader_count'),
@@ -2218,7 +2289,7 @@ EditView.prototype.renderModeratedGradingFormFieldGroup = function () {
     graderNamesVisibleToFinalGrader: !!this.assignment.get('grader_names_visible_to_final_grader'),
     gradedSubmissionsExist: ENV.HAS_GRADED_SUBMISSIONS,
     isGroupAssignment: !!this.$groupCategoryBox.prop('checked'),
-    isPeerReviewAssignment: !!this.$peerReviewsBox.prop('checked'),
+    isPeerReviewAssignment: isPeerReviewEnabled,
     locale: ENV.LOCALE,
     moderatedGradingEnabled: this.assignment.moderatedGrading(),
     availableGradersCount: ENV.MODERATED_GRADING_MAX_GRADER_COUNT,

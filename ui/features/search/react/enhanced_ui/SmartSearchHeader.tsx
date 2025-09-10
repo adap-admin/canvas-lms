@@ -17,18 +17,27 @@
  */
 
 import {useScope as createI18nScope} from '@canvas/i18n'
-import {useCallback, useEffect, useRef} from 'react'
-import {TextInput} from '@instructure/ui-text-input'
-import {Button, IconButton} from '@instructure/ui-buttons'
-import {IconSearchLine} from '@instructure/ui-icons'
+import {useCallback, useEffect, useRef, useState} from 'react'
+import {Button} from '@instructure/ui-buttons'
 import type {IndexProgress, Result} from '../types'
 import {Heading} from '@instructure/ui-heading'
 import {Flex} from '@instructure/ui-flex'
+import {PresentationContent, ScreenReaderContent} from '@instructure/ui-a11y-content'
 import doFetchApi from '@canvas/do-fetch-api-effect'
+import {IconAiSolid, IconAiColoredSolid, IconFilterLine, IconXLine} from '@instructure/ui-icons'
+import AutocompleteSearch from './AutocompleteSearch'
+import {useSearchParams} from 'react-router-dom'
+import {Tray} from '@instructure/ui-tray'
+import SmartSearchFilters, {ALL_SOURCES} from './SmartSearchFilters'
+import {Text} from '@instructure/ui-text'
+import {Pill} from '@instructure/ui-pill'
+import {Link} from '@instructure/ui-link'
+import {InlineList, InlineListItem} from '@instructure/ui-list'
 
 const I18n = createI18nScope('SmartSearch')
 
 const MAX_NUMBER_OF_RESULTS = 25
+const MAX_RECENT_SEARCHES = 25 // Maximum number of recent searches to store
 
 interface Props {
   courseId: string
@@ -37,56 +46,99 @@ interface Props {
   onSuccess: (results: Result[]) => void
   onError: (error: string) => void
   onIndexingProgress: (progress: IndexProgress | null) => void
+  setSearchInputRef: (input: HTMLInputElement | null) => void
 }
 
-/*
- * This component is incomplete.
- * Will eventually contain the branding and updated search button.
- * For now, it simply displays a search bar.
- */
+const executeSmartSearch = async (
+  searchQuery: string,
+  courseId: string,
+  filters: (string | number)[] = [],
+) => {
+  const params = {
+    q: searchQuery,
+    per_page: MAX_NUMBER_OF_RESULTS,
+    filter: filters.includes('all') ? [] : filters,
+    include: ['modules', 'status'],
+  }
+  const {json} = await doFetchApi<{results: Result[]}>({
+    path: `/api/v1/courses/${courseId}/smartsearch`,
+    params,
+  })
+  return json
+}
+
+const SMALL_WINDOW = 850
+
 export default function SmartSearchHeader(props: Props) {
   const searchInput = useRef<HTMLInputElement | null>(null)
+  const [windowWidth, setWindowWidth] = useState(window.innerWidth)
+  const [searchParam, setSearchParams] = useSearchParams()
+  const [recentSearches, setRecentSearches] = useState<string[]>([])
+  const [showFilters, setShowFilters] = useState(false)
+  const [filters, setFilters] = useState<(string | number)[]>(ALL_SOURCES)
 
-  const onSearch = async () => {
-    if (!searchInput.current) return
-
-    const searchTerm = searchInput.current.value.trim()
-    if (searchTerm === '') return
-
-    props.onSearch(searchTerm)
-
-    const url = new URL(window.location.href)
-    if (url.searchParams.get('q') !== searchTerm) {
-      url.searchParams.set('q', searchTerm)
-      window.history.pushState({}, '', url)
-    }
-
-    try {
-      const params = {
-        q: searchTerm,
-        per_page: MAX_NUMBER_OF_RESULTS,
-        include: ['modules', 'status'],
-      }
-      const {json} = await doFetchApi<{results: Result[]}>({
-        path: `/api/v1/courses/${props.courseId}/smartsearch`,
-        params,
-      })
-      props.onSuccess(json!.results)
-    } catch (error) {
-      props.onError(I18n.t('Failed to execute search: ') + error)
-    }
+  const readableFilters: Record<string, string> = {
+    all: I18n.t('All'),
+    assignments: I18n.t('Assignments'),
+    announcements: I18n.t('Announcements'),
+    discussion_topics: I18n.t('Discussions'),
+    pages: I18n.t('Pages'),
   }
 
-  const doUrlSearch = useCallback((perform = true) => {
-    const url = new URL(window.location.href)
-    const searchTerm = url.searchParams.get('q')
-    if (searchTerm && searchTerm.length && searchInput.current) {
-      searchInput.current.value = searchTerm
-      if (perform) {
-        onSearch()
-      }
+  useEffect(() => {
+    const localSearches = localStorage.getItem('recentSmartSearches') || '[]'
+    const parsedSearches = JSON.parse(localSearches)
+    if (Array.isArray(parsedSearches)) {
+      setRecentSearches(parsedSearches)
+    }
+
+    function handleResize() {
+      setWindowWidth(window.innerWidth)
+    }
+    window.addEventListener('resize', handleResize)
+    return () => {
+      window.removeEventListener('resize', handleResize)
     }
   }, [])
+
+  const updateRecentSearches = useCallback((searchTerm: string, recentSearches: string[]) => {
+    const searches = recentSearches.filter(search => search !== searchTerm)
+    const updatedSearches = [searchTerm, ...searches].slice(0, MAX_RECENT_SEARCHES)
+    setRecentSearches(updatedSearches)
+    localStorage.setItem('recentSmartSearches', JSON.stringify(updatedSearches))
+  }, [])
+
+  const onSearch = useCallback(
+    async (useUrl: boolean, filters: (string | number)[]) => {
+      let searchTerm = searchInput.current?.value.trim() || ''
+      const queryParam = searchParam.get('q')
+      if (useUrl) {
+        // search based on the URL
+        searchTerm = queryParam || searchTerm
+      } else if (queryParam !== searchTerm) {
+        // update the URL with the new search term
+        setSearchParams(prevParams => {
+          return {
+            ...prevParams,
+            q: searchTerm,
+          }
+        })
+      }
+      if (searchTerm === '') return
+
+      props.onSearch(searchTerm)
+
+      try {
+        const json = await executeSmartSearch(searchTerm, props.courseId, filters)
+        props.onSuccess(json!.results)
+      } catch (error) {
+        props.onError(I18n.t('Failed to execute search: ') + error)
+      } finally {
+        updateRecentSearches(searchTerm, recentSearches)
+      }
+    },
+    [props, recentSearches, searchParam, setSearchParams, updateRecentSearches],
+  )
 
   const checkIndexStatus = useCallback(async () => {
     try {
@@ -98,57 +150,188 @@ export default function SmartSearchHeader(props: Props) {
         setTimeout(checkIndexStatus, 2000)
       } else {
         props.onIndexingProgress(null)
-        doUrlSearch()
+        onSearch(true, filters)
       }
     } catch (error) {
       props.onError(I18n.t('Failed to check index status: ') + error)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [onSearch, props, filters])
 
   useEffect(() => {
-    doUrlSearch(false) // init the box but don't actually do the search until we've checked index status
     if (searchInput.current) {
       searchInput.current.focus()
     }
     checkIndexStatus()
-    window.addEventListener('popstate', () => doUrlSearch())
+    // only run this effect once component mounts
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const handleFilterChange = (newFilters: (string | number)[]) => {
+    setFilters(newFilters)
+    if (props.isLoading) return // don't trigger search if already loading
+    onSearch(false, newFilters)
+  }
+
+  const renderFilters = () => {
+    return (
+      <InlineList itemSpacing="xxx-small">
+        <InlineListItem margin="dataPoints 0 0">
+          <Text>{I18n.t('Filters')}</Text>
+        </InlineListItem>
+
+        {filters.map(filter => {
+          return (
+            <InlineListItem key={filter} margin="dataPoints 0 0">
+              <Pill
+                data-testid={`filter-pill-${filter}`}
+                onClick={() => {
+                  handleFilterChange(filters.filter(f => f !== filter))
+                }}
+                renderIcon={<IconXLine />}
+              >
+                <PresentationContent>{readableFilters[filter]}</PresentationContent>
+                <ScreenReaderContent>
+                  {I18n.t('Remove filter: %{filter}', {filter: readableFilters[filter]})}
+                </ScreenReaderContent>
+              </Pill>
+            </InlineListItem>
+          )
+        })}
+        <InlineListItem key="clear-all" margin="dataPoints 0 0">
+          <Link as="button" onClick={() => handleFilterChange([])}>
+            {I18n.t('Clear all')}
+          </Link>
+        </InlineListItem>
+      </InlineList>
+    )
+  }
+
+  const renderSearchBar = () => {
+    // biggest
+    if (windowWidth > SMALL_WINDOW) {
+      // adjust width based on window width
+      const auto_width = 100 + windowWidth / 4
+      return (
+        <Flex justifyItems="space-between" gap="buttons">
+          {/* need to override form css styling in Flex (defaults to margin: 0 0 22px) */}
+          <Flex
+            margin="0"
+            gap="buttons"
+            as="form"
+            onSubmit={e => {
+              e.preventDefault()
+              onSearch(false, filters)
+            }}
+          >
+            <Flex.Item shouldGrow>
+              <AutocompleteSearch
+                width={`${auto_width}px`}
+                defaultValue={searchParam.get('q') || ''}
+                setInputRef={input => {
+                  searchInput.current = input
+                  props.setSearchInputRef(input)
+                }}
+                isLoading={props.isLoading}
+                options={recentSearches}
+              />
+            </Flex.Item>
+            <Button
+              disabled={props.isLoading}
+              color="ai-primary"
+              renderIcon={<IconAiSolid />}
+              type="submit"
+              data-testid="search-button"
+            >
+              {I18n.t('Search')}
+            </Button>
+          </Flex>
+          <Button
+            data-testid="filter-button"
+            renderIcon={<IconFilterLine />}
+            onClick={() => setShowFilters(true)}
+          >
+            {I18n.t('Filters')}
+          </Button>
+        </Flex>
+      )
+    } else {
+      return (
+        <Flex gap="buttons" direction="column">
+          {/* need to override form css styling in Flex (defaults to margin: 0 0 22px) */}
+          <Flex
+            margin="0"
+            gap="buttons"
+            as="form"
+            onSubmit={e => {
+              e.preventDefault()
+              onSearch(false, filters)
+            }}
+          >
+            <Flex.Item shouldGrow>
+              <Flex gap="buttons">
+                <Flex.Item shouldGrow shouldShrink>
+                  <AutocompleteSearch
+                    defaultValue={searchParam.get('q') || ''}
+                    setInputRef={input => {
+                      searchInput.current = input
+                      props.setSearchInputRef(input)
+                    }}
+                    isLoading={props.isLoading}
+                    options={recentSearches}
+                  />
+                </Flex.Item>
+                <Button
+                  disabled={props.isLoading}
+                  color="ai-primary"
+                  renderIcon={<IconAiSolid />}
+                  type="submit"
+                  data-testid="search-button"
+                >
+                  {I18n.t('Search')}
+                </Button>
+              </Flex>
+            </Flex.Item>
+          </Flex>
+          <Button
+            data-testid="filter-button"
+            renderIcon={<IconFilterLine />}
+            onClick={() => setShowFilters(true)}
+          >
+            {I18n.t('Filters')}
+          </Button>
+        </Flex>
+      )
+    }
+  }
+
   return (
     <>
-      <Heading level="h1" data-testid="smart-search-heading">
-        {I18n.t('Smart Search')}
-      </Heading>
-      <Flex
-        gap="x-small"
-        as="form"
-        onSubmit={e => {
-          e.preventDefault()
-          onSearch()
-        }}
-      >
-        <TextInput
-          data-testid="search-input"
-          inputRef={el => (searchInput.current = el)}
-          placeholder={I18n.t('Food that a panda eats')}
-          renderAfterInput={
-            <IconButton
-              interaction={props.isLoading ? 'disabled' : 'enabled'}
-              renderIcon={<IconSearchLine />}
-              withBackground={false}
-              withBorder={false}
-              screenReaderLabel={'Search'}
-              type="submit"
-            />
-          }
-          renderLabel=""
-        />
-        <Button color="primary" type="submit" data-testid="search-button">
-          {I18n.t('Search')}
-        </Button>
+      <Flex direction="column" gap="sections">
+        <Heading variant="titlePageDesktop" level="h1" data-testid="smart-search-heading">
+          <Flex alignItems="center" gap="small">
+            <IconAiColoredSolid size="small" />
+            <ScreenReaderContent>{I18n.t('Ignite AI')}</ScreenReaderContent>
+            {I18n.t('Smart Search')}
+          </Flex>
+        </Heading>
+        {renderSearchBar()}
+        {filters.length > 0 && !filters.includes('all') && renderFilters()}
       </Flex>
+      <Tray
+        open={showFilters}
+        label={I18n.t('Smart search filters')}
+        placement="end"
+        onDismiss={() => setShowFilters(false)}
+      >
+        <SmartSearchFilters
+          handleCloseTray={() => setShowFilters(false)}
+          updateFilters={sources => {
+            handleFilterChange(sources)
+            setShowFilters(false)
+          }}
+          filters={filters.length === 0 || filters.includes('all') ? filters : [...filters, 'all']}
+        />
+      </Tray>
     </>
   )
 }

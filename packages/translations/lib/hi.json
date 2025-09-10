@@ -413,6 +413,9 @@
     "content_type_2cf90d95": {
         "message": "सामग्री प्रकार"
     },
+    "continue_to_youtube_content_a34f0f85": {
+        "message": "Youtube सामग्री पर जारी रखें"
+    },
     "coproduct_e7838082": {
         "message": "सह-उत्पाद"
     },
@@ -520,6 +523,9 @@
     },
     "decrease_indent_d9cf469d": {
         "message": "इंडेंट घटाएं"
+    },
+    "decrease_rich_content_area_82068f64": {
+        "message": "रिच कॉन्टेंट एरिया घटाएं"
     },
     "deep_purple_bb3e2907": {
         "message": "गहरा बैंगनी"
@@ -1153,6 +1159,9 @@
     },
     "increase_indent_6af90f7c": {
         "message": "इंडेंट बढ़ाएं"
+    },
+    "increase_rich_content_area_340b775": {
+        "message": "रिच कॉन्टेंट एरिया बढ़ाएं"
     },
     "indefinite_integral_6623307e": {
         "message": "अनिश्चित अभिन्न"
@@ -2408,6 +2417,12 @@
     "the_first_heading_on_a_page_should_be_an_h2_859089f2": {
         "message": "किसी पेज पर पहली हेडिंग H2 होनी चाहिए।"
     },
+    "the_height_of_rich_content_area_is_decreased_36920e0": {
+        "message": "रिच कॉन्टेंट एरिया की ऊंचाई घट गई है।"
+    },
+    "the_height_of_rich_content_area_is_increased_74c2358d": {
+        "message": "रिच कॉन्टेंट एरिया की ऊंचाई बढ़ गई है।"
+    },
     "the_material_is_in_the_public_domain_279c39a3": {
         "message": "यह सामग्री सार्वजनिक डोमेन में है"
     },
@@ -2458,6 +2473,9 @@
     },
     "this_image_is_currently_unavailable_25c68857": {
         "message": "यह छवि वर्तमान में अनुपलब्ध है"
+    },
+    "this_video_may_display_youtube_ads_4d19d590": {
+        "message": "यह वीडियो Youtube विज्ञापन प्रदर्शित कर सकता है।"
     },
     "though_your_video_will_have_the_correct_title_in_t_90e427f3": {
         "message": "हालांकि, आपके वीडियो का शीर्षक ब्राउज़र में सही तरीके से प्रदर्शित होगा, लेकिन हम उसे डेटाबेस में अपडेट करने में विफल रहे।"

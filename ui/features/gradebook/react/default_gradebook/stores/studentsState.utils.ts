@@ -21,6 +21,22 @@ import {useScope as createI18nScope} from '@canvas/i18n'
 import {showFlashAlert} from '@canvas/alerts/react/FlashAlert'
 import type {RequestDispatch} from '@canvas/network'
 import type {Student, UserSubmissionGroup} from '../../../../../api.d'
+import GRADEBOOK_GRAPHQL_CONFIG from './graphql/config'
+
+/**
+ * Calculates the optimal number of students per submission request to maximize
+ * parallel request efficiency. This function ensures we use the maximum allowed
+ * parallel threads by distributing students across requests rather than making
+ * fewer requests with more students each. For example, with many students, it's
+ * faster to make more parallel requests with fewer students per request than
+ * fewer requests with many students each.
+ */
+export const smartStudentsPerSubmissionRequest = (totalCount: number) => {
+  return Math.min(
+    Math.ceil(totalCount / GRADEBOOK_GRAPHQL_CONFIG.maxSubmissionRequestCount),
+    GRADEBOOK_GRAPHQL_CONFIG.initialNumberOfStudentsPerSubmissionRequest,
+  )
+}
 
 const I18n = createI18nScope('gradebook')
 
@@ -84,6 +100,7 @@ export function getStudentsChunk(
   courseId: string,
   studentIds: string[],
   dispatch: RequestDispatch,
+  correlationId: string,
 ) {
   const params = {
     enrollment_state: ['active', 'completed', 'inactive', 'invited'],
@@ -92,7 +109,9 @@ export function getStudentsChunk(
     per_page: studentIds.length,
     user_ids: studentIds,
   }
-  return dispatch.getJSON<Student[]>(`/api/v1/courses/${courseId}/users`, params)
+  return dispatch.getJSON<Student[]>(`/api/v1/courses/${courseId}/users`, params, {
+    'Correlation-Id': correlationId, // Enables request correlation for performance monitoring and analysis
+  })
 }
 
 export function getSubmissionsForStudents(
@@ -102,13 +121,20 @@ export function getSubmissionsForStudents(
   // @ts-expect-error
   allEnqueued,
   dispatch: RequestDispatch,
+  correlationId: string,
 ) {
-  return new Promise((resolve, reject) => {
+  return new Promise<UserSubmissionGroup[]>((resolve, reject) => {
     const url = `/api/v1/courses/${courseId}/students/submissions`
-    const params = {...submissionsParams, student_ids: studentIds, per_page: submissionsPerPage}
+    const params = {
+      ...submissionsParams,
+      student_ids: studentIds,
+      per_page: submissionsPerPage,
+    }
 
     dispatch
-      .getDepaginated<Student[]>(url, params, undefined, allEnqueued)
+      .getDepaginated<UserSubmissionGroup[]>(url, params, undefined, allEnqueued, {
+        'Correlation-Id': correlationId, // Enables request correlation for performance monitoring and analysis
+      })
       .then(resolve)
       .catch(() => {
         flashSubmissionLoadError()
@@ -125,6 +151,7 @@ export function getContentForStudentIdChunk(
   submissionsPerPage: number,
   gotChunkOfStudents: (students: Student[]) => void,
   gotSubmissionsChunk: (student_submission_groups: UserSubmissionGroup[]) => void,
+  correlationId: string,
 ) {
   // @ts-expect-error
   let resolveEnqueued
@@ -132,14 +159,15 @@ export function getContentForStudentIdChunk(
     resolveEnqueued = resolve
   })
 
-  const studentRequest = getStudentsChunk(courseId, studentIds, dispatch).then(gotChunkOfStudents)
+  const studentRequest = getStudentsChunk(courseId, studentIds, dispatch, correlationId).then(
+    gotChunkOfStudents,
+  )
 
   const submissionRequestChunks = chunk(studentIds, submissionsChunkSize)
   const submissionRequests: Promise<void>[] = []
 
   submissionRequestChunks.forEach(submissionRequestChunkIds => {
-    // @ts-expect-error
-    let submissions
+    let submissions: UserSubmissionGroup[] = []
 
     const submissionRequest = getSubmissionsForStudents(
       submissionsPerPage,
@@ -148,6 +176,7 @@ export function getContentForStudentIdChunk(
       // @ts-expect-error
       resolveEnqueued,
       dispatch,
+      correlationId,
     )
       .then(subs => (submissions = subs))
       // within the main Gradebook object, students must be received before
@@ -156,7 +185,6 @@ export function getContentForStudentIdChunk(
       .then(() => {
         // if the student request fails, this callback will not be called
         // the failure will be caught and otherwise ignored
-        // @ts-expect-error
         return gotSubmissionsChunk(submissions)
       })
       .catch(reportCatch)

@@ -192,9 +192,6 @@ describe "submissions" do
       create_assignment_and_go_to_page "media_recording"
       f(".submit_assignment_link").click
       expect(f("#media_comment_submit_button")).not_to be_displayed
-      # leave so the "are you sure?!" message doesn't freeze up selenium
-      f("#section-tabs .home").click
-      driver.switch_to.alert.accept
     end
 
     it "does not break when submitting a media recording with url online entry as an option" do
@@ -586,12 +583,6 @@ describe "submissions" do
 
         # Make sure the flash message is being displayed
         expect_flash_message :error
-
-        # navigate off the page and dismiss the alert box to avoid problems
-        # with other selenium tests
-        f("#section-tabs .home").click
-        driver.switch_to.alert.accept
-        driver.switch_to.default_content
       end
     end
 
@@ -676,7 +667,7 @@ describe "submissions" do
         assignment.grade_student @student, excuse: true, grader: @teacher
       end
 
-      include_examples "shows as excused"
+      it_behaves_like "shows as excused"
     end
 
     context "an unsubmitted online assignment" do
@@ -684,7 +675,7 @@ describe "submissions" do
         @course.assignments.create!(title: "Assignment", submission_types: "online_text_entry", points_possible: 20)
       end
 
-      include_examples "shows as excused"
+      it_behaves_like "shows as excused"
     end
 
     context "an assignment with no submission type" do
@@ -692,7 +683,7 @@ describe "submissions" do
         @course.assignments.create!(title: "Assignment", submission_types: "none", points_possible: 20)
       end
 
-      include_examples "shows as excused"
+      it_behaves_like "shows as excused"
     end
 
     context "an on_paper assignment" do
@@ -700,7 +691,7 @@ describe "submissions" do
         @course.assignments.create!(title: "Assignment", submission_types: "on_paper", points_possible: 20)
       end
 
-      include_examples "shows as excused"
+      it_behaves_like "shows as excused"
     end
 
     it "does not allow submissions", priority: "1" do
@@ -718,7 +709,6 @@ describe "submissions" do
 
   context "discussion_checkpoints" do
     it "still displays the submission without full discussion context no matter the feature flags set" do
-      Account.default.enable_feature! :react_discussions_post
       Account.default.enable_feature! :discussion_checkpoints
 
       teacher_in_course(active_all: true)
@@ -748,7 +738,6 @@ describe "submissions" do
         expect(f("body")).not_to contain_css("#discussion_preview_iframe")
       end
 
-      Account.default.enable_feature! :react_discussions_post
       Account.default.disable_feature! :discussion_checkpoints
 
       get "/courses/#{@course.id}/assignments/#{@checkpointed_discussion.assignment.id}/submissions/#{@student.id}"

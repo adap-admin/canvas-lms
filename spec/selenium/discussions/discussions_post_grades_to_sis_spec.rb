@@ -21,9 +21,22 @@ require_relative "../../feature_flag_helper"
 require_relative "../grades/pages/gradebook_page"
 require_relative "../helpers/discussions_common"
 
-describe "sync grades to sis" do
+# NOTE: We are aware that we're duplicating some unnecessary testcases, but this was the
+# easiest way to review, and will be the easiest to remove after the feature flag is
+# permanently removed. Testing both flag states is necessary during the transition phase.
+shared_examples "sync grades to sis" do |ff_enabled|
   include FeatureFlagHelper
+
   include_context "in-process server selenium tests"
+
+  before :once do
+    # Set feature flag state for the test run - this affects how the gradebook data is fetched, not the data setup
+    if ff_enabled
+      Account.site_admin.enable_feature!(:performance_improvements_for_gradebook)
+    else
+      Account.site_admin.disable_feature!(:performance_improvements_for_gradebook)
+    end
+  end
 
   before do
     course_with_admin_logged_in
@@ -53,7 +66,6 @@ describe "sync grades to sis" do
 
     describe "checkpoints" do
       it "works if has_sub_assignments is true but missing sub_assignments" do
-        Account.site_admin.enable_feature!(:react_discussions_post)
         @course.root_account.enable_feature!(:discussion_checkpoints)
 
         @checkpointed_discussion = DiscussionTopic.create_graded_topic!(course: @course, title: "checkpointed discussion")
@@ -169,4 +181,9 @@ describe "sync grades to sis" do
 
     it_behaves_like "gradebook_sync_grades"
   end
+end
+
+describe "sync grades to sis" do
+  it_behaves_like "sync grades to sis", true
+  it_behaves_like "sync grades to sis", false
 end

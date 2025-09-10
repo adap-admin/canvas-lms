@@ -156,7 +156,7 @@ module Lti
                    v
                  end
 
-        if @tool.is_a?(ContextExternalTool) && @tool.use_1_3? && output.is_a?(Numeric)
+        if @tool.is_a?(ContextExternalTool) && @tool.use_1_3? && (output.is_a?(Numeric) || (@root_account.feature_enabled?(:custom_variables_booleans_as_strings) && [true, false].include?(output)))
           output&.to_s
         elsif Account.site_admin.feature_enabled?(:disallow_null_custom_variables)
           output.nil? ? v : output
@@ -1375,6 +1375,16 @@ module Lti
                        -> { @current_user.prefers_high_contrast? ? "true" : "false" },
                        USER_GUARD
 
+    # Returns the users preference for using a dyslexia friendly font (an accessibility feature).
+    # @example
+    #   ```
+    #   false
+    #   ```
+    register_expansion "Canvas.user.prefersDyslexicFont",
+                       [],
+                       -> { @current_user.prefers_dyslexic_font? ? "true" : "false" },
+                       USER_GUARD
+
     # returns the Canvas ids of all active groups in the current course.
     # @example
     #   ```
@@ -1731,7 +1741,23 @@ module Lti
                        ASSIGNMENT_GUARD
 
     # Returns the Canvas id of the group the current user is in if launching
+    # from a group assignment otherwise empty string
+    #
+    # @example
+    #   ```
+    #   481
+    #   ```
+    register_expansion "CourseGroup.id",
+                       [],
+                       -> { (@assignment.group_category && (@assignment.group_category.groups & @current_user.groups).first&.id) || "" },
+                       USER_GUARD,
+                       ASSIGNMENT_GUARD
+
+    # Returns the Canvas id of the group the current user is in if launching
     # from a group assignment.
+    #
+    # This is similar to `CourseGroup.id` but unlike that this returns
+    # `$com.instructure.Group.id` for non group assignments and not an empty string
     #
     # @example
     #   ```
@@ -1757,6 +1783,42 @@ module Lti
                        USER_GUARD,
                        ASSIGNMENT_GUARD,
                        default_name: "vnd_canvas_group_name"
+
+    # Returns the Canvas id of the differentiation tag the current user is assigned to
+    # for the current assignment context.
+    #
+    # @example
+    #   ```
+    #   123
+    #   ```
+    register_expansion "com.instructure.Tag.id",
+                       [],
+                       lambda {
+                         return nil unless @current_user && @assignment && @context.is_a?(Course)
+
+                         assignment_override&.set_id
+                       },
+                       USER_GUARD,
+                       ASSIGNMENT_GUARD,
+                       default_name: "com_instructure_tag_id"
+
+    # Returns the name of the differentiation tag the current user is assigned to
+    # for the current assignment context.
+    #
+    # @example
+    #   ```
+    #   "Advanced Students"
+    #   ```
+    register_expansion "com.instructure.Tag.name",
+                       [],
+                       lambda {
+                         return nil unless @current_user && @assignment && @context.is_a?(Course)
+
+                         assignment_override&.set&.name
+                       },
+                       USER_GUARD,
+                       ASSIGNMENT_GUARD,
+                       default_name: "com_instructure_tag_name"
 
     # Returns the title of the assignment that was launched.
     #
@@ -2211,6 +2273,54 @@ module Lti
                        -> { TextHelper.round_if_whole(@assignment.points_possible) },
                        ASSIGNMENT_GUARD
 
+    # Returns the decimal separator for the current context account.
+    # This is used to have custom formatting on numbers, independent from the account's locale.
+    # If the account does not have a decimal separator set, it will return "$Canvas.account.decimal_separator".
+    #
+    # @example
+    #   ```
+    #   "comma"
+    #   ```
+    register_expansion "Canvas.account.decimal_separator",
+                       [],
+                       lambda {
+                         if Account.site_admin.feature_enabled?(:new_quizzes_separators)
+                           lti_helper.account&.settings&.dig(:decimal_separator, :value) ||
+                             @root_account.settings&.dig(:decimal_separator, :value)
+                         end
+                       },
+                       COURSE_GUARD
+
+    # Returns the thousand separator for the current context account.
+    # This is used to have custom formatting on numbers, independent from the account's locale.
+    # If the account does not have a thousand separator set, it will return "$Canvas.account.thousand_separator".
+    #
+    # @example
+    #   ```
+    #   "period"
+    #   ```
+    register_expansion "Canvas.account.thousand_separator",
+                       [],
+                       lambda {
+                         if Account.site_admin.feature_enabled?(:new_quizzes_separators)
+                           lti_helper.account&.settings&.dig(:thousand_separator, :value) ||
+                             @root_account.settings&.dig(:thousand_separator, :value)
+                         end
+                       },
+                       COURSE_GUARD
+
+    # Returns true if the AI quiz generation feature is enabled for the course.
+    # This is used to determine whether to display the "Generate With AI" button in the UI.
+    #
+    # @example
+    #   ```
+    #   true
+    #   ```
+    register_expansion "Canvas.course.aiQuizGeneration",
+                       [],
+                       -> { @context.feature_enabled?(:new_quizzes_ai_quiz_generation) },
+                       COURSE_GUARD
+
     private
 
     def unique_submission_dates
@@ -2267,6 +2377,22 @@ module Lti
 
     def submission
       @assignment&.submissions&.find_by(user: @current_user)
+    end
+
+    def user_differentiation_tags
+      # For LTI assignments, group_category_id is null, so we need to find
+      # differentiation tags (non-collaborative groups) that are assigned to this assignment
+      @context.differentiation_tags
+              .active
+              .joins(:group_memberships)
+              .where(group_memberships: { user_id: @current_user.id, workflow_state: "accepted" })
+    end
+
+    def assignment_override
+      # Find assignment overrides for this assignment that target the user's differentiation tags
+      AssignmentOverride.where(assignment_id: @assignment.id, set_type: "Group")
+                        .where(set_id: user_differentiation_tags.pluck(:id))
+                        .first
     end
   end
 end

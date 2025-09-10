@@ -23,6 +23,7 @@ require_relative "../file_uploads_spec_helper"
 
 class TestUserApi
   include Api::V1::User
+
   attr_accessor :services_enabled, :context, :current_user, :params, :request
 
   def service_enabled?(service)
@@ -1244,6 +1245,40 @@ describe "Users API", type: :request do
       expect(json.pluck("id")).to eq [@student.id]
     end
 
+    context "uuid filter" do
+      before :once do
+        @account = Account.default
+        @user1 = User.create!(name: "User 1")
+        @user1.pseudonyms.create!(unique_id: "useruuid1", account: @account) { |p| p.sis_user_id = "user1" }
+        @user2 = User.create!(name: "User 2")
+        @user2.pseudonyms.create!(unique_id: "useruuid2", account: @account) { |p| p.sis_user_id = "user2" }
+        @user3 = User.create!(name: "User 3")
+        @user3.pseudonyms.create!(unique_id: "useruuid3", account: @account) { |p| p.sis_user_id = "user3" }
+      end
+
+      it "correctly filters by user uuids" do
+        json = api_call(:get,
+                        "/api/v1/accounts/#{@account.id}/users",
+                        { controller: "users", action: "api_index", format: "json", account_id: @account.id.to_param },
+                        { uuids: [@user1.uuid, @user2.uuid] })
+
+        expect(json.count).to eq 2
+        expect(json.pluck("id")).to match_array([@user1.id, @user2.id])
+      end
+
+      it "returns an error when uuids param is bigger than MAX_UUIDS_IN_FILTER" do
+        max_uuids = 2
+        stub_const("UsersController::MAX_UUIDS_IN_FILTER", max_uuids)
+        json = api_call(:get,
+                        "/api/v1/accounts/#{@account.id}/users",
+                        { controller: "users", action: "api_index", format: "json", account_id: @account.id.to_param },
+                        { uuids: [@user1.uuid, @user2.uuid, @user3.uuid] })
+
+        expect(response).to have_http_status :bad_request
+        expect(json).to eq({ "error" => "Too many UUIDs in filter. Current limit is #{max_uuids}" })
+      end
+    end
+
     context "includes ui_invoked" do
       let(:root_account) { Account.default }
 
@@ -1505,7 +1540,7 @@ describe "Users API", type: :request do
                         search_term: "testuser",
                         per_page: "1",
                         sort: "id" })
-      expect(json.map { |user| user["name"] }).to eq ["testuser 0"]
+      expect(json.pluck("name")).to eq ["testuser 0"]
 
       links = Api.parse_pagination_links(response.headers["Link"])
       next_link = links.detect { |link| link[:rel] == "next" }
@@ -1521,7 +1556,43 @@ describe "Users API", type: :request do
                         per_page: "1",
                         sort: "id",
                         page: next_link["page"] })
-      expect(json.map { |user| user["name"] }).to eq ["testuser 1"]
+      expect(json.pluck("name")).to eq ["testuser 1"]
+    end
+
+    context "user profile preloading" do
+      before(:once) do
+        @account = Account.default
+        @user1 = user_with_pseudonym(active_all: true, account: @account, name: "User One")
+        @user2 = user_with_pseudonym(active_all: true, account: @account, name: "User Two")
+        @user3 = user_with_pseudonym(active_all: true, account: @account, name: "User Three")
+      end
+
+      before do
+        account_admin_user(account: @account, active_all: true)
+        user_session(@user)
+      end
+
+      it "avoids N+1 queries when profiles are enabled" do
+        @account.settings[:enable_profiles] = true
+        @account.save!
+
+        [@user1, @user2, @user3].each do |user|
+          user.profile || user.build_profile
+          user.profile.update!(bio: "Bio for #{user.name}", title: "Title for #{user.name}")
+        end
+
+        # Since profiles are preloaded, we expect 0 individual user_profile queries
+        expect do
+          api_call(:get,
+                   "/api/v1/accounts/#{@account.id}/users",
+                   { controller: "users", action: "api_index", format: "json", account_id: @account.id.to_param })
+        end.not_to make_database_queries(matching: /SELECT.*user_profiles.*WHERE.*user_id.*=/)
+
+        expect(response).to be_successful
+        json = JSON.parse(response.body)
+        expect(json).to be_an(Array)
+        expect(json.length).to be >= 3
+      end
     end
   end
 
@@ -2821,7 +2892,7 @@ describe "Users API", type: :request do
     let_once(:path_options) { { controller: "users", action: "expire_mobile_sessions", format: "json" } }
 
     before do
-      user.access_tokens.create!
+      user.access_tokens.create!(purpose: "Test Access Token")
     end
 
     it "allows admin to expire mobile sessions" do
@@ -3772,7 +3843,6 @@ describe "Users API", type: :request do
         course3.enroll_user(@observer, "ObserverEnrollment", { associated_user_id: @student.id })
 
         json = api_call(:get, @path, @params.merge(observed_user_id: @student.id, course_ids: [course1.id, course2.id]))
-        p json
         expect(json.length).to be(3)
         assignment_names = json.pluck("name")
         expect(assignment_names).to include("A2")

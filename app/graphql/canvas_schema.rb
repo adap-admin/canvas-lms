@@ -31,6 +31,17 @@ class CanvasSchema < GraphQL::Schema
   connections.add(AddressBook::MessageableUser::Collection, CollectionConnection)
   connections.add(BookmarkedCollection::Proxy, CollectionConnection)
 
+  def self.execute(...)
+    max_depth GraphQLTuning.max_depth
+    validate_max_errors GraphQLTuning.validate_max_errors
+    max_query_string_tokens GraphQLTuning.max_query_string_tokens
+    max_complexity GraphQLTuning.max_complexity
+    default_page_size GraphQLTuning.default_page_size
+    default_max_page_size GraphQLTuning.default_max_page_size
+
+    super
+  end
+
   def self.id_from_object(obj, type_def, _ctx)
     case obj
     when MediaObject
@@ -49,7 +60,9 @@ class CanvasSchema < GraphQL::Schema
   def self.resolve_type(abstract_type, obj, _ctx)
     case obj
     when Account then Types::AccountType
+    when AccountNotification then Types::AccountNotificationType
     when Course then Types::CourseType
+    when AllocationRule then Types::AllocationRuleType
     when Assignment then Types::AssignmentType
     when AssignmentGroup then Types::AssignmentGroupType
     when CommentBankItem then Types::CommentBankItemType
@@ -120,19 +133,7 @@ class CanvasSchema < GraphQL::Schema
                 Types::InternalSettingType]
 
   # GraphQL tuning and defensive settings
-  max_depth GraphQLTuning.max_depth
-  validate_max_errors GraphQLTuning.validate_max_errors
-  max_query_string_tokens GraphQLTuning.max_query_string_tokens
-
-  query_analyzer(CanvasAntiabuseAnalyzer)
-
-  # This enable_deferred check is temporary. We need to simulate a release flag (before feature flags are available) and
-  # this will fit that need. As soon as this is on in prod after the release date, we will remove this whole if
-  # statement.
-  if Rails.env.development? || GraphQLTuning.enable_deferred_graphql_tuning?
-    max_complexity GraphQLTuning.max_complexity
-    default_page_size GraphQLTuning.default_page_size
-    default_max_page_size GraphQLTuning.default_max_page_size
-    query_analyzer(LogQueryComplexity)
-  end
+  query_analyzer(Analyzers::CanvasAntiabuseAnalyzer)
+  query_analyzer(Analyzers::LogQueryComplexity)
+  query_analyzer(Analyzers::ConversationComplexityAnalyzer)
 end

@@ -90,9 +90,6 @@ class Mutations::CreateDiscussionTopic < Mutations::DiscussionBase
       # If discussion topic has checkpoints, the sum of possible points cannot exceed the max for the assignment
       err_message = validate_possible_points_with_checkpoints(input)
       return validation_error(err_message) unless err_message.nil?
-
-      # checkpointed group discussions can only be created if checkpoints_group_discussions feature flag is enabled
-      return validation_error(I18n.t("Group discussions cannot have checkpoints.")) if input[:group_category_id].present? && !discussion_topic_context.checkpoints_group_discussions_enabled?
     end
 
     # TODO: On update, we load here instead of creating a new one.
@@ -143,14 +140,19 @@ class Mutations::CreateDiscussionTopic < Mutations::DiscussionBase
         created_assignment = working_assignment[:assignment]
 
         discussion_topic.assignment = created_assignment
+        discussion_topic.assignment.saving_user = current_user
         discussion_topic.lock_at = created_assignment.lock_at
         discussion_topic.unlock_at = created_assignment.unlock_at
+      end
+
+      if input.dig(:assignment, :for_checkpoints) && AssignmentUtil.due_date_required_for_account?(discussion_topic_context) && input[:assignment][:post_to_sis] && any_due_at_nil?(input[:checkpoints])
+        return validation_error(I18n.t("Due dates cannot be blank when Post to Sis is checked"))
       end
 
       # Assignment must be present to set checkpoints
       if input[:checkpoints]&.count == DiscussionTopic::REQUIRED_CHECKPOINT_COUNT
         return validation_error(I18n.t("If checkpoints are defined, forCheckpoints: true must be provided to the discussion topic assignment.")) unless input.dig(:assignment, :for_checkpoints)
-        return validation_error(I18n.t("If RQD is enabled, checkpoints cannot be created")) if discussion_topic_context.is_a?(Course) && discussion_topic_context.settings[:restrict_quantitative_data]
+        return validation_error(I18n.t("If Restrict Quantitative Data is enabled, checkpoints cannot be created")) if discussion_topic_context.is_a?(Course) && discussion_topic_context.settings[:restrict_quantitative_data]
 
         input[:checkpoints].each do |checkpoint|
           dates = checkpoint[:dates]
@@ -160,13 +162,15 @@ class Mutations::CreateDiscussionTopic < Mutations::DiscussionBase
             checkpoint_label: checkpoint[:checkpoint_label],
             points_possible: checkpoint[:points_possible],
             dates:,
-            replies_required: checkpoint[:replies_required]
+            replies_required: checkpoint[:replies_required],
+            saving_user: current_user
           )
         end
       end
     end
 
     discussion_topic.saved_by = :assignment if discussion_topic.assignment.present?
+    discussion_topic.saving_user = current_user
     return errors_for(discussion_topic) unless discussion_topic.save!
 
     if input.key?(:ungraded_discussion_overrides)
@@ -192,6 +196,14 @@ class Mutations::CreateDiscussionTopic < Mutations::DiscussionBase
       Group.find(context_id)
     else
       nil
+    end
+  end
+
+  def any_due_at_nil?(checkpoints_data)
+    checkpoints_data.any? do |ck|
+      ck[:dates].any? do |date_entry|
+        date_entry[:due_at].nil?
+      end
     end
   end
 end

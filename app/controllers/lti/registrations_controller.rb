@@ -29,7 +29,7 @@
 #
 # The Dynamic Registration process uses a different API endpoint to finalize
 # the process and create the registration.  The
-# <a href="/doc/api/registration.html">Registration guide</a> has more details on that process.
+# <a href="file.registration.html">Registration guide</a> has more details on that process.
 #
 # @model Lti::Registration
 #     {
@@ -734,7 +734,7 @@
 #           "type": "boolean"
 #         },
 #         "oauth_compliant": {
-#           "description": "(Only applies to 1.1) If true, Canvas will not copy launch URL query parameters to the POST body.",
+#           "description": "1.1 specific. If true, query parameters from the launch URL will not be copied to the POST body.",
 #           "example": true,
 #           "type": "boolean"
 #         },
@@ -829,6 +829,59 @@
 #       }
 #     }
 #
+# @model Lti::OverlayVersion
+#     {
+#       "id": "Lti::OverlayVersion",
+#       "description": "A single version of a tool's configuration overlay",
+#       "properties": {
+#         "root_account_id": {
+#           "description": "The Canvas id of the root account",
+#           "example": 1,
+#           "type": "integer"
+#         },
+#         "created_at": {
+#           "description": "Timestamp of the version's creation",
+#           "example": "2024-01-01T00:00:00Z",
+#           "type": "string"
+#         },
+#         "updated_at": {
+#           "description": "Timestamp of the version's last update",
+#           "example": "2024-01-01T00:00:00Z",
+#           "type": "string"
+#         },
+#         "caused_by_reset": {
+#           "description": "Whether or not this change was caused by a reset of the tool's configuration",
+#           "example": false,
+#           "type": "boolean"
+#         },
+#         "created_by": {
+#           "description": "The user that created this version. If a string, this registration was created by Instructure.",
+#           "example": { "type": "User" },
+#           "type": "string|User",
+#           "$ref": "User"
+#         },
+#         "diff": {
+#           "description": "A list of changes made in this version compared to the previous version",
+#           "example": [["+", "disabled_placements[0]", "top_navigation"]],
+#           "type": "array",
+#           "items": {
+#             "type": "array",
+#             "items": {"type": "object"}
+#           }
+#         },
+#         "lti_overlay_id": {
+#           "description": "The id of the overlay this version is for",
+#           "example": 1,
+#           "type": "integer"
+#         },
+#         "account_id": {
+#           "description": "The id of the account this version is for",
+#           "example": 1,
+#           "type": "integer"
+#         }
+#       }
+#     }
+#
 # @model Lti::PlacementOverlay
 #     {
 #       "id": "Lti::PlacementOverlay",
@@ -896,10 +949,101 @@
 #       }
 #     }
 #
+# @model ContextSearchResponse
+#     {
+#       "id": "ContextSearchResponse",
+#       "description": "The response for the Search Accounts and Courses API endpoint",
+#       "properties": {
+#         "accounts": {
+#           "description": "Accounts that match the search query. Limited to 100.",
+#           "example": [{ "$ref": "Account" }],
+#           "type": "array",
+#           "items": {
+#             "$ref": "SearchableAccount"
+#           }
+#         },
+#         "courses": {
+#           "description": "Courses that match the search query. Limited to 100.",
+#           "example": [{ "$ref": "Course" }],
+#           "type": "array",
+#           "items": {
+#             "$ref": "SearchableCourse"
+#           }
+#         }
+#       }
+#     }
+#
+# @model SearchableAccount
+#     {
+#       "id": "SearchableAccount",
+#       "description": "A minimal representation of an Account for Canvas Apps search purposes",
+#       "properties": {
+#         "id": {
+#           "description": "The Canvas DB ID",
+#           "example": "1",
+#           "type": "string"
+#         },
+#         "name": {
+#           "description": "The account name",
+#           "example": "An Account",
+#           "type": "string"
+#         },
+#         "sis_id": {
+#           "description": "The SIS ID of the account, if any. Only present if user can read or manage SIS.",
+#           "example": "sis-account-1",
+#           "type": "string"
+#         },
+#         "display_path": {
+#           "description": "Names of the accounts in this account's hierarchy, excluding the root and this account.",
+#           "example": ["Sub Account"],
+#           "type": "array",
+#           "items": {
+#             "type": "string"
+#           }
+#         }
+#       }
+#     }
+#
+# @model SearchableCourse
+#     {
+#       "id": "SearchableCourse",
+#       "description": "A minimal representation of a Course for Canvas Apps search purposes",
+#       "properties": {
+#         "id": {
+#           "description": "The Canvas DB ID",
+#           "example": "1",
+#           "type": "string"
+#         },
+#         "name": {
+#           "description": "The course name",
+#           "example": "A Course",
+#           "type": "string"
+#         },
+#         "sis_id": {
+#           "description": "The SIS ID of the course, if any. Only present if user can read or manage SIS.",
+#           "example": "sis-course-1",
+#           "type": "string"
+#         },
+#         "display_path": {
+#           "description": "Names of the accounts in this course's account hierarchy, excluding the root.",
+#           "example": ["Sub Account"],
+#           "type": "array",
+#           "items": {
+#             "type": "string"
+#           }
+#         },
+#         "course_code": {
+#           "description": "The course code",
+#           "example": "COURSE-101",
+#           "type": "string"
+#         }
+#       }
+#     }
+#
 class Lti::RegistrationsController < ApplicationController
-  before_action :require_account_context_instrumented
+  before_action :require_root_account_instrumented
   before_action :require_feature_flag
-  before_action :require_lti_registrations_next_feature_flag, only: %i[reset]
+  before_action :require_lti_registrations_next_feature_flag, only: %i[reset context_search overlay_history]
   before_action :require_manage_lti_registrations
   before_action :validate_workflow_state, only: %i[bind create update]
   before_action :validate_list_params, only: :list
@@ -1017,7 +1161,9 @@ class Lti::RegistrationsController < ApplicationController
       config = params.require(:lti_configuration).to_unsafe_h
     else
       begin
-        result = CanvasHttp.get(params.require(:url))
+        result = InstrumentTLSCiphers.without_tls_metrics do
+          CanvasHttp.get(params.require(:url))
+        end
 
         unless result.is_a?(Net::HTTPSuccess)
           return render_configuration_errors(["invalid configuration url"])
@@ -1098,7 +1244,7 @@ class Lti::RegistrationsController < ApplicationController
   # Create a new LTI Registration, as well as an associated Tool Configuration, Developer Key, and Registration Account
   # binding.
   # To install/create using Dynamic Registration, please use the
-  # <a href="/doc/api/registration.html">Dynamic Registration API.</a>
+  # {file:file.registration.html Dynamic Registration API}.
   #
   # @argument name [String] The name of the tool. If one isn't provided, it will be inferred from the configuration's title.
   # @argument admin_nickname [String] A friendly nickname set by admins to override the tool name
@@ -1212,6 +1358,7 @@ class Lti::RegistrationsController < ApplicationController
   # @argument overlay [Lti::Overlay] The overlay configuration for the tool. Overrides values in the base configuration. Note that updating the overlay of a registration associated with a Dynamic Registration IS allowed.
   # @argument workflow_state [String, "on" | "off" | "allow"]
   #  The desired state for this registration/account binding. "allow" is only valid for Site Admin registrations.
+  # @argument comment [String | nil] A comment explaining why this change was made. Cannot exceed 2000 characters.
   #
   # @example_request
   #
@@ -1257,7 +1404,8 @@ class Lti::RegistrationsController < ApplicationController
       configuration_params:,
       overlay_params:,
       binding_params:,
-      updated_by: @current_user
+      updated_by: @current_user,
+      comment: params[:comment]&.to_s
     }
 
     registration = Lti::UpdateRegistrationService.call(**update_params)
@@ -1363,9 +1511,143 @@ class Lti::RegistrationsController < ApplicationController
       registration:,
       workflow_state: params.require(:workflow_state),
       user: @current_user
-    ) => {lti_registration_account_binding:}
+    ) => { lti_registration_account_binding: }
 
     render json: lti_registration_account_binding_json(lti_registration_account_binding, @current_user, session, @context)
+  end
+
+  # @API Search for Accounts and Courses
+  # This is a utility endpoint used by the Canvas Apps UI and may not serve general use cases.
+  #
+  # Search for accounts and courses that match the search term on name, SIS id, or course code.
+  # Returns all matching accounts and courses, including those nested in sub-accounts.
+  # Returns bare-bones data about each account and course, and only up to 20 of each.
+  # Used to populate the search dropdowns when managing LTI registration availability.
+  #
+  # @argument only_children_of [Optional, String] Account ID. If provided, only searches within this account and only returns direct children of this account.
+  # @argument search_term [Optional, String] String to search for in account names, SIS ids, or course codes.
+  #
+  # @returns ContextSearchResponse
+  #
+  # @example_request
+  #
+  #   This would search for accounts and courses matching the search term "example"
+  #   curl -X GET 'https://<canvas>/api/v1/accounts/<account_id>/lti_registrations/<registration_id>/deployments/<deployment_id>/context_search?search_term=example' \
+  #        -H "Authorization: Bearer <token>"
+  #
+  def context_search
+    # can be cross-shard (at least for now)
+    registration = Lti::Registration.active.find_by(id: params[:registration_id])
+    raise ActiveRecord::RecordNotFound unless registration
+
+    # must always be in the root account on current shard
+    deployment = ContextExternalTool.active.find_by(id: params[:deployment_id], lti_registration: registration, root_account_id: @context.id)
+    raise ActiveRecord::RecordNotFound unless deployment
+
+    if deployment.context_type != "Account"
+      return render json: { accounts: [], courses: [] }
+    end
+
+    accounts_within_deployment = Account.sub_account_ids_recursive(deployment.context_id)
+    account_scope = Account.active.where(id: accounts_within_deployment).order(:name)
+
+    account_id = params[:only_children_of]
+    if account_id.present?
+      unless accounts_within_deployment.include?(account_id.to_i) || account_id.to_i == deployment.context_id
+        return render_error(:invalid_account_id, "only_children_of account ID must be or belong to deployment's account")
+      end
+
+      account_scope = account_scope.where(parent_account_id: account_id)
+    end
+
+    course_scope = if account_id.present?
+                     Course.active.where(account_id:)
+                   else
+                     Course.active.where(account: account_scope).or(Course.active.where(account: deployment.context))
+                   end
+    course_scope = course_scope.order(:name)
+
+    search_term = params[:search_term].to_s.strip
+    if search_term.present?
+      account_scope = account_scope.where("name ILIKE :s OR sis_source_id ILIKE :s", s: "%#{search_term}%")
+      course_scope = course_scope.where("name ILIKE :s OR sis_source_id ILIKE :s OR course_code ILIKE :s", s: "%#{search_term}%")
+    end
+
+    accounts = account_scope.limit(20)
+    courses = course_scope.limit(20)
+
+    all_account_ids = (accounts.pluck(:id) + courses.pluck(:account_id)).uniq
+    if all_account_ids.empty?
+      return render json: { accounts: [], courses: [] }
+    end
+
+    account_chains = Account.account_chain_ids_for_multiple_accounts(all_account_ids)
+                            # put highest-level account first and
+                            # remove first (root) account from chain
+                            .transform_values { |ids| ids.tap(&:pop).reverse }
+    all_account_chain_ids = account_chains.values.flatten.uniq
+    account_names = Account.where(id: all_account_chain_ids).pluck(:id, :name).to_h
+    can_read_sis = @account.grants_any_right?(@current_user, :read_sis, :manage_sis)
+
+    accounts_json = accounts.map do |account|
+      display_path = account_chains[account.id].filter_map do |id|
+        account_names[id] unless id == account.id # don't include the account itself in the display path
+      end
+      {
+        id: account.id.to_s,
+        name: account.name,
+        sis_id: can_read_sis ? account.sis_source_id : nil,
+        display_path:
+      }
+    end
+
+    courses_json = courses.map do |course|
+      display_path = account_chains[course.account_id].map { |id| account_names[id] }
+      {
+        id: course.id.to_s,
+        name: course.name,
+        sis_id: can_read_sis ? course.sis_source_id : nil,
+        course_code: course.course_code,
+        display_path:
+      }
+    end
+
+    render json: {
+      accounts: accounts_json,
+      courses: courses_json
+    }
+  end
+
+  # @API Get LTI Registration Overlay History
+  # Returns the overlay history items for the specified LTI registration.
+  #
+  # @argument limit [Optional, Integer] The maximum number of history items to return. Defaults to 101. Maximum allowed is 500.
+  #
+  # @returns [Lti::OverlayVersion]
+  #
+  # @example_request
+  #
+  #   This would return the overlay history for the specified LTI registration
+  #   curl -X GET 'https://<canvas>/api/v1/accounts/<account_id>/lti_registrations/<registration_id>/overlay_history?limit=50' \
+  #        -H "Authorization: Bearer <token>"
+  def overlay_history
+    GuardRail.activate(:secondary) do
+      registration = Lti::Registration.active.find(params[:id])
+      overlay = registration.overlay_for(@context)
+
+      if overlay
+        limit = validate_limit_param(params[:limit])
+        history_items = overlay.lti_overlay_versions.limit(limit)
+        render json: history_items.map { |version|
+          lti_overlay_version_json(version, @current_user, session, @context)
+        }
+      else
+        render json: []
+      end
+    end
+  rescue => e
+    report_error(e)
+    raise e
   end
 
   private
@@ -1474,8 +1756,18 @@ class Lti::RegistrationsController < ApplicationController
     raise e
   end
 
+  def require_root_account_instrumented
+    require_account_context
+    unless @account.root_account?
+      raise ActiveRecord::RecordNotFound
+    end
+  rescue ActiveRecord::RecordNotFound => e
+    report_error(e)
+    raise e
+  end
+
   def require_feature_flag
-    unless @context.root_account.feature_enabled?(:lti_registrations_page)
+    unless @account.feature_enabled?(:lti_registrations_page)
       respond_to do |format|
         format.html { render "shared/errors/404_message", status: :not_found }
         format.json { render_error(:not_found, "The specified resource does not exist.", status: :not_found) }
@@ -1484,7 +1776,7 @@ class Lti::RegistrationsController < ApplicationController
   end
 
   def require_lti_registrations_next_feature_flag
-    unless @context.root_account.feature_enabled?(:lti_registrations_next)
+    unless @account.feature_enabled?(:lti_registrations_next)
       respond_to do |format|
         format.html { render "shared/errors/404_message", status: :not_found }
         format.json { render_error(:not_found, "The specified resource does not exist.", status: :not_found) }
@@ -1527,14 +1819,31 @@ class Lti::RegistrationsController < ApplicationController
                canvasBaseUrl: request.base_url,
                firstName: @current_user.short_name,
                locale: I18n.locale,
-               rootAccountId: @account.root_account.id,
-               rootAccountUuid: @account.root_account.uuid,
-               isPremiumAccount: @account.root_account.feature_enabled?(:lti_usage_premium)
+               rootAccountId: @account.id,
+               rootAccountUuid: @account.uuid,
+               isPremiumAccount: @account.feature_enabled?(:lti_usage_premium)
              },
            })
 
     remote_env({
                  ltiUsage: DynamicSettings.find("lti")["canvas_apps_lti_usage_url", failsafe: nil]
                })
+  end
+
+  def validate_limit_param(limit_param)
+    return 101 if limit_param.blank?
+
+    limit = limit_param.to_i
+    if limit <= 0
+      render_error(:invalid_limit, "limit must be a positive integer")
+      return
+    end
+
+    if limit > 101
+      render_error(:invalid_limit, "limit cannot exceed 101")
+      return
+    end
+
+    limit
   end
 end

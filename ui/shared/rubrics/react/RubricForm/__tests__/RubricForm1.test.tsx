@@ -22,12 +22,10 @@ import {queryClient} from '@canvas/query'
 import {MockedQueryProvider} from '@canvas/test-utils/query'
 import {RubricForm, type RubricFormComponentProp} from '../index'
 import {RUBRIC_CRITERIA_IGNORED_FOR_SCORING, RUBRICS_QUERY_RESPONSE} from './fixtures'
-import * as RubricFormQueries from '../queries/RubricFormQueries'
-import * as ProgressHelpers from '@canvas/progress/ProgressHelpers'
 import FindDialog from '@canvas/outcomes/backbone/views/FindDialog'
-import {reorder} from '../CriterionModal'
-import {WarningModal} from '../WarningModal'
+import {WarningModal} from '../components/WarningModal'
 import {destroyContainer as destroyFlashAlertContainer} from '@canvas/alerts/react/FlashAlert'
+import {reorderRatingsAtIndex} from '../../utils'
 
 jest.mock('../queries/RubricFormQueries', () => ({
   ...jest.requireActual('../queries/RubricFormQueries'),
@@ -38,21 +36,6 @@ jest.mock('../queries/RubricFormQueries', () => ({
 jest.mock('@canvas/progress/ProgressHelpers', () => ({
   monitorProgress: jest.fn(),
 }))
-
-const mockCriteria = [
-  {
-    id: '1',
-    description: 'Generated Criterion 1',
-    points: 20,
-    ratings: [],
-    longDescription: '',
-    outcome: undefined,
-    learningOutcomeId: undefined,
-    ignoreForScoring: false,
-    criterionUseRange: false,
-    masteryPoints: 0,
-  },
-]
 
 const ROOT_OUTCOME_GROUP = {
   id: '1',
@@ -124,97 +107,6 @@ describe('RubricForm Tests', () => {
 
       const {getByTestId} = renderComponent({rubricId: '1'})
       expect(getByTestId('rubric-form-title')).toHaveValue('Rubric 1')
-    })
-  })
-
-  describe('save rubric', () => {
-    afterEach(() => {
-      jest.resetAllMocks()
-    })
-
-    it('save button is disabled when title is empty', () => {
-      const {getByTestId} = renderComponent()
-      expect(getByTestId('save-rubric-button')).toBeDisabled()
-    })
-
-    it('save button is disabled when title is whitespace', () => {
-      const {getByTestId} = renderComponent()
-      const titleInput = getByTestId('rubric-form-title')
-      fireEvent.change(titleInput, {target: {value: ' '}})
-      expect(getByTestId('save-rubric-button')).toBeDisabled()
-    })
-
-    it('save button is disabled when title is 255 whitespace even with criteria', async () => {
-      const {getByTestId} = renderComponent()
-      const titleInput = getByTestId('rubric-form-title')
-      fireEvent.change(titleInput, {
-        target: {
-          value:
-            '                                                                                                                                                                                                                                                               ',
-        },
-      })
-      fireEvent.click(getByTestId('add-criterion-button'))
-      await new Promise(resolve => setTimeout(resolve, 0))
-      expect(getByTestId('rubric-criterion-modal')).toBeInTheDocument()
-
-      fireEvent.change(getByTestId('rubric-criterion-name-input'), {
-        target: {value: 'New Criterion Test'},
-      })
-      fireEvent.click(getByTestId('rubric-criterion-save'))
-      expect(getByTestId('save-rubric-button')).toBeDisabled()
-    })
-
-    it('save button is enabled when title is 254 whitespace and 1 letter', async () => {
-      const {getByTestId} = renderComponent()
-      const titleInput = getByTestId('rubric-form-title')
-      fireEvent.change(titleInput, {
-        target: {
-          value:
-            'e                                                                                                                                                                                                                                                              ',
-        },
-      })
-      fireEvent.click(getByTestId('add-criterion-button'))
-      await new Promise(resolve => setTimeout(resolve, 0))
-      expect(getByTestId('rubric-criterion-modal')).toBeInTheDocument()
-
-      fireEvent.change(getByTestId('rubric-criterion-name-input'), {
-        target: {value: 'New Criterion Test'},
-      })
-      fireEvent.click(getByTestId('rubric-criterion-save'))
-
-      expect(getByTestId('save-rubric-button')).toBeEnabled()
-    })
-
-    it('save button is disabled when there are no criteria', () => {
-      const {getByTestId} = renderComponent()
-      const titleInput = getByTestId('rubric-form-title')
-      fireEvent.change(titleInput, {target: {value: 'Rubric 1'}})
-      expect(getByTestId('save-rubric-button')).toBeDisabled()
-    })
-
-    it('save button is enabled when title is not empty and there is criteria', async () => {
-      const {getByTestId} = renderComponent()
-      const titleInput = getByTestId('rubric-form-title')
-      fireEvent.change(titleInput, {target: {value: 'Rubric 1'}})
-
-      fireEvent.click(getByTestId('add-criterion-button'))
-      await new Promise(resolve => setTimeout(resolve, 0))
-      expect(getByTestId('rubric-criterion-modal')).toBeInTheDocument()
-      fireEvent.change(getByTestId('rubric-criterion-name-input'), {
-        target: {value: 'New Criterion Test'},
-      })
-      fireEvent.click(getByTestId('rubric-criterion-save'))
-
-      expect(getByTestId('save-rubric-button')).toBeEnabled()
-    })
-    it('does not display save as draft button if rubric has associations', () => {
-      queryClient.setQueryData(['fetch-rubric', '1'], {
-        ...RUBRICS_QUERY_RESPONSE,
-        hasRubricAssociations: true,
-      })
-
-      const {queryByTestId} = renderComponent({rubricId: '1'})
-      expect(queryByTestId('save-as-draft-button')).toBeNull()
     })
   })
 
@@ -370,7 +262,7 @@ describe('RubricForm Tests', () => {
       const startIndex = 0
       const endIndex = 2
 
-      const reorderedCriteria = reorder({list: criteria, startIndex, endIndex})
+      const reorderedCriteria = reorderRatingsAtIndex({list: criteria, startIndex, endIndex})
 
       expect(reorderedCriteria[0]).toEqual(criteria[1])
       expect(reorderedCriteria[1]).toEqual(criteria[2])
@@ -596,258 +488,27 @@ describe('RubricForm Tests', () => {
     })
   })
 
-  describe('generate criteria form', () => {
-    it('shows the generate criteria form when aiRubricsEnabled is true and there is an assignmentId', () => {
-      const {getByTestId} = renderComponent({
-        aiRubricsEnabled: true,
-        assignmentId: '1',
-        courseId: '1',
-      })
-
-      expect(getByTestId('generate-criteria-form')).toBeInTheDocument()
-      expect(getByTestId('criteria-count-input')).toHaveValue('5')
-      expect(getByTestId('rating-count-input')).toHaveValue('4')
-      expect(getByTestId('points-per-criterion-input')).toHaveValue('20')
-    })
-
-    it('does not show the form when aiRubricsEnabled is false', () => {
-      const {queryByTestId} = renderComponent({
-        aiRubricsEnabled: false,
-        assignmentId: '1',
-      })
-
-      expect(queryByTestId('generate-criteria-form')).not.toBeInTheDocument()
-    })
-
-    it('does not show the form when there is no assignmentId', () => {
-      const {queryByTestId} = renderComponent({
-        aiRubricsEnabled: true,
-      })
-
-      expect(queryByTestId('generate-criteria-form')).not.toBeInTheDocument()
-    })
-
-    it('validates points per criterion input', async () => {
-      const {getByTestId} = renderComponent({
-        aiRubricsEnabled: true,
-        assignmentId: '1',
-        courseId: '1',
-      })
-
-      const pointsInput = getByTestId('points-per-criterion-input')
-      fireEvent.change(pointsInput, {target: {value: '-1'}})
-
-      const generateButton = getByTestId('generate-criteria-button')
-      fireEvent.click(generateButton)
-
-      expect(RubricFormQueries.generateCriteria as jest.Mock).not.toHaveBeenCalled()
-      expect(document.querySelector('#flashalert_message_holder')).toHaveTextContent(
-        'Points per criterion must be a valid number',
-      )
-    })
-
-    it('calls generateCriteria with correct parameters when generate button is clicked', async () => {
-      const generateCriteriaMock = RubricFormQueries.generateCriteria as jest.Mock
-      generateCriteriaMock.mockResolvedValue({
-        id: 1,
-        workflow_state: 'running',
-      })
-
-      const progressUpdateMock = ProgressHelpers.monitorProgress as jest.Mock
-      progressUpdateMock.mockImplementation(
-        (
-          progressId: string,
-          setCurrentProgress: (progress: ProgressHelpers.CanvasProgress) => void,
-          onFetchError: (error: Error) => void,
-        ) => {
-          setCurrentProgress({
-            id: '1',
-            workflow_state: 'completed',
-            message: null,
-            completion: 100,
-            results: {criteria: mockCriteria},
-          })
-        },
-      )
-
-      const {getByTestId} = renderComponent({
-        aiRubricsEnabled: true,
-        assignmentId: '1',
-        courseId: '1',
-      })
-
-      const generateButton = getByTestId('generate-criteria-button')
-      fireEvent.click(generateButton)
-
-      await new Promise(resolve => setTimeout(resolve, 100))
-
-      expect(generateCriteriaMock).toHaveBeenCalledWith('1', '1', {
-        criteriaCount: 5,
-        ratingCount: 4,
-        pointsPerCriterion: '20',
-        useRange: false,
-      })
-      expect(getByTestId('rubric-criteria-container')).toHaveTextContent('Generated Criterion 1')
-    })
-
-    it('renders the ai icon for generated criteria', async () => {
-      const generateCriteriaMock = RubricFormQueries.generateCriteria as jest.Mock
-      generateCriteriaMock.mockResolvedValue({
-        id: 1,
-        workflow_state: 'running',
-        message: null,
-        completion: 1,
-      })
-
-      const progressUpdateMock = ProgressHelpers.monitorProgress as jest.Mock
-      progressUpdateMock.mockImplementation(
-        (
-          progressId: string,
-          setCurrentProgress: (progress: ProgressHelpers.CanvasProgress) => void,
-          _onFetchError: (error: Error) => void,
-        ) => {
-          setCurrentProgress({
-            id: progressId,
-            workflow_state: 'completed',
-            message: null,
-            completion: 100,
-            results: {criteria: mockCriteria},
-          })
-        },
-      )
-
-      const {getByTestId} = renderComponent({
-        aiRubricsEnabled: true,
-        assignmentId: '1',
-        courseId: '1',
-      })
-
-      const generateButton = getByTestId('generate-criteria-button')
-      fireEvent.click(generateButton)
-
-      await new Promise(resolve => setTimeout(resolve, 0))
-
-      const criteriaRows = getByTestId('rubric-criteria-container')
-      expect(
-        criteriaRows.querySelector('[data-testid="rubric-criteria-row-ai-icon"]'),
-      ).toBeInTheDocument()
-    })
-
-    it('shows error when generateCriteria fails', async () => {
-      const generateCriteriaMock = RubricFormQueries.generateCriteria as jest.Mock
-      generateCriteriaMock.mockRejectedValueOnce(new Error('Failed to generate'))
-
-      const {getByTestId} = renderComponent({
-        aiRubricsEnabled: true,
-        assignmentId: '1',
-        courseId: '1',
-      })
-
-      const generateButton = getByTestId('generate-criteria-button')
-      fireEvent.click(generateButton)
-
-      await new Promise(resolve => setTimeout(resolve, 0))
-
-      expect(document.querySelector('#flashalert_message_holder')).toHaveTextContent(
-        'Failed to generate criteria',
-      )
-    })
-
-    it('shows error when progress fails', async () => {
-      const generateCriteriaMock = RubricFormQueries.generateCriteria as jest.Mock
-      generateCriteriaMock.mockResolvedValue({
-        id: 1,
-        workflow_state: 'running',
-        message: null,
-        completion: 1,
-      })
-
-      const progressUpdateMock = ProgressHelpers.monitorProgress as jest.Mock
-      progressUpdateMock.mockImplementation(
-        (
-          progressId: string,
-          setCurrentProgress: (progress: ProgressHelpers.CanvasProgress) => void,
-          _onFetchError: (error: Error) => void,
-        ) => {
-          setCurrentProgress({
-            id: progressId,
-            workflow_state: 'failed',
-            message: null,
-            completion: 1,
-            results: undefined,
-          })
-        },
-      )
-
-      const {getByTestId} = renderComponent({
-        aiRubricsEnabled: true,
-        assignmentId: '1',
-        courseId: '1',
-      })
-
-      const generateButton = getByTestId('generate-criteria-button')
-      fireEvent.click(generateButton)
-
-      await new Promise(resolve => setTimeout(resolve, 0))
-
-      expect(document.querySelector('#flashalert_message_holder')).toHaveTextContent(
-        'Failed to generate criteria',
-      )
-    })
-
-    it('shows error when progress errors', async () => {
-      const generateCriteriaMock = RubricFormQueries.generateCriteria as jest.Mock
-      generateCriteriaMock.mockResolvedValue({
-        id: 1,
-        workflow_state: 'running',
-        message: null,
-        completion: 1,
-      })
-
-      const progressUpdateMock = ProgressHelpers.monitorProgress as jest.Mock
-      progressUpdateMock.mockImplementation(
-        (
-          _progressId: string,
-          _setCurrentProgress: (progress: ProgressHelpers.CanvasProgress) => void,
-          onFetchError: (error: Error) => void,
-        ) => {
-          onFetchError(new Error('Failed to generate'))
-        },
-      )
-
-      const {getByTestId} = renderComponent({
-        aiRubricsEnabled: true,
-        assignmentId: '1',
-        courseId: '1',
-      })
-
-      const generateButton = getByTestId('generate-criteria-button')
-      fireEvent.click(generateButton)
-
-      await new Promise(resolve => setTimeout(resolve, 0))
-
-      expect(document.querySelector('#flashalert_message_holder')).toHaveTextContent(
-        'Failed to generate criteria',
-      )
-    })
-  })
-
   describe('assessed rubrics', () => {
     afterEach(() => {
       jest.resetAllMocks()
     })
 
-    it('only renders text inputs for an assessed rubric', () => {
+    it('renders appropriate info alert when rubric is assessed', () => {
       const rubricQueryResponse = {...RUBRICS_QUERY_RESPONSE, unassessed: false}
       queryClient.setQueryData(['fetch-rubric', '1'], rubricQueryResponse)
 
-      const {getByTestId, queryByTestId, queryAllByTestId} = renderComponent({rubricId: '1'})
-      expect(getByTestId('rubric-form-title')).toHaveValue('Rubric 1')
-      // expect(queryByTestId('rubric-hide-points-select')).toBeNull()
-      expect(queryByTestId('rubric-rating-order-select')).toBeNull()
-      expect(queryByTestId('add-criterion-button')).toBeNull()
-      expect(queryAllByTestId('rubric-criteria-row-delete-button')).toHaveLength(0)
-      expect(queryAllByTestId('rubric-criteria-row-duplicate-button')).toHaveLength(0)
+      const {queryByTestId} = renderComponent({rubricId: '1'})
+      expect(queryByTestId('rubric-limited-edit-mode-alert')).toBeInTheDocument()
+    })
+  })
+
+  describe('cannot update rubric', () => {
+    it('renders appropriate info alert when rubric is assessed', () => {
+      const rubricQueryResponse = {...RUBRICS_QUERY_RESPONSE, canUpdateRubric: false}
+      queryClient.setQueryData(['fetch-rubric', '1'], rubricQueryResponse)
+
+      const {queryByTestId} = renderComponent({rubricId: '1'})
+      expect(queryByTestId('rubric-cannot-update-alert')).toBeInTheDocument()
     })
   })
 
@@ -858,33 +519,68 @@ describe('RubricForm Tests', () => {
       const {getByTestId} = renderComponent({rubricId: '1'})
       expect(getByTestId('rubric-rating-scoring-type-select')).toBeInTheDocument()
       expect(getByTestId('rubric-rating-type-select')).toBeInTheDocument()
-      expect(getByTestId('hide-outcome-results-checkbox')).toBeInTheDocument()
-      expect(getByTestId('use-for-grading-checkbox')).toBeInTheDocument()
-      expect(getByTestId('hide-score-total-checkbox')).toBeInTheDocument()
     })
 
-    it('hides use useForGrading and hideScoreTotal checkboxes when scoring type is unscored', () => {
+    it('does not display options when showAdditionalOptions is set to false', () => {
       queryClient.setQueryData(['fetch-rubric', '1'], RUBRICS_QUERY_RESPONSE)
 
-      const {getByTestId, queryByTestId} = renderComponent({rubricId: '1'})
+      const {queryByTestId} = renderComponent({rubricId: '1', showAdditionalOptions: false})
 
-      const scoringTypeSelect = getByTestId('rubric-rating-scoring-type-select')
-      fireEvent.click(scoringTypeSelect)
-      fireEvent.click(getByTestId('scoring_type_unscored'))
-
+      expect(queryByTestId('rubric-rating-scoring-type-select')).not.toBeInTheDocument()
+      expect(queryByTestId('rubric-rating-type-select')).not.toBeInTheDocument()
+      expect(queryByTestId('hide-outcome-results-checkbox')).not.toBeInTheDocument()
       expect(queryByTestId('use-for-grading-checkbox')).not.toBeInTheDocument()
       expect(queryByTestId('hide-score-total-checkbox')).not.toBeInTheDocument()
     })
 
-    it('hides hideScoreTotal checkbox when useForGrading checkbox checked', () => {
-      queryClient.setQueryData(['fetch-rubric', '1'], RUBRICS_QUERY_RESPONSE)
+    describe('assignment level options', () => {
+      it('should not be rendered when assignmentId is not provided', () => {
+        const {queryByTestId} = renderComponent()
 
-      const {getByTestId, queryByTestId} = renderComponent({rubricId: '1'})
+        expect(queryByTestId('use-for-grading-checkbox')).not.toBeInTheDocument()
+        expect(queryByTestId('hide-score-total-checkbox')).not.toBeInTheDocument()
+        expect(queryByTestId('hide-outcome-results-checkbox')).not.toBeInTheDocument()
+      })
 
-      const useForGradingCheckbox = getByTestId('use-for-grading-checkbox')
-      fireEvent.click(useForGradingCheckbox)
+      it('should be rendered when assignmentId is provided', () => {
+        const {getByTestId} = renderComponent({assignmentId: '1'})
 
-      expect(queryByTestId('hide-score-total-checkbox')).not.toBeInTheDocument()
+        expect(getByTestId('use-for-grading-checkbox')).toBeInTheDocument()
+        expect(getByTestId('hide-score-total-checkbox')).toBeInTheDocument()
+        expect(getByTestId('hide-outcome-results-checkbox')).toBeInTheDocument()
+      })
+
+      it('should not be rendered when showAdditionalOptions is disabled', () => {
+        const {queryByTestId} = renderComponent({showAdditionalOptions: false})
+
+        expect(queryByTestId('use-for-grading-checkbox')).not.toBeInTheDocument()
+        expect(queryByTestId('hide-score-total-checkbox')).not.toBeInTheDocument()
+        expect(queryByTestId('hide-outcome-results-checkbox')).not.toBeInTheDocument()
+      })
+
+      it('hides hideScoreTotal checkbox when useForGrading checkbox checked', () => {
+        queryClient.setQueryData(['fetch-rubric', '1'], RUBRICS_QUERY_RESPONSE)
+
+        const {getByTestId, queryByTestId} = renderComponent({rubricId: '1', assignmentId: '1'})
+
+        const useForGradingCheckbox = getByTestId('use-for-grading-checkbox')
+        fireEvent.click(useForGradingCheckbox)
+
+        expect(queryByTestId('hide-score-total-checkbox')).not.toBeInTheDocument()
+      })
+
+      it('hides use useForGrading and hideScoreTotal checkboxes when scoring type is unscored', () => {
+        queryClient.setQueryData(['fetch-rubric', '1'], RUBRICS_QUERY_RESPONSE)
+
+        const {getByTestId, queryByTestId} = renderComponent({rubricId: '1'})
+
+        const scoringTypeSelect = getByTestId('rubric-rating-scoring-type-select')
+        fireEvent.click(scoringTypeSelect)
+        fireEvent.click(getByTestId('scoring_type_unscored'))
+
+        expect(queryByTestId('use-for-grading-checkbox')).not.toBeInTheDocument()
+        expect(queryByTestId('hide-score-total-checkbox')).not.toBeInTheDocument()
+      })
     })
 
     it('hides points when scoring type is set to unscored', () => {
@@ -898,18 +594,6 @@ describe('RubricForm Tests', () => {
 
       expect(queryByTestId('rubric-points-possible-1')).not.toBeInTheDocument()
       expect(queryAllByTestId('rubric-criteria-row-points')).toHaveLength(0)
-    })
-
-    it('does not display options when showAdditionalOptions is set to false', () => {
-      queryClient.setQueryData(['fetch-rubric', '1'], RUBRICS_QUERY_RESPONSE)
-
-      const {queryByTestId} = renderComponent({rubricId: '1', showAdditionalOptions: false})
-
-      expect(queryByTestId('rubric-rating-scoring-type-select')).not.toBeInTheDocument()
-      expect(queryByTestId('rubric-rating-type-select')).not.toBeInTheDocument()
-      expect(queryByTestId('hide-outcome-results-checkbox')).not.toBeInTheDocument()
-      expect(queryByTestId('use-for-grading-checkbox')).not.toBeInTheDocument()
-      expect(queryByTestId('hide-score-total-checkbox')).not.toBeInTheDocument()
     })
   })
 

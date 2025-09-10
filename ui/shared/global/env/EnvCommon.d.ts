@@ -30,6 +30,7 @@ type Setting =
   | 'hide_dashcard_color_overlays'
   | 'comment_library_suggestions_enabled'
   | 'elementary_dashboard_disabled'
+  | 'suppress_assignments'
 
 type Role = {
   addable_by_user: boolean
@@ -50,6 +51,7 @@ export type Tool = {
   icon_url: string
   pinned?: boolean
   placement?: ToolPlacement
+  allow_fullscreen?: boolean
 }
 
 export type GroupOutcome = {
@@ -150,6 +152,7 @@ export interface EnvCommon {
   LTI_LAUNCH_FRAME_ALLOWANCES: string[]
   LTI_TOOL_SCOPES?: {[key: string]: string[]}
   DEEP_LINKING_POST_MESSAGE_ORIGIN: string
+  CAREER_THEME_URL?: string
   comment_library_suggestions_enabled: boolean
   INCOMPLETE_REGISTRATION: boolean
   SETTINGS: Record<Setting, boolean>
@@ -276,67 +279,81 @@ export interface EnvCommon {
   top_navigation_tools: Tool[]
 
   BLUEPRINT_COURSES_DATA: BlueprintCoursesData | undefined
+  AI_FEEDBACK_LINK?: string
 }
 
 /**
  * From ApplicationController#JS_ENV_SITE_ADMIN_FEATURES
  */
 export type SiteAdminFeatureId =
+  | 'accessibility_issues_in_full_page'
   | 'account_calendar_events'
   | 'account_level_blackout_dates'
+  | 'courses_popout_sisid'
+  | 'create_external_apps_side_tray_overrides'
+  | 'create_wiki_page_mastery_path_overrides'
+  | 'dashboard_graphql_integration'
   | 'enhanced_course_creation_account_fetching'
   | 'explicit_latex_typesetting'
+  | 'files_a11y_rewrite'
+  | 'files_a11y_rewrite_toggle'
   | 'instui_for_import_page'
+  | 'instui_header'
   | 'instui_nav'
+  | 'lti_registrations_discover_page'
   | 'media_links_use_attachment_id'
   | 'multiselect_gradebook_filters'
+  | 'new_quizzes_navigation_updates'
   | 'permanent_page_links'
   | 'render_both_to_do_lists'
-  | 'instui_header'
-  | 'lti_registrations_discover_page'
-  | 'courses_popout_sisid'
-  | 'dashboard_graphql_integration'
+  | 'scheduled_feedback_releases'
   | 'speedgrader_studio_media_capture'
   | 'validate_call_to_action'
-  | 'new_quizzes_navigation_updates'
-  | 'create_wiki_page_mastery_path_overrides'
-  | 'create_external_apps_side_tray_overrides'
-  | 'ams_service'
-  | 'files_a11y_rewrite_toggle'
-  | 'files_a11y_rewrite'
+  | 'youtube_migration'
+  | 'youtube_overlay'
 /**
  * From ApplicationController#JS_ENV_ROOT_ACCOUNT_FEATURES
  */
 export type RootAccountFeatureId =
+  | 'account_level_mastery_scales'
+  | 'ams_service'
   | 'buttons_and_icons_root_account'
+  | 'course_pace_allow_bulk_pace_assign'
+  | 'course_pace_download_document'
+  | 'course_pace_draft_state'
+  | 'course_pace_pacing_status_labels'
+  | 'course_pace_pacing_with_mastery_paths'
+  | 'course_pace_time_selection'
+  | 'course_pace_weighted_assignments'
+  | 'course_paces_skip_selected_days'
   | 'create_course_subaccount_picker'
+  | 'disable_iframe_sandbox_file_show'
   | 'extended_submission_state'
+  | 'horizon_learner_app'
+  | 'horizon_learning_provider_app_on_contextless_routes'
+  | 'increased_top_nav_pane_size'
   | 'instui_nav'
+  | 'login_registration_ui_identity'
+  | 'lti_apps_page_ai_translation'
+  | 'lti_asset_processor'
+  | 'lti_asset_processor_discussions'
   | 'lti_deep_linking_module_index_menu_modal'
+  | 'lti_link_to_apps_from_developer_keys'
   | 'lti_registrations_next'
   | 'lti_registrations_page'
   | 'lti_registrations_usage_data'
+  | 'lti_registrations_usage_tab'
   | 'mobile_offline_mode'
+  | 'modules_requirements_allow_percentage'
+  | 'non_scoring_rubrics'
+  | 'open_tools_in_new_tab'
   | 'product_tours'
+  | 'rce_lite_enabled_speedgrader_comments'
   | 'rce_transform_loaded_content'
+  | 'restrict_student_access'
+  | 'rubric_criterion_range'
   | 'scheduled_page_publication'
   | 'send_usage_metrics'
-  | 'account_level_mastery_scales'
-  | 'non_scoring_rubrics'
-  | 'rubric_criterion_range'
-  | 'rce_lite_enabled_speedgrader_comments'
-  | 'login_registration_ui_identity'
-  | 'course_paces_skip_selected_days'
-  | 'course_pace_download_document'
-  | 'course_pace_draft_state'
-  | 'course_pace_time_selection'
-  | 'course_pace_pacing_status_labels'
-  | 'course_pace_pacing_with_mastery_paths'
-  | 'modules_requirements_allow_percentage'
-  | 'lti_asset_processor'
-  | 'course_pace_weighted_assignments'
-  | 'course_pace_allow_bulk_pace_assign'
-  | 'disable_iframe_sandbox_file_show'
 
 /**
  * From ApplicationController#JS_ENV_ROOT_ACCOUNT_SERVICES

@@ -257,42 +257,32 @@ describe "courses/settings" do
   end
 
   context "course template checkbox" do
-    it "is not visible if the feature isn't enabled" do
+    it "is visible" do
       render
       doc = Nokogiri::HTML5(response.body)
-      expect(doc.at_css("div#course_template_details")).to be_nil
+      expect(doc.at_css("div#course_template_details")).not_to be_nil
     end
 
-    context "with the feature enabled" do
-      before { @course.root_account.enable_feature!(:course_templates) }
+    it "is editable if you have permission" do
+      @user = site_admin_user
+      view_context(@course, @user)
+      # have to remove the teacher
+      @course.enrollments.each(&:destroy)
 
-      it "is visible" do
-        render
-        doc = Nokogiri::HTML5(response.body)
-        expect(doc.at_css("div#course_template_details")).not_to be_nil
-      end
+      render
+      doc = Nokogiri::HTML5(response.body)
+      placeholder_div = doc.at_css("div#course_template_details")
+      expect(placeholder_div["data-is-editable"]).to eq "true"
+    end
 
-      it "is editable if you have permission" do
-        @user = site_admin_user
-        view_context(@course, @user)
-        # have to remove the teacher
-        @course.enrollments.each(&:destroy)
+    it "is not editable even if you have permission, but it's not possible" do
+      @user = site_admin_user
+      view_context(@course, @user)
 
-        render
-        doc = Nokogiri::HTML5(response.body)
-        placeholder_div = doc.at_css("div#course_template_details")
-        expect(placeholder_div["data-is-editable"]).to eq "true"
-      end
-
-      it "is not editable even if you have permission, but it's not possible" do
-        @user = site_admin_user
-        view_context(@course, @user)
-
-        render
-        doc = Nokogiri::HTML5(response.body)
-        placeholder_div = doc.at_css("div#course_template_details")
-        expect(placeholder_div["data-is-editable"]).to eq "false"
-      end
+      render
+      doc = Nokogiri::HTML5(response.body)
+      placeholder_div = doc.at_css("div#course_template_details")
+      expect(placeholder_div["data-is-editable"]).to eq "false"
     end
   end
 
@@ -302,6 +292,48 @@ describe "courses/settings" do
       expect(Course::CUSTOMIZABLE_PERMISSIONS["files"][:get_setting_name]).to receive(:call).once.and_call_original
       view_context(@course, @user)
       render
+    end
+  end
+
+  describe "course pacing setting" do
+    context "with course_pace_enable_from_account_setting ff off" do
+      it "is visible" do
+        render
+        doc = Nokogiri::HTML5(response.body)
+        expect(doc.at_css("input#course_enable_course_paces")).not_to be_nil
+      end
+    end
+
+    context "with course_pace_enable_from_account_setting ff on" do
+      before do
+        @course.root_account.enable_feature!(:course_pace_enable_from_account_setting)
+        @course.reload
+      end
+
+      it "is visible when account setting is enabled" do
+        @course.root_account.update(settings: { enable_course_paces: { value: true, locked: false } })
+
+        render
+        doc = Nokogiri::HTML5(response.body)
+        expect(doc.at_css("input#course_enable_course_paces")).not_to be_nil
+      end
+
+      it "is hidden when account setting is disabled" do
+        @course.root_account.update(settings: { enable_course_paces: { value: false, locked: false } })
+
+        render
+        doc = Nokogiri::HTML5(response.body)
+        expect(doc.at_css("input#course_enable_course_paces")).to be_nil
+      end
+
+      it "is visible when account setting is disabled but already using course pacing" do
+        @course.update(settings: { enable_course_paces: true })
+        @course.root_account.update(settings: { enable_course_paces: { value: false, locked: false } })
+
+        render
+        doc = Nokogiri::HTML5(response.body)
+        expect(doc.at_css("input#course_enable_course_paces")).not_to be_nil
+      end
     end
   end
 end

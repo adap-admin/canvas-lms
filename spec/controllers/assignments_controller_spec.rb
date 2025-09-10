@@ -674,6 +674,14 @@ describe AssignmentsController do
       assert_status(404)
     end
 
+    it "js_env MODULE_ITEM_ID is set when provided in params" do
+      user_session(@student)
+      a = @course.assignments.create(title: "some assignment")
+
+      get "show", params: { course_id: @course.id, id: a.id, module_item_id: "12345" }
+      expect(assigns[:js_env][:MODULE_ITEM_ID]).to eq "12345"
+    end
+
     context "with public course" do
       let(:course) { course_factory(active_all: true, is_public: true) }
       let(:assignment) { assignment_model(course:, submission_types: "online_url") }
@@ -766,24 +774,28 @@ describe AssignmentsController do
 
       let(:assignment) { assignment_model }
       let(:launch_url) { "https://www.my-tool.com/login" }
-      let(:key) do
-        DeveloperKey.create!(
-          scopes: [
-            TokenScopes::LTI_AGS_LINE_ITEM_SCOPE,
-            TokenScopes::LTI_AGS_LINE_ITEM_READ_ONLY_SCOPE,
-            TokenScopes::LTI_AGS_RESULT_READ_ONLY_SCOPE,
-            TokenScopes::LTI_AGS_SCORE_SCOPE
-          ]
-        )
-      end
       let(:external_tool) do
-        external_tool_1_3_model(
-          context: assignment.course,
-          opts: {
-            url: launch_url,
-            developer_key: key
+        lti_registration_with_tool(
+          account: assignment.root_account,
+          configuration_params: {
+            domain: "www.my-tool.com",
+            target_link_uri: launch_url,
+            oidc_initiation_url: launch_url,
+            placements: [
+              {
+                placement: "course_navigation"
+              }
+            ]
+          },
+          developer_key_params: {
+            scopes: [
+              TokenScopes::LTI_AGS_LINE_ITEM_SCOPE,
+              TokenScopes::LTI_AGS_LINE_ITEM_READ_ONLY_SCOPE,
+              TokenScopes::LTI_AGS_RESULT_READ_ONLY_SCOPE,
+              TokenScopes::LTI_AGS_SCORE_SCOPE
+            ]
           }
-        )
+        ).deployments.first
       end
 
       before do
@@ -1229,6 +1241,37 @@ describe AssignmentsController do
             expect(assigns[:js_env][:REVIEWER_SUBMISSION_ID]).to eq @student_submission_id
           end
         end
+
+        it "sets ASSET_REPORTS js_env" do
+          user_session(@student)
+          student_submission = @assignment.submissions.find_by(user: @student)
+          allow_any_instance_of(AssignmentsController).to receive(:asset_reports)
+            .with(submission: student_submission)
+            .and_return([{ id: 1, name: "Report 1" }])
+
+          get "show", params: { course_id: @course.id, id: @assignment.id }
+
+          expect(assigns[:js_env][:ASSET_REPORTS]).to eq([{ id: 1, name: "Report 1" }])
+        end
+
+        it "sets ASSET_PROCESSING js_env" do
+          user_session(@student)
+          allow_any_instance_of(AssignmentsController).to receive(:asset_processors)
+            .with(assignment: @assignment)
+            .and_return([{ id: 50 }])
+
+          get "show", params: { course_id: @course.id, id: @assignment.id }
+
+          expect(assigns[:js_env][:ASSET_PROCESSORS]).to eq([{ id: 50 }])
+        end
+
+        it "sets ASSIGNMENT_NAME js_env" do
+          user_session(@student)
+
+          get "show", params: { course_id: @course.id, id: @assignment.id }
+
+          expect(assigns[:js_env][:ASSIGNMENT_NAME]).to eq(@assignment.title)
+        end
       end
 
       context "when logged in as an observer" do
@@ -1383,7 +1426,8 @@ describe AssignmentsController do
         shared_secret: "test_secret",
         consumer_key: "test_key",
         name: "test tool",
-        domain: "example.com"
+        domain: "example.com",
+        settings: { selection_width: 800, selection_height: 600 }
       )
       user_session(@teacher)
       @assignment.submission_types = "external_tool"
@@ -1393,6 +1437,8 @@ describe AssignmentsController do
       get "show", params: { course_id: @course.id, id: @assignment.id }
       expect(assigns[:js_env][:ROOT_OUTCOME_GROUP]).not_to be_nil
       expect(assigns[:js_env][:LTI_TOOL_ID]).not_to be_nil
+      expect(assigns[:js_env][:LTI_TOOL_SELECTION_WIDTH]).to eq 800
+      expect(assigns[:js_env][:LTI_TOOL_SELECTION_HEIGHT]).to eq 600
     end
 
     it "sets first_annotation_submission to true if it's the first submission and the assignment is annotatable" do
@@ -2149,6 +2195,7 @@ describe AssignmentsController do
           <p><iframe style="width: 300px; height: 225px; display: inline-block;" title="Video player for cat_hugs.mp4" data-media-type="video" src="/media_attachments_iframe/#{@video.id}" loading="lazy" allowfullscreen="allowfullscreen" allow="fullscreen" data-media-id="#{@video.media_entry_id}"></iframe></p>
           <p><a class="instructure_file_link auto_open" title="Link" href="/courses/#{@course.id}/files/#{@doc.id}?wrap=1" target="_blank" rel="noopener" data-canvas-previewable="true">#{@doc.display_name}</a></p>
         HTML
+        @course.saving_user = @teacher
         @course.save!
       end
 
@@ -2166,6 +2213,37 @@ describe AssignmentsController do
             <p><iframe style="width: 300px; height: 225px; display: inline-block;" title="Video player for cat_hugs.mp4" data-media-type="video" src="/media_attachments_iframe/#{@video.id}?location=course_syllabus_#{@course.id}" loading="lazy" allowfullscreen="allowfullscreen" allow="fullscreen" data-media-id="#{@video.media_entry_id}"></iframe></p>
             <p><a class="instructure_file_link auto_open" title="Link" href="/courses/#{@course.id}/files/#{@doc.id}?location=course_syllabus_#{@course.id}&amp;wrap=1" target="_blank" data-canvas-previewable="true">#{@doc.display_name}</a></p>
           HTML
+        end
+
+        context "sharding" do
+          specs_require_sharding
+
+          it "handles short form cross-shard file URLs" do
+            @shard1.activate do
+              user_model
+              @course.enroll_teacher(@user)
+              @image1 = attachment_model(context: @user, display_name: "file1.jpg")
+              @video1 = attachment_model(context: @user, display_name: "file1.mp4", media_entry_id: "cat_hugs1")
+              @doc1 = attachment_model(context: @user, display_name: "file1.docx")
+            end
+
+            syllabus_body = <<~HTML
+              <p><img id="#{@image1.id}" src="/users/#{Shard.short_id_for(@user.id)}/files/#{Shard.short_id_for(@image1.id)}/preview" alt="test-1.jpg" /></p>
+              <p><iframe style="width: 300px; height: 225px; display: inline-block;" title="Video player for cat_hugs.mp4" data-media-type="video" src="/media_attachments_iframe/#{Shard.short_id_for(@video1.id)}" loading="lazy" allowfullscreen="allowfullscreen" allow="fullscreen" data-media-id="#{@video1.media_entry_id}"></iframe></p>
+              <p><a class="instructure_file_link auto_open" title="Link" href="/users/#{Shard.short_id_for(@user.id)}/files/#{Shard.short_id_for(@doc1.id)}?wrap=1" target="_blank" rel="noopener" data-canvas-previewable="true">#{@doc1.display_name}</a></p>
+            HTML
+
+            @course.saving_user = @user
+            @course.update!(syllabus_body:)
+
+            get "syllabus", params: { course_id: @course.id }
+
+            expect(assigns[:syllabus_body]).to eql(<<~HTML)
+              <p><img id="#{@image1.global_id}" src="/users/#{@user.global_id}/files/#{@image1.global_id}/preview?location=course_syllabus_#{@course.id}" alt="test-1.jpg" loading="lazy"></p>
+              <p><iframe style="width: 300px; height: 225px; display: inline-block;" title="Video player for cat_hugs.mp4" data-media-type="video" src="/media_attachments_iframe/#{@video1.global_id}?location=course_syllabus_#{@course.id}" loading="lazy" allowfullscreen="allowfullscreen" allow="fullscreen" data-media-id="#{@video1.media_entry_id}"></iframe></p>
+              <p><a class="instructure_file_link auto_open" title="Link" href="/users/#{@user.global_id}/files/#{@doc1.global_id}?location=course_syllabus_#{@course.id}&amp;wrap=1" target="_blank" data-canvas-previewable="true">#{@doc1.display_name}</a></p>
+            HTML
+          end
         end
       end
 
@@ -2674,6 +2752,22 @@ describe AssignmentsController do
       expect(assigns[:js_env][:MODERATED_GRADING_MAX_GRADER_COUNT]).to eq @assignment.moderated_grading_max_grader_count
     end
 
+    context "when the account has suppress_assignments setting on" do
+      before do
+        account = @course.root_account
+        account.settings[:suppress_assignments] = true
+        account.save
+      end
+
+      it "reflects assignment.suppress_assignment when given query parameter suppress_assignment" do
+        user_session(@teacher)
+        expect(@assignment.suppress_assignment).to be(false) # default
+        get "edit", params: { course_id: @course.id, id: @assignment.id, suppress_assignment: true }
+        expect(assigns[:assignment]).to eql(@assignment)
+        expect(assigns[:assignment].suppress_assignment).to be(true)
+      end
+    end
+
     context "when the root account does not have a default tool url set" do
       subject { get :edit, params: { course_id: course.id, id: @assignment.id } }
 
@@ -2999,6 +3093,22 @@ describe AssignmentsController do
         Account.site_admin.disable_feature!(:new_quizzes_assignment_build_button)
         get "edit", params: { course_id: @course.id, id: @assignment.id }
         expect(assigns[:js_env][:NEW_QUIZZES_ASSIGNMENT_BUILD_BUTTON_ENABLED]).to be(false)
+      end
+    end
+
+    describe "js_env PEER_REVIEW_ALLOCATION_AND_GRADING_ENABLED" do
+      it "sets PEER_REVIEW_ALLOCATION_AND_GRADING_ENABLED in js_env as true if enabled" do
+        user_session(@teacher)
+        @course.enable_feature!(:peer_review_allocation_and_grading)
+        get "edit", params: { course_id: @course.id, id: @assignment.id }
+        expect(assigns[:js_env][:PEER_REVIEW_ALLOCATION_AND_GRADING_ENABLED]).to be(true)
+      end
+
+      it "sets PEER_REVIEW_ALLOCATION_AND_GRADING_ENABLED in js_env as false if disabled" do
+        user_session(@teacher)
+        @course.disable_feature!(:peer_review_allocation_and_grading)
+        get "edit", params: { course_id: @course.id, id: @assignment.id }
+        expect(assigns[:js_env][:PEER_REVIEW_ALLOCATION_AND_GRADING_ENABLED]).to be(false)
       end
     end
 

@@ -39,6 +39,11 @@ describe Types::ModuleItemType do
     expect(resolver.resolve("indent")).to eq 0
   end
 
+  it "gets the title" do
+    resolver = GraphQLTypeTester.new(module_item1, current_user: @teacher)
+    expect(resolver.resolve("title")).to eq assign1.title
+  end
+
   it "gets the position" do
     resolver = GraphQLTypeTester.new(module_item1, current_user: @teacher)
     expect(resolver.resolve("position")).to eq 1
@@ -65,6 +70,64 @@ describe Types::ModuleItemType do
       assign1.save!
       resolver = GraphQLTypeTester.new(module_item1, current_user: student)
       expect(resolver.resolve("_id")).to be_nil
+    end
+  end
+
+  context "can_unpublish field" do
+    let_once(:wiki_page) { course.wiki.wiki_pages.create!(title: "Test Page", body: "Content", context: course) }
+    let_once(:front_page) { course.wiki.wiki_pages.create!(title: "Front Page", body: "Front content", context: course) }
+    let_once(:wiki_item) { module1.add_item({ type: "wiki_page", id: wiki_page.id }, nil, position: 2) }
+    let_once(:front_page_item) { module1.add_item({ type: "wiki_page", id: front_page.id }, nil, position: 3) }
+
+    before(:once) do
+      course.wiki.set_front_page_url!(front_page.url)
+    end
+
+    it "returns true for regular wiki pages" do
+      resolver = GraphQLTypeTester.new(wiki_item, current_user: @teacher)
+      expect(resolver.resolve("content { canUnpublish }")).to be(true)
+    end
+
+    it "returns false for front page wiki pages" do
+      resolver = GraphQLTypeTester.new(front_page_item, current_user: @teacher)
+      expect(resolver.resolve("content { canUnpublish }")).to be(false)
+    end
+
+    it "returns true for assignments" do
+      resolver = GraphQLTypeTester.new(module_item1, current_user: @teacher)
+      expect(resolver.resolve("content { canUnpublish }")).to be(true)
+    end
+
+    it "correctly resolves canUnpublish for multiple wiki pages" do
+      wiki_page2 = course.wiki.wiki_pages.create!(title: "Test Page 2", body: "Content 2", context: course)
+      wiki_item2 = module1.add_item({ type: "wiki_page", id: wiki_page2.id }, nil, position: 4)
+
+      resolver1 = GraphQLTypeTester.new(wiki_item, current_user: @teacher)
+      resolver2 = GraphQLTypeTester.new(wiki_item2, current_user: @teacher)
+      resolver3 = GraphQLTypeTester.new(front_page_item, current_user: @teacher)
+
+      # Test that all resolve correctly
+      expect(resolver1.resolve("content { canUnpublish }")).to be(true)
+      expect(resolver2.resolve("content { canUnpublish }")).to be(true)
+      expect(resolver3.resolve("content { canUnpublish }")).to be(false)
+    end
+
+    context "with different content types" do
+      let_once(:quiz) { course.quizzes.create!(title: "Test Quiz") }
+      let_once(:discussion) { course.discussion_topics.create!(title: "Test Discussion") }
+      let_once(:quiz_item) { module1.add_item({ type: "quiz", id: quiz.id }, nil, position: 5) }
+      let_once(:discussion_item) { module1.add_item({ type: "discussion_topic", id: discussion.id }, nil, position: 6) }
+
+      it "handles mixed content types correctly" do
+        # Test that wiki pages use the loader while other types use their own logic
+        resolver_wiki = GraphQLTypeTester.new(wiki_item, current_user: @teacher)
+        resolver_quiz = GraphQLTypeTester.new(quiz_item, current_user: @teacher)
+        resolver_discussion = GraphQLTypeTester.new(discussion_item, current_user: @teacher)
+
+        expect(resolver_wiki.resolve("content { canUnpublish }")).to be(true)
+        expect(resolver_quiz.resolve("content { canUnpublish }")).to be(true)
+        expect(resolver_discussion.resolve("content { canUnpublish }")).to be(true)
+      end
     end
   end
 
@@ -295,15 +358,51 @@ describe Types::ModuleItemType do
   end
 
   context "external url" do
-    let_once(:module_item) { module1.add_item({ type: "ExternalUrl", title: "External URL", url: "https://example.com" }, nil, position: 1) }
+    let_once(:module_item) { module1.add_item({ type: "ExternalUrl", title: "External URL", url: "https://example.com", new_tab: true }, nil, position: 1) }
 
     it "works" do
       resolver = GraphQLTypeTester.new(module_item, current_user: @teacher)
+      expect(resolver.resolve("newTab")).to be_truthy
       expect(resolver.resolve("content { title }")).to eq module_item.title
       expect(resolver.resolve("content { type }")).to eq "ContentTag"
       expect(resolver.resolve("content { published }")).to be module_item.active?
       expect(resolver.resolve("content { canUnpublish }")).to be true
       expect(resolver.resolve("content { canDuplicate }")).to be false
+    end
+  end
+
+  context "module_item_url" do
+    it "returns the external URL for external URL module items" do
+      external_url = "https://example.com/test"
+      module_item = module1.content_tags.create!(
+        tag_type: "context_module",
+        content_type: "ExternalUrl",
+        context_id: course.id,
+        context_type: "Course",
+        title: "Test External URL",
+        url: external_url
+      )
+
+      resolver = GraphQLTypeTester.new(module_item, current_user: @teacher)
+      expect(resolver.resolve("moduleItemUrl")).to eq external_url
+    end
+
+    it "returns the external tool URL for external tool module items" do
+      external_tool = external_tool_model(context: course, opts: { url: "https://tool.example.com/launch" })
+      module_item_url = "https://different.example.com/custom"
+      module_item = module1.content_tags.create!(
+        tag_type: "context_module",
+        content_type: "ContextExternalTool",
+        context_id: course.id,
+        context_type: "Course",
+        title: "Test External Tool",
+        url: module_item_url,
+        content_id: external_tool.id
+      )
+
+      resolver = GraphQLTypeTester.new(module_item, current_user: @teacher)
+      expect(resolver.resolve("moduleItemUrl")).to eq module_item_url
+      expect(module_item_url).not_to eq external_tool.url
     end
   end
 

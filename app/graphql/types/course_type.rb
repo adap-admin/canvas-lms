@@ -151,7 +151,7 @@ module Types
     field :assignment_groups_connection,
           AssignmentGroupType.connection_type,
           method: :assignment_groups,
-          null: true
+          null: false
 
     def assignment_groups_connection
       assignment_groups = object.assignment_groups
@@ -228,7 +228,7 @@ module Types
       Loaders::CourseOutcomeAlignmentStatsLoader.load(course) if course&.grants_right?(current_user, session, :manage_outcomes)
     end
 
-    field :sections_connection, SectionType.connection_type, null: true do
+    field :sections_connection, SectionType.connection_type, null: false do
       argument :filter, CourseSectionsFilterInputType, required: false
     end
 
@@ -245,10 +245,20 @@ module Types
       raise GraphQL::ExecutionError, "assignment not found"
     end
 
-    field :modules_connection, ModuleType.connection_type, null: true
-    def modules_connection
-      course.modules_visible_to(current_user)
-            .order("name")
+    field :modules_connection, ModuleType.connection_type, null: true do
+      argument :filter,
+               Types::ModuleFilterInputType,
+               required: false,
+               description: "Filter modules by various criteria"
+    end
+    def modules_connection(filter: nil)
+      scope = course.modules_visible_to(current_user)
+
+      if filter
+        scope = apply_module_filters(scope, filter)
+      end
+
+      scope.order(:name)
     end
 
     field :rubrics_connection, RubricType.connection_type, null: true
@@ -278,13 +288,14 @@ module Types
       argument :sort, CourseUsersSortInputType, required: false
     end
     def users_connection(user_ids: nil, filter: {}, sort: {})
+      user_ids = filter[:user_ids] || user_ids
       return nil unless course.grants_any_right?(
         current_user,
         session,
         :read_roster,
         :view_all_grades,
         :manage_grades
-      )
+      ) || (user_ids&.length == 1 && Shard.global_id_for(user_ids&.first) == current_user.global_id)
 
       context.scoped_merge!(course:)
 
@@ -305,7 +316,6 @@ module Types
                 UserSearch.scope_for(course, current_user, options)
               end
 
-      user_ids = filter[:user_ids] || user_ids
       if user_ids.present?
         scope = scope.where(users: { id: user_ids })
       end
@@ -337,16 +347,15 @@ module Types
       current_user.course_nickname(course)
     end
 
-    field :enrollments_connection, EnrollmentType.connection_type, null: true do
-      argument :filter, EnrollmentFilterInputType, required: false
-    end
-
     field :custom_grade_statuses_connection, CustomGradeStatusType.connection_type, null: true
     def custom_grade_statuses_connection
       return unless Account.site_admin.feature_enabled?(:custom_gradebook_statuses)
-      return unless course.grants_any_right?(current_user, session, :manage_grades, :view_all_grades)
 
       course.custom_grade_statuses.active.order(:id)
+    end
+
+    field :enrollments_connection, EnrollmentType.connection_type, null: true do
+      argument :filter, EnrollmentFilterInputType, required: false
     end
 
     def enrollments_connection(filter: {})
@@ -362,11 +371,12 @@ module Types
       scope = course.apply_enrollment_visibility(course.all_enrollments, current_user)
       scope = filter[:states].present? ? scope.where(workflow_state: filter[:states]) : scope.active
       scope = scope.where(associated_user_id: filter[:associated_user_ids]) if filter[:associated_user_ids].present?
+      scope = scope.where(user_id: filter[:user_ids]) if filter[:user_ids].present?
       scope = scope.where(type: filter[:types]) if filter[:types].present?
       scope
     end
 
-    field :grading_periods_connection, GradingPeriodType.connection_type, null: true
+    field :grading_periods_connection, GradingPeriodType.connection_type, null: false
     def grading_periods_connection
       GradingPeriod.for(course).order(:start_date)
     end
@@ -576,7 +586,15 @@ module Types
     def submission_statistics
       return nil unless course.grants_right?(current_user, :read)
 
-      course
+      # Check if current user is an observer with observed students
+      observed_students = ObserverEnrollment.observed_students(course, current_user, include_restricted_access: false).keys
+      is_observer = !observed_students.empty?
+
+      if is_observer
+        Loaders::ObserverCourseSubmissionDataLoader.for(current_user:, request: context[:request]).load(course)
+      else
+        Loaders::CourseSubmissionDataLoader.for(current_user:).load(course)
+      end
     end
 
     field :allow_final_grade_override, Boolean, null: true
@@ -611,6 +629,69 @@ module Types
       return unless course.grants_any_right?(current_user, *RoleOverride::GRANULAR_MANAGE_ASSIGNMENT_PERMISSIONS)
 
       course.moderators.size
+    end
+
+    field :settings, CourseSettingsType, "Settings for the course", null: true
+    def settings
+      return nil unless course.grants_right?(current_user, :read)
+
+      course
+    end
+
+    private
+
+    def apply_module_filters(scope, filter)
+      if filter[:completion_status]
+        # Handle unauthenticated users viewing public courses
+        if current_user.nil?
+          # Unauthenticated users cannot view other users' progress
+          if filter[:user_id]
+            raise GraphQL::ExecutionError, "Authentication required to view other users' module progress"
+          end
+
+          # For unauthenticated users, only "incomplete" filter returns modules
+          # All other filters return empty since they have no progress
+          case filter[:completion_status]
+          when "incomplete"
+            return scope # All modules are incomplete for unauthenticated users
+          else
+            return scope.none # No completed/in_progress/not_started modules
+          end
+        end
+
+        target_user = if filter[:user_id]
+                        User.find(filter[:user_id])
+                      else
+                        current_user
+                      end
+
+        # Check permissions before applying filter
+        unless can_view_user_module_progress?(target_user)
+          raise GraphQL::ExecutionError, "Not authorized to view this user's module progress"
+        end
+
+        scope = Modules::FilterByCompletion.new(
+          scope,
+          filter[:completion_status],
+          target_user,
+          current_user,
+          course
+        ).filter
+      end
+
+      scope
+    end
+
+    def can_view_user_module_progress?(user)
+      # Users can always view their own progress
+      return true if user.id == current_user.id
+
+      # Check if current user has permission to view other users' progress
+      can_view_grades = course.grants_any_right?(current_user, :manage_grades, :view_all_grades)
+      is_observer_of_user = course.observer_enrollments.active.where(user: current_user).exists? &&
+                            current_user.as_observer_observation_links.active.where(user_id: user.id, root_account: course.root_account).exists?
+
+      can_view_grades || is_observer_of_user
     end
   end
 end

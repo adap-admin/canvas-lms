@@ -357,20 +357,67 @@ class OutcomeResultsController < ApplicationController
       format.json do
         json = case params[:aggregate]
                when "course" then aggregate_rollups_json
-               else user_rollups_json
+               else
+                 ff_read_enabled = Account.site_admin.feature_enabled?(:outcomes_rollup_read)
+                 metric_tags = { outcomes_rollup_read: ff_read_enabled ? "on" : "off" }
+
+                 InstStatsd::Statsd.time("lmgb.rollup.endpoint.runtime", tags: metric_tags) do
+                   user_rollups_json
+                 end
                end
         json[:linked] = linked_include_collections if params[:include].present?
         render json: json if json
       end
       format.csv do
-        build_outcome_paths
-        send_data(
-          outcome_results_rollups_csv(@current_user, @context, user_rollups, @outcomes, @outcome_paths),
-          type: "text/csv",
-          filename: t("outcomes_filename", "Outcomes").tr(" ", "_") + "-" + @context.name.to_s.tr(" ", "_") + ".csv",
-          disposition: "attachment"
-        )
+        ff_read_enabled = Account.site_admin.feature_enabled?(:outcomes_rollup_read)
+        metric_tags = { outcomes_rollup_read: ff_read_enabled ? "on" : "off" }
+
+        InstStatsd::Statsd.time("lmgb.rollup.endpoint.runtime", tags: metric_tags) do
+          build_outcome_paths
+          send_data(
+            outcome_results_rollups_csv(@current_user, @context, user_rollups, @outcomes, @outcome_paths),
+            type: "text/csv",
+            filename: t("outcomes_filename", "Outcomes").tr(" ", "_") + "-" + @context.name.to_s.tr(" ", "_") + ".csv",
+            disposition: "attachment"
+          )
+        end
       end
+    end
+  end
+
+  # @API Enqueue a delayed Outcome Rollup Calculation Job
+  #
+  # @argument course_id [String] The course ID for the rollup job
+  # @argument student_uuid [String] The student UUID for the rollup job. If provided, calculates for specific student.
+  #
+  # @returns RollupJob
+  def enqueue_outcome_rollup_calculation
+    unless Account.site_admin.feature_enabled?(:outcomes_rollup_propagation)
+      head :no_content
+      return
+    end
+
+    course_id = params[:course_id]
+    student_uuid = params[:student_uuid]
+
+    begin
+      if course_id.present? && student_uuid.present?
+        course = Course.find(course_id)
+        student = course.students.find_by(uuid: student_uuid) if student_uuid
+        raise ActiveRecord::RecordNotFound unless student
+
+        Outcomes::StudentOutcomeRollupCalculationService.calculate_for_student(
+          course_id:,
+          student_id: student.id
+        )
+        render json: { message: "Rollup calculation enqueued for student #{student.id} in course #{course_id}", type: "student" }
+      else
+        render json: { error: "course id and student uuid are required" }, status: :bad_request
+      end
+    rescue ActiveRecord::RecordNotFound
+      render json: { error: "Invalid course or student" }, status: :not_found
+    rescue => e
+      render json: { error: e.message }, status: :unprocessable_entity
     end
   end
 
@@ -655,7 +702,7 @@ class OutcomeResultsController < ApplicationController
   end
 
   def include_users
-    outcome_results_linked_users_json(@users)
+    outcome_results_linked_users_json(@users, @context)
   end
 
   def include_alignments
@@ -701,7 +748,8 @@ class OutcomeResultsController < ApplicationController
     return true unless params[:sort_by]
 
     sort_by = params[:sort_by]
-    reject! "invalid sort_by parameter value" if sort_by && !%w[student outcome].include?(sort_by)
+    sortable_fields = %w[student student_name student_sis_id student_integration_id student_login_id outcome]
+    reject! "invalid sort_by parameter value" if sort_by && !sortable_fields.include?(sort_by)
     if sort_by == "outcome"
       sort_outcome_id = params[:sort_outcome_id]
       reject! "missing required sort_outcome_id parameter value" unless sort_outcome_id
@@ -825,12 +873,25 @@ class OutcomeResultsController < ApplicationController
   end
 
   def apply_sort_order(relation)
-    if params[:sort_by] == "student"
-      order_clause = User.sortable_name_order_by_clause(User.quoted_table_name)
-      order_clause = "#{order_clause} DESC" if params[:sort_order] == "desc"
-      relation.order(Arel.sql(order_clause))
-    else
+    order_by = case params[:sort_by]
+               when "student_name"
+                 "name"
+               when "student_sis_id"
+                 "sis_id"
+               when "student_integration_id"
+                 "integration_id"
+               when "student_login_id"
+                 "login_id"
+               when "student"
+                 "username"
+               else
+                 nil
+               end
+
+    if order_by.nil?
       relation
+    else
+      UserSearch.order_scope(relation, @context, { sort: order_by, order: params[:sort_order] })
     end
   end
 end

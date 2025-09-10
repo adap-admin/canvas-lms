@@ -20,6 +20,7 @@ import {queryClient} from '@canvas/query'
 import doFetchApi from '@canvas/do-fetch-api-effect'
 import {useMutation} from '@tanstack/react-query'
 import {ModuleItem} from '../../utils/types.d'
+import {MODULES} from '../../utils/constants'
 
 interface ToggleCollapseParams {
   moduleId: string
@@ -39,7 +40,25 @@ export const useToggleCollapse = (courseId: string) => {
       return json as ToggleCollapseResponse
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({queryKey: ['modules', courseId]})
+      queryClient.invalidateQueries({queryKey: [MODULES, courseId]})
+    },
+  })
+}
+
+export const useToggleAllCollapse = (courseId: string) => {
+  return useMutation({
+    mutationFn: async (collapse: boolean) => {
+      const {json} = await doFetchApi({
+        path: `/courses/${courseId}/collapse_all_modules`,
+        method: 'POST',
+        params: {
+          collapse: collapse ? 1 : 0,
+        },
+      })
+      return json
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({queryKey: [MODULES, courseId]})
     },
   })
 }

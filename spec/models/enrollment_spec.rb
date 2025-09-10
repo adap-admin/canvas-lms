@@ -1658,13 +1658,7 @@ describe Enrollment do
       expect(Enrollment).to receive(:delay_if_production)
         .with(hash_including(singleton: "Enrollment.recompute_final_score:#{@user.id}:#{@course.id}:"))
         .and_call_original
-      # The delegation works correctly in both cases, just the introspection of the method
-      # kwargs by rspec is different between ruby versions
-      if RUBY_VERSION >= "2.7.0"
-        expect(Enrollment).to receive(:recompute_final_score).with(@user.id, @course.id)
-      else
-        expect(Enrollment).to receive(:recompute_final_score).with(@user.id, @course.id, {})
-      end
+      expect(Enrollment).to receive(:recompute_final_score).with(@user.id, @course.id)
 
       Enrollment.recompute_final_score_in_singleton(@user.id, @course.id)
     end
@@ -2123,7 +2117,7 @@ describe Enrollment do
         end
       end
 
-      include_examples "term and enrollment dates"
+      it_behaves_like "term and enrollment dates"
 
       describe "section dates" do
         before do
@@ -2215,7 +2209,7 @@ describe Enrollment do
         end
       end
 
-      include_examples "term and enrollment dates"
+      it_behaves_like "term and enrollment dates"
     end
 
     it "allows teacher access if both course and term have dates" do
@@ -2830,6 +2824,31 @@ describe Enrollment do
       membership.update!(workflow_state: "deleted")
 
       enrollment = student.enrollments.where(course_section_id: section1.id).first
+      expect { enrollment.destroy }.not_to raise_error
+      diff_tag.reload
+
+      expect(diff_tag.users).not_to include(student)
+    end
+
+    it "does not remove membership when the enrollment is destroyed if there are multiple section enrollments" do
+      student = user_model
+      section1 = @course.course_sections.create!(name: "Section 1")
+      section2 = @course.course_sections.create!(name: "Section 2")
+      @course.enroll_user(student, "StudentEnrollment", section: section1, enrollment_state: "active", allow_multiple_enrollments: true)
+      @course.enroll_user(student, "StudentEnrollment", section: section2, enrollment_state: "active", allow_multiple_enrollments: true)
+
+      non_collab_category = @course.group_categories.create!(name: "Non-Collaborative Category", non_collaborative: true)
+      diff_tag = non_collab_category.groups.create!(context: @course)
+      diff_tag.add_user(student)
+
+      enrollment = student.enrollments.where(course_section_id: section1.id).first
+      expect { enrollment.destroy }.not_to raise_error
+      diff_tag.reload
+
+      expect(diff_tag.users).to include(student)
+
+      # After removing the last section enrollment the membership should also be removed
+      enrollment = student.enrollments.where(course_section_id: section2.id).first
       expect { enrollment.destroy }.not_to raise_error
       diff_tag.reload
 
@@ -3863,6 +3882,102 @@ describe Enrollment do
       it "deleted" do
         @course.update_attribute(:workflow_state, "deleted")
         expect(Enrollment.all_student).not_to include(@enrollment)
+      end
+    end
+  end
+
+  describe "#delete_student_allocation_rules" do
+    context "when the student enrollment is concluded" do
+      before :once do
+        @enrollment1 = course_with_student(active_all: 1)
+        @course = @enrollment1.course
+        @student1 = @enrollment1.user
+        enrollment2 = course_with_student(active_all: 1, course: @course)
+        @student2 = enrollment2.user
+        @assignment = assignment_model(course: @course)
+      end
+
+      it "deletes allocation rules in the course associated to the concluded user" do
+        assessor_rule = AllocationRule.create!(
+          assessor_id: @student1.id,
+          assessee_id: @student2.id,
+          assignment: @assignment,
+          course: @course
+        )
+
+        assessee_rule = AllocationRule.create!(
+          assessor_id: @student2.id,
+          assessee_id: @student1.id,
+          assignment: @assignment,
+          course: @course
+        )
+
+        expect { @enrollment1.conclude }
+          .to change { AllocationRule.where(id: [assessor_rule.id, assessee_rule.id]).pluck(:workflow_state).uniq }
+          .from(["active"]).to(["deleted"])
+      end
+
+      it "doesn't delete allocation rules associated to the concluded user from another course" do
+        other_course = course_factory(active_all: true)
+        other_course.enroll_student(@student1, enrollment_state: "active")
+        other_course.enroll_student(@student2, enrollment_state: "active")
+        other_assignment = assignment_model(course: other_course)
+        other_course_rule = AllocationRule.create!(
+          assessor_id: @student1.id,
+          assessee_id: @student2.id,
+          assignment: other_assignment,
+          course: other_course
+        )
+
+        @enrollment1.conclude
+        expect(other_course_rule.reload.workflow_state).to eq "active"
+      end
+    end
+
+    context "when the student enrollment is deactivated" do
+      before :once do
+        @enrollment1 = course_with_student(active_all: 1)
+        @course = @enrollment1.course
+        @student1 = @enrollment1.user
+        enrollment2 = course_with_student(active_all: 1, course: @course)
+        @student2 = enrollment2.user
+        @assignment = assignment_model(course: @course)
+      end
+
+      it "deletes allocation rules in the course associated to the deactivate user" do
+        assessor_rule = AllocationRule.create!(
+          assessor_id: @student1.id,
+          assessee_id: @student2.id,
+          assignment: @assignment,
+          course: @course
+        )
+
+        assessee_rule = AllocationRule.create!(
+          assessor_id: @student2.id,
+          assessee_id: @student1.id,
+          assignment: @assignment,
+          course: @course
+        )
+
+        expect { @enrollment1.deactivate }
+          .to change { AllocationRule.where(id: [assessor_rule.id, assessee_rule.id]).pluck(:workflow_state).uniq }
+          .from(["active"]).to(["deleted"])
+      end
+
+      it "doesn't delete allocation rules associated to the deactivate user from another course" do
+        other_course = course_factory(active_all: true)
+        other_course.enroll_student(@student1, enrollment_state: "active")
+        other_course.enroll_student(@student2, enrollment_state: "active")
+        other_assignment = assignment_model(course: other_course, peer_reviews: true)
+        other_course_rule = AllocationRule.create!(
+          assessor_id: @student1.id,
+          assessee_id: @student2.id,
+          assignment: other_assignment,
+          course: other_course
+        )
+
+        @enrollment1.deactivate
+        expect(other_course_rule.reload.workflow_state).to eq "active"
       end
     end
   end

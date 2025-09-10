@@ -19,6 +19,7 @@
 
 class AccountNotification < ActiveRecord::Base
   include Canvas::SoftDeletable
+  include LinkedAttachmentHandler
 
   validates :start_at, :end_at, :subject, :message, :account_id, presence: true
   validate :validate_dates
@@ -26,6 +27,7 @@ class AccountNotification < ActiveRecord::Base
   belongs_to :account, touch: true
   belongs_to :user
   has_many :account_notification_roles, -> { active }, dependent: :destroy
+  has_many :attachment_associations, as: :context, inverse_of: :context
   validates :message, length: { maximum: maximum_text_length, allow_blank: false }
   validates :subject, length: { maximum: maximum_string_length }
   sanitize_field :message, CanvasSanitize::SANITIZE
@@ -40,6 +42,18 @@ class AccountNotification < ActiveRecord::Base
   validates :required_account_service, inclusion: { in: ACCOUNT_SERVICE_NOTIFICATION_FLAGS, allow_nil: true }
 
   validates :months_in_display_cycle, inclusion: { in: 1..48, allow_nil: true }
+
+  delegate :root_account_id, to: :account
+  delegate :root_account, to: :account
+
+  def self.html_fields
+    %w[message]
+  end
+
+  def access_for_attachment_association?(user, _session, association, _location_param)
+    notification_ids = AccountNotification.for_user_and_account_cached(user, association.root_account).pluck(:id)
+    notification_ids.include?(id)
+  end
 
   def validate_dates
     if start_at && end_at && end_at < start_at
@@ -81,6 +95,12 @@ class AccountNotification < ActiveRecord::Base
     end_at < Time.zone.now
   end
   alias_method :past, :past?
+
+  def self.for_user_and_account_cached(user, root_account)
+    Rails.cache.fetch(["account_notifications_for_u_and_r", user, root_account].cache_key, expires_in: 5.minutes) do
+      for_user_and_account(user, root_account)
+    end
+  end
 
   def self.for_user_and_account(user, root_account, include_near_past: false)
     GuardRail.activate(:secondary) do
@@ -201,8 +221,12 @@ class AccountNotification < ActiveRecord::Base
     end
   end
 
-  def self.cache_key_for_root_account(root_account_id, date)
-    ["root_account_notifications2", Shard.global_id_for(root_account_id), date.strftime("%Y-%m-%d")].cache_key
+  def self.cache_key_for_root_account(root_account_id, date, include_all: false)
+    # This is a semantic sugar for the cache key, because this key also
+    # present when calling #for_user_and_account
+    # using include_all=false could sound we filter important records
+    map_key_for_include_all = include_all ? "extended-for-admins" : "filtered-by-date"
+    ["root_account_notifications2", Shard.global_id_for(root_account_id), date.strftime("%Y-%m-%d"), map_key_for_include_all].cache_key
   end
 
   def self.for_account(root_account, all_visible_account_ids = nil, include_near_past: false, include_all: false)
@@ -230,7 +254,7 @@ class AccountNotification < ActiveRecord::Base
         load_by_account = lambda do |slice_account_ids|
           scope = AccountNotification.active
                                      .where(account_id: slice_account_ids)
-                                     .order("start_at DESC")
+                                     .order(start_at: :desc)
                                      .preload({ account: :root_account }, account_notification_roles: :role)
           scope = if include_all
                     scope.preload(:user)
@@ -257,7 +281,7 @@ class AccountNotification < ActiveRecord::Base
                                       end
         if (sharded_account_ids - this_shard_root_account_ids).empty? && !include_near_past
           sharded_account_ids.map do |single_root_account_id|
-            MultiCache.fetch(cache_key_for_root_account(single_root_account_id, end_at)) do
+            MultiCache.fetch(cache_key_for_root_account(single_root_account_id, end_at, include_all:)) do
               load_by_account.call([single_root_account_id])
             end
           end.flatten
@@ -340,7 +364,10 @@ class AccountNotification < ActiveRecord::Base
     # yes, I could be smarter about only clearing this if the date is in range, and a relevant field changed,
     # but that is several complicated conditions, and these rarely change, so shouldn't be a big deal
     # to just let the cache clear
-    MultiCache.delete(self.class.cache_key_for_root_account(account_id, Time.now.utc)) if account.root_account?
+    if account.root_account?
+      MultiCache.delete(self.class.cache_key_for_root_account(account_id, Time.now.utc, include_all: true))
+      MultiCache.delete(self.class.cache_key_for_root_account(account_id, Time.now.utc, include_all: false))
+    end
   end
 
   def broadcast_messages

@@ -27,19 +27,19 @@ module Importers
         next unless migration.import_object?("context_external_tools", tool["migration_id"]) || migration.import_object?("external_tools", tool["migration_id"])
 
         begin
-          import_from_migration(tool, migration.context, migration)
+          import_from_migration(tool, migration.context, migration:)
         rescue
           migration.add_import_warning(t("#migration.external_tool_type", "External Tool"), tool[:title], $!)
         end
       end
       migration.imported_migration_items_by_class(ContextExternalTool).each do |tool|
         if (tool.consumer_key == "fake" || tool.shared_secret == "fake") && !tool.use_1_3?
-          migration.add_warning(t("external_tool_attention_needed", 'The security parameters for the external tool "%{tool_name}" need to be set in Course Settings.', tool_name: tool.name))
+          migration.add_warning(t("external_tool_attention_needed", 'The security parameters for the external tool "%{tool_name}" may need to be set in Course Settings.', tool_name: tool.name))
         end
       end
     end
 
-    def self.import_from_migration(hash, context, migration, item = nil, persist = true)
+    def self.import_from_migration(hash, context, migration: nil, item: nil, persist: true)
       hash = hash.with_indifferent_access
       return nil if hash[:migration_id] && hash[:external_tools_to_import] && !hash[:external_tools_to_import][hash[:migration_id]]
 
@@ -65,10 +65,14 @@ module Importers
       item.not_selectable = hash[:not_selectable] if hash[:not_selectable]
       item.consumer_key ||= hash[:consumer_key] || "fake"
       item.shared_secret ||= hash[:shared_secret] || "fake"
-      item.developer_key_id ||= hash.dig(:settings, :client_id)
       item.lti_version = hash[:lti_version] || (hash.dig(:settings, :client_id) && "1.3") || (hash.dig(:settings, :use_1_3) && "1.3") || "1.1"
       item.unified_tool_id = hash[:unified_tool_id] if hash[:unified_tool_id]
       item.settings = create_tool_settings(hash)
+
+      if (developer_key_id = hash.dig(:settings, :client_id)).present?
+        item.developer_key_id ||= developer_key_id
+        item.lti_registration_id ||= item.developer_key&.lti_registration_id
+      end
 
       Lti::ResourcePlacement::PLACEMENTS.each do |placement|
         next unless item.settings.key?(placement)

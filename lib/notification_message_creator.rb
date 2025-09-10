@@ -250,7 +250,7 @@ class NotificationMessageCreator
     # only use new policies for default channel when there are no other policies for the notification and user.
     # If another policy exists then it means the notification preferences page has been visited and null values
     # show as never policies in the UI.
-    default_email?(user, channel) && (user.notification_policies.find { |np| np.notification_id == @notification.id }).nil?
+    default_email?(user, channel) && user.notification_policies.find { |np| np.notification_id == @notification.id }.nil?
   end
 
   def default_email?(user, channel)
@@ -386,7 +386,11 @@ class NotificationMessageCreator
             break_this_loop = true
             # else <no conditions; we're addressing the entire partition>
           end
-          scope.update_all(workflow_state: "cancelled") if Message.connection.table_exists?(start_partition)
+
+          if Message.connection.table_exists?(start_partition)
+            effected_record_count = scope.update_all(workflow_state: "cancelled")
+            InstStatsd::Statsd.count("cancelled_duplicated_messages", effected_record_count)
+          end
 
           break if break_this_loop
 

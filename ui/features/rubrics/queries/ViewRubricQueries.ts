@@ -17,7 +17,7 @@
  */
 
 import {gql} from '@apollo/client'
-import {executeQuery} from '@canvas/query/graphql'
+import {executeQuery} from '@canvas/graphql'
 import type {
   RubricQueryResponse,
   DeleteRubricQueryResponse,
@@ -54,6 +54,7 @@ const COURSE_RUBRICS_QUERY = gql`
             description
             ignoreForScoring
             learningOutcomeId
+            criterionUseRange
           }
           hasRubricAssociations
           hidePoints
@@ -92,6 +93,7 @@ const ACCOUNT_RUBRICS_QUERY = gql`
             description
             ignoreForScoring
             learningOutcomeId
+            criterionUseRange
           }
           hasRubricAssociations
           hidePoints
@@ -133,6 +135,7 @@ const RUBRIC_PREVIEW_QUERY = gql`
           title
         }
       }
+      hidePoints
       title
       ratingOrder
       freeFormCriterionComments
@@ -172,7 +175,12 @@ type CourseRubricQueryResponse = {
 type RubricPreviewQueryResponse = {
   rubric: Pick<
     Rubric,
-    'criteria' | 'title' | 'ratingOrder' | 'freeFormCriterionComments' | 'pointsPossible'
+    | 'criteria'
+    | 'title'
+    | 'ratingOrder'
+    | 'freeFormCriterionComments'
+    | 'pointsPossible'
+    | 'hidePoints'
   >
 }
 
@@ -197,6 +205,7 @@ type DuplicateRubricProps = {
   pointsPossible: number
   buttonDisplay?: string
   ratingOrder?: string
+  workflowState?: string
 }
 
 type RubricArchiveResponse = {
@@ -330,6 +339,7 @@ export const duplicateRubric = async ({
   criteria,
   ratingOrder,
   buttonDisplay,
+  workflowState,
 }: DuplicateRubricProps): Promise<DuplicateRubricQueryResponse> => {
   const urlPrefix = accountId ? `/accounts/${accountId}` : `/courses/${courseId}`
   const url = `${urlPrefix}/rubrics/`
@@ -342,6 +352,7 @@ export const duplicateRubric = async ({
       long_description: criterion.longDescription,
       points: criterion.points,
       learning_outcome_id: criterion.learningOutcomeId,
+      criterion_use_range: criterion.criterionUseRange,
       ratings: criterion.ratings.map(rating => ({
         description: rating.description,
         long_description: rating.longDescription,
@@ -362,15 +373,17 @@ export const duplicateRubric = async ({
       rubric: {
         title: title + ' Copy',
         hide_points: hidePoints,
-        free_form_criterion_comments: freeFormCriterionComments,
+        free_form_criterion_comments: freeFormCriterionComments ? 1 : 0,
         criteria: duplicateCriteria,
         button_display: buttonDisplay,
         rating_order: ratingOrder,
         is_duplicate: true,
+        workflow_state: workflowState,
       },
       rubric_association: {
         association_id: accountId ?? courseId,
         association_type: accountId ? 'Account' : 'Course',
+        hide_points: hidePoints ? 1 : 0,
       },
     }),
   })

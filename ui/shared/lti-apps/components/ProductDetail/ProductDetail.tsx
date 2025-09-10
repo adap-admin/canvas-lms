@@ -37,7 +37,7 @@ import {Tag} from '@instructure/ui-tag'
 import {Text} from '@instructure/ui-text'
 import {TruncateText} from '@instructure/ui-truncate-text'
 import {ContextView, View} from '@instructure/ui-view'
-import React, {useState} from 'react'
+import React, {useState, useEffect} from 'react'
 import {useLocation} from 'react-router-dom'
 import {useAppendBreadcrumb} from '../../../breadcrumbs/useAppendBreadcrumb'
 import type {Product} from '../../models/Product'
@@ -83,6 +83,17 @@ const ProductDetail = (props: ProductDetailProps) => {
   useAppendBreadcrumb(product?.name, previousPath, !!product?.name)
   // @ts-expect-error
   const productDescription = stripHtmlTags(product?.description)
+
+  useEffect(() => {
+    if (window.pendo && typeof window.pendo.track === 'function' && product?.id && product?.name) {
+      window.pendo.track('Product', {
+        productId: product.id,
+        productName: product.name,
+        source: 'canvas-apps',
+        placement: 'standard',
+      })
+    }
+  }, [product?.id, product?.name])
 
   const {otherProductsByCompany} = useSimilarProducts({
     params: {
@@ -221,7 +232,12 @@ const ProductDetail = (props: ProductDetailProps) => {
 
   const renderTags = () => {
     return product?.tags.map((t, i) => (
-      <Tag text={t.name} margin="x-small x-small 0 0" key={`${i + 1}`} />
+      <Tag
+        text={t.name}
+        margin="x-small x-small 0 0"
+        key={`${i + 1}`}
+        themeOverride={{maxWidth: 'none'}}
+      />
     ))
   }
 
@@ -285,7 +301,12 @@ const ProductDetail = (props: ProductDetailProps) => {
     <div>
       {isLoading ? (
         <Flex justifyItems="center">
-          <Spinner renderTitle="Loading Page" role="alert" aria-busy="true" data-testid="loading" />
+          <Spinner
+            renderTitle={I18n.t('Loading Page')}
+            role="alert"
+            aria-busy="true"
+            data-testid="loading"
+          />
         </Flex>
       ) : (
         product && (
@@ -301,13 +322,12 @@ const ProductDetail = (props: ProductDetailProps) => {
             {!isDesktop && renderConfigureButton()}
             <View
               as="div"
-              width={130}
               margin="small 0 small 0"
               position="relative"
               withFocusOutline={!showTrucatedDescription}
             >
               <Heading level="h2" themeOverride={{h2FontWeight: 700}}>
-                {I18n.t('Overview')}
+                <span style={{wordBreak: 'break-word'}}>{I18n.t('Overview')}</span>
               </Heading>
             </View>{' '}
             <Flex gap="x-large">
@@ -359,7 +379,7 @@ const ProductDetail = (props: ProductDetailProps) => {
                     fontWeight: 600,
                   }}
                 >
-                  {showTrucatedDescription ? 'See more' : 'See less'}
+                  {showTrucatedDescription ? I18n.t('See more') : I18n.t('See less')}
                 </Link>
               )}
               {product.screenshots.length > 0 && (
@@ -367,7 +387,7 @@ const ProductDetail = (props: ProductDetailProps) => {
                   <IconButton
                     size="large"
                     themeOverride={{largeHeight: '5rem'}}
-                    screenReaderLabel="View decorative image carousel"
+                    screenReaderLabel={I18n.t('View decorative image carousel')}
                     onClick={() => {
                       imageModalClickHandler(product?.screenshots)
                     }}
@@ -398,7 +418,9 @@ const ProductDetail = (props: ProductDetailProps) => {
             <Flex margin="medium 0 0 0">
               <Flex.Item margin="0 0 small 0">
                 <Heading level="h2" themeOverride={{h2FontWeight: 700}}>
-                  {I18n.t('Implementation Resources')}
+                  <span style={{wordBreak: 'break-word'}}>
+                    {I18n.t('Implementation Resources')}
+                  </span>
                 </Heading>
               </Flex.Item>
             </Flex>

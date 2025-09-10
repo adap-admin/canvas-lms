@@ -58,6 +58,7 @@ type Getters = {
     submission: Submission,
   ): ReturnType<Gradebook['submissionStateMap']['getSubmissionState']>
   showUpdatedSimilarityScore(): boolean
+  getViewHiddenGradesIndicator(): boolean
 }
 
 function getTurnitinState(submission: SubmissionWithOriginalityReport) {
@@ -86,7 +87,11 @@ function needsGrading(submission: Submission, pendingGradeInfo: PendingGradeInfo
   )
 }
 
-function formatGrade(submissionData: SubmissionData, assignment: Assignment, options: Getters) {
+function formatGrade(
+  submissionData: SubmissionData,
+  assignment: Pick<Assignment, 'id' | 'points_possible'>,
+  options: Getters,
+) {
   const formatOptions = {
     formatType: options.getEnterGradesAsSetting(assignment.id),
     gradingScheme: options.getGradingSchemeData(assignment.id),
@@ -192,6 +197,9 @@ export default class AssignmentCellFormatter {
       showUpdatedSimilarityScore() {
         return gradebook.options.show_similarity_score
       },
+      getViewHiddenGradesIndicator() {
+        return gradebook.gridDisplaySettings.viewHiddenGradesIndicator
+      },
     }
     this.customGradeStatusesEnabled = gradebook.options.custom_grade_statuses_enabled
   }
@@ -203,7 +211,7 @@ export default class AssignmentCellFormatter {
     columnDef: {
       postAssignmentGradesTrayOpenForAssignmentId?: string
     },
-    student: Student,
+    student: Pick<Student, 'id' | 'loaded' | 'initialized' | 'isInactive' | 'isConcluded'>,
   ) => {
     let submissionState
     if (submission) {
@@ -250,7 +258,9 @@ export default class AssignmentCellFormatter {
     }
 
     const showUnpostedIndicator =
-      columnDef.postAssignmentGradesTrayOpenForAssignmentId && isPostable(submission)
+      (columnDef.postAssignmentGradesTrayOpenForAssignmentId ||
+        this.options.getViewHiddenGradesIndicator()) &&
+      isPostable(submission)
 
     const options: Options = {
       classNames: classNamesForAssignmentCell(assignmentData, submissionData),

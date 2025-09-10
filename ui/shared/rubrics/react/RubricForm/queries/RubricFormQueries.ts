@@ -18,7 +18,7 @@
 
 import {gql} from '@apollo/client'
 import qs from 'qs'
-import {executeQuery} from '@canvas/query/graphql'
+import {executeQuery} from '@canvas/graphql'
 import type {RubricFormProps, GenerateCriteriaFormProps} from '../types/RubricForm'
 import type {CanvasProgress} from '@canvas/progress/ProgressHelpers'
 import type {Rubric, RubricAssociation, RubricCriterion} from '@canvas/rubrics/react/types/rubric'
@@ -29,12 +29,14 @@ import {
 import getCookie from '@instructure/get-cookie'
 
 const RUBRIC_QUERY = gql`
-  query RubricQuery($rubricId: ID!) {
+  query SharedRubricQuery($rubricId: ID!) {
     rubric(id: $rubricId) {
       id: _id
       title
       hasRubricAssociations
       rubricAssociationForContext {
+        associationId
+        associationType
         hidePoints
         hideScoreTotal
         hideOutcomeResults
@@ -47,6 +49,7 @@ const RUBRIC_QUERY = gql`
       workflowState
       pointsPossible
       unassessed
+      canUpdateRubric
       criteria {
         id: _id
         ratings {
@@ -72,6 +75,8 @@ const RUBRIC_QUERY = gql`
 `
 
 export type RubricAssociationQueryResponse = {
+  associationId: string
+  associationType: 'Assignment' | 'Account' | 'Course'
   hidePoints: boolean
   hideScoreTotal: boolean
   hideOutcomeResults: boolean
@@ -93,6 +98,7 @@ export type RubricQueryResponse = Pick<
   unassessed: boolean
   hasRubricAssociations: boolean
   rubricAssociationForContext?: RubricAssociationQueryResponse
+  canUpdateRubric: boolean
 }
 
 type FetchRubricResponse = {
@@ -116,7 +122,7 @@ export const fetchRubric = async ({
 
 export type SaveRubricResponse = {
   rubric: Rubric & {canUpdate?: boolean; association_count?: number}
-  rubricAssociation: RubricAssociation
+  rubricAssociation?: RubricAssociation
 }
 export const saveRubric = async (
   rubric: RubricFormProps,
@@ -136,23 +142,32 @@ export const saveRubric = async (
     hideScoreTotal,
     useForGrading,
     rubricAssociationId,
+    skipUpdatingPointsPossible,
   } = rubric
-
-  const associationType = assignmentId ? 'Assignment' : accountId ? 'Account' : 'Course'
 
   const urlPrefix = accountId ? `/accounts/${accountId}` : `/courses/${courseId}`
   let url = `${urlPrefix}/rubrics/${id ?? ''}`
 
-  if (associationType === 'Assignment') {
+  const isAssignment = rubric.associationType === 'Assignment'
+
+  if (isAssignment) {
     url = `${url}?rubric_association_id=${rubricAssociationId}`
   }
   const method = id ? 'PATCH' : 'POST'
 
   const criteria = rubric.criteria.map(criterion => {
+    /**
+     * remove all <br/> from the longDescription because the backend
+     * html sanitization will escape any <br/> tags
+     */
+    const longDescription = criterion.outcome
+      ? criterion.longDescription
+      : criterion.longDescription?.replace(/<br\/>/g, '')
+
     return {
       id: criterion.id,
       description: criterion.description,
-      long_description: criterion.longDescription,
+      long_description: longDescription,
       points: criterion.points,
       outcome: {
         display_name: criterion.outcome?.displayName,
@@ -191,13 +206,14 @@ export const saveRubric = async (
       rubric_association: {
         id: rubricAssociationId,
         association_id: assignmentId ?? accountId ?? courseId,
-        association_type: associationType,
-        purpose: assignmentId ? 'grading' : undefined,
+        association_type: rubric.associationType,
+        purpose: rubric.associationType === 'Assignment' ? 'grading' : 'bookmark',
         hide_points: hidePoints ? 1 : 0,
         hide_outcome_results: hideOutcomeResults ? 1 : 0,
         hide_score_total: hideScoreTotal ? 1 : 0,
         use_for_grading: useForGrading ? 1 : 0,
       },
+      skip_updating_points_possible: skipUpdatingPointsPossible,
     }),
   })
 
@@ -217,7 +233,9 @@ export const saveRubric = async (
       canUpdate: savedRubric.permissions?.update,
       association_count: savedRubric.association_count,
     },
-    rubricAssociation: mapRubricAssociationUnderscoredKeysToCamelCase(rubric_association),
+    rubricAssociation: rubric_association
+      ? mapRubricAssociationUnderscoredKeysToCamelCase(rubric_association)
+      : undefined,
   }
 }
 
@@ -246,12 +264,75 @@ export const generateCriteria = async (
         rating_count: generateCriteriaProps.ratingCount,
         points_per_criterion: generateCriteriaProps.pointsPerCriterion,
         use_range: generateCriteriaProps.useRange,
+        additional_prompt_info: generateCriteriaProps.additionalPromptInfo,
+        grade_level: generateCriteriaProps.gradeLevel,
+        standard: generateCriteriaProps.standard,
       },
     }),
   })
 
   if (!response.ok) {
     throw new Error(`Failed to generate criteria: ${response.statusText}`)
+  }
+
+  const progress: CanvasProgress = await response.json()
+  return progress
+}
+
+export const regenerateCriteria = async (
+  courseId: string,
+  assignmentId: string,
+  criteriaForRegeneration: RubricCriterion[],
+  additionalPrompt: string,
+  criterionId?: string,
+  generateFormOptions?: Partial<GenerateCriteriaFormProps>,
+): Promise<CanvasProgress> => {
+  const url = `/courses/${courseId}/rubrics/llm_regenerate_criteria`
+  const method = 'POST'
+
+  const response = await fetch(url, {
+    method,
+    headers: {
+      'X-CSRF-Token': getCookie('_csrf_token'),
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+    },
+    body: qs.stringify({
+      _method: method,
+      rubric_association: {
+        association_id: assignmentId,
+        association_type: 'Assignment',
+      },
+      criteria: criteriaForRegeneration.map(criterion => ({
+        id: criterion.id,
+        description: criterion.description,
+        long_description: criterion.longDescription,
+        points: criterion.points,
+        criterion_use_range: criterion.criterionUseRange,
+        ratings: criterion.ratings.map(rating => ({
+          id: rating.id,
+          criterion_id: criterion.id,
+          description: rating.description,
+          long_description: rating.longDescription,
+          points: rating.points,
+        })),
+      })),
+      generate_options: {
+        criteria_count: generateFormOptions?.criteriaCount,
+        rating_count: generateFormOptions?.ratingCount,
+        points_per_criterion: generateFormOptions?.pointsPerCriterion,
+        use_range: generateFormOptions?.useRange,
+        grade_level: generateFormOptions?.gradeLevel,
+      },
+      regenerate_options: {
+        criterion_id: criterionId,
+        additional_user_prompt: additionalPrompt,
+        standard: generateFormOptions?.standard,
+      },
+    }),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Failed to regenerate criteria: ${response.statusText}`)
   }
 
   const progress: CanvasProgress = await response.json()

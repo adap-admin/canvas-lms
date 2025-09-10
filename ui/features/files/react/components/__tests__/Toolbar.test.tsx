@@ -18,6 +18,7 @@
 
 import React from 'react'
 import {render} from '@testing-library/react'
+import '@canvas/files/mockFilesENV'
 import Toolbar from '../Toolbar'
 import Folder from '@canvas/files/backbone/models/Folder'
 import File from '@canvas/files/backbone/models/File'
@@ -57,6 +58,10 @@ describe('Toolbar', () => {
     file = new File({id: 1})
     courseFolder = new Folder({context_type: 'Course', context_id: 1})
     userFolder = new Folder({context_type: 'User', context_id: 2})
+  })
+
+  afterEach(() => {
+    delete window.ENV.FEATURES?.restrict_student_access
   })
 
   test('renders multi select action items when there is more than one item selected', () => {
@@ -117,6 +122,35 @@ describe('Toolbar', () => {
       '.btn-delete': true,
       '.btn-add-folder': true,
       '.btn-upload': true,
+    }
+    expect(buttonsEnabled(toolbar, config)).toBeTruthy()
+  })
+
+  test('does not renders upload, move & download buttons for student with restricted permissions', () => {
+    window.ENV.FEATURES.restrict_student_access = true
+    window.ENV.current_user_roles = ['student']
+    const toolbar = render(
+      <Toolbar
+        params="foo"
+        query=""
+        selectedItems={[file]}
+        currentFolder={courseFolder}
+        contextId="1"
+        contextType="courses"
+        userCanAddFilesForContext={true}
+        userCanEditFilesForContext={true}
+        userCanDeleteFilesForContext={true}
+        userCanRestrictFilesForContext={true}
+      />,
+    )
+    const config = {
+      '.btn-view': true,
+      '.btn-download': false,
+      '.btn-move': false,
+      '.btn-restrict': true,
+      '.btn-delete': true,
+      '.btn-add-folder': true,
+      '.btn-upload': false,
     }
     expect(buttonsEnabled(toolbar, config)).toBeTruthy()
   })
@@ -258,6 +292,7 @@ describe('Toolbar', () => {
   test('renders switch to new files button when feature flags are on', () => {
     ENV.FEATURES.files_a11y_rewrite_toggle = true
     ENV.FEATURES.files_a11y_rewrite = true
+    ENV.current_user_id = '1'
     const toolbar = render(
       <Toolbar
         params="foo"
@@ -288,6 +323,38 @@ describe('Toolbar', () => {
   test('does not render switch to new files button when only toggle flag is on', () => {
     ENV.FEATURES.files_a11y_rewrite_toggle = true
     ENV.FEATURES.files_a11y_rewrite = false
+    ENV.current_user_id = '1'
+    const toolbar = render(
+      <Toolbar
+        params="foo"
+        query=""
+        selectedItems={[file]}
+        currentFolder={courseFolder}
+        contextId="1"
+        contextType="courses"
+        userCanAddFilesForContext={true}
+        userCanEditFilesForContext={true}
+        userCanDeleteFilesForContext={true}
+        userCanRestrictFilesForContext={true}
+      />,
+    )
+    const config = {
+      '.btn-view': true,
+      '.btn-download': true,
+      '.btn-move': true,
+      '.btn-restrict': true,
+      '.btn-delete': true,
+      '.btn-add-folder': true,
+      '.btn-upload': true,
+      '.btn-switch-to-new-files-page': false,
+    }
+    expect(buttonsEnabled(toolbar, config)).toBeTruthy()
+  })
+
+  test('does not render switch to new files button when user is anonymous', () => {
+    ENV.FEATURES.files_a11y_rewrite_toggle = true
+    ENV.FEATURES.files_a11y_rewrite = true
+    ENV.current_user_id = null
     const toolbar = render(
       <Toolbar
         params="foo"

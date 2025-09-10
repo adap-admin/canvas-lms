@@ -80,6 +80,12 @@ module Factories
     @enrollment
   end
 
+  def course_with_test_student(opts = {})
+    course_with_user("StudentViewEnrollment", opts)
+    @test_student = @user
+    @enrollment
+  end
+
   def course_with_student(opts = {})
     course_with_user("StudentEnrollment", opts)
     @student = @user
@@ -101,6 +107,19 @@ module Factories
     course_with_user("TeacherEnrollment", opts)
     @teacher = @user
     @enrollment
+  end
+
+  def course_with_teacher_and_student_enrolled(opts = {})
+    course_with_user("TeacherEnrollment", opts.merge(active_all: true))
+    @teacher = @user
+    @teacher_enrollment = @enrollment
+    @student = @course.shard.activate { user_factory }
+    @student_enrollment = @course.enroll_user(@student, "StudentEnrollment", opts)
+    @student.save!
+    @student_enrollment.workflow_state = "active"
+    @student_enrollment.course = @course
+    @student_enrollment.save!
+    @course.reload
   end
 
   def course_with_designer(opts = {})

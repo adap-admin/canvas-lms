@@ -59,6 +59,28 @@ describe('generateFolderByPathUrl', () => {
       `/api/v1/${expectedPluralContextType}/${expectedContextId}/folders/by_path/${expectedPath}`,
     )
   })
+
+  it('returns the correct url when path includes % character', () => {
+    // some folder/this%could+be bad?maybe
+    // % character is encoded as &#37; in html
+    const path = 'some folder/this&#37;could+be bad?maybe'
+    const expectedPath = 'some%20folder/this%25could%2Bbe%20bad%3Fmaybe'
+    const url = generateFolderByPathUrl(expectedPluralContextType, expectedContextId, path)
+    expect(url).toBe(
+      `/api/v1/${expectedPluralContextType}/${expectedContextId}/folders/by_path/${expectedPath}`,
+    )
+  })
+
+  it('returns the correct url when path includes multiple % characters', () => {
+    // folder name = %%
+    // % character is encoded as &#37; in html
+    const path = '&#37;&#37;'
+    const expectedPath = '%25%25'
+    const url = generateFolderByPathUrl(expectedPluralContextType, expectedContextId, path)
+    expect(url).toBe(
+      `/api/v1/${expectedPluralContextType}/${expectedContextId}/folders/by_path/${expectedPath}`,
+    )
+  })
 })
 
 describe('generateFilesQuotaUrl', () => {
@@ -106,9 +128,10 @@ describe('generateTableUrl', () => {
       sortBy: 'name',
       sortDirection: 'asc',
       pageQueryParam: 'bookmark:foobarbaz',
+      perPage: 25,
     })
     expect(url).toBe(
-      `/api/v1/courses/1/files?search_term=search&${QUERY_PARAMS}&sort=name&order=asc&page=bookmark:foobarbaz`,
+      `/api/v1/courses/1/folders_and_files?search_term=search&${QUERY_PARAMS}&sort=name&order=asc&page=bookmark:foobarbaz`,
     )
   })
 
@@ -121,9 +144,10 @@ describe('generateTableUrl', () => {
       sortBy: 'name',
       sortDirection: 'desc',
       pageQueryParam: 'bookmark:foobarbaz',
+      perPage: 25,
     })
     expect(url).toBe(
-      `/api/v1/users/1/files?search_term=search&${QUERY_PARAMS}&sort=name&order=desc&page=bookmark:foobarbaz`,
+      `/api/v1/users/1/folders_and_files?search_term=search&${QUERY_PARAMS}&sort=name&order=desc&page=bookmark:foobarbaz`,
     )
   })
 
@@ -136,9 +160,10 @@ describe('generateTableUrl', () => {
       sortBy: 'name',
       sortDirection: 'asc',
       pageQueryParam: 'bookmark:foobarbaz',
+      perPage: 25,
     })
     expect(url).toBe(
-      `/api/v1/groups/1/files?search_term=search&${QUERY_PARAMS}&sort=name&order=asc&page=bookmark:foobarbaz`,
+      `/api/v1/groups/1/folders_and_files?search_term=search&${QUERY_PARAMS}&sort=name&order=asc&page=bookmark:foobarbaz`,
     )
   })
 
@@ -150,9 +175,10 @@ describe('generateTableUrl', () => {
       folderId: '2',
       sortBy: 'name',
       sortDirection: 'desc',
+      perPage: 25,
     })
     expect(url).toBe(
-      `/api/v1/courses/1/files?search_term=search&${QUERY_PARAMS}&sort=name&order=desc`,
+      `/api/v1/courses/1/folders_and_files?search_term=search&${QUERY_PARAMS}&sort=name&order=desc`,
     )
   })
 
@@ -165,6 +191,7 @@ describe('generateTableUrl', () => {
       sortBy: 'name',
       sortDirection: 'asc',
       pageQueryParam: 'bookmark:foobarbaz',
+      perPage: 25,
     })
     expect(url).toBe(
       `/api/v1/folders/2/all?${QUERY_PARAMS}&sort=name&order=asc&page=bookmark:foobarbaz`,
@@ -179,6 +206,7 @@ describe('generateTableUrl', () => {
       folderId: '2',
       sortBy: 'name',
       sortDirection: 'desc',
+      perPage: 25,
     })
     expect(url).toBe(`/api/v1/folders/2/all?${QUERY_PARAMS}&sort=name&order=desc`)
   })

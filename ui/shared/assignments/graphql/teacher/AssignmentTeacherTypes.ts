@@ -25,6 +25,11 @@ export type ModuleType = {
   name: string
 }
 
+export type ModuleItemType = {
+  lid: string
+  title: string
+}
+
 export type AssignmentGroupType = {
   lid: string
   name: string
@@ -127,10 +132,14 @@ export type TeacherAssignmentType = {
   unlockAt?: string
   description?: string
   state?: 'published' | 'unpublished' | 'deleted'
+  totalSubmissions?: number
+  totalGradedSubmissions?: number
+  totalUngradedSubmissions?: number
   needsGradingCount?: number
   onlyVisibleToOverrides?: boolean
   assignmentGroup?: AssignmentGroupType
   modules?: ModuleType[]
+  moduleItems?: ModuleItemType[]
   course: CourseType
   lockInfo?: LockInfoType
   peerReviews?: peerReviewsType
@@ -142,4 +151,5 @@ export type TeacherAssignmentType = {
   hasSubmittedSubmissions?: boolean
   submissionsDownloads?: number
   submissions?: SubmissionsType
+  suppressAssignment?: boolean
 }

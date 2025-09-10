@@ -150,11 +150,15 @@ export function initPublishButton($el, data) {
     const fileFauxView = {
       render: () => {
         const model = $el.data('view').model
-
-        const root = createRoot($el[0])
-        root.render(<PublishCloud {...props} model={model} disabled={model.get('disabled')} />)
+        const elem = $el[0]
+        if (!elem.reactRoot) {
+          elem.reactRoot = createRoot(elem)
+        }
+        elem.reactRoot.render(
+          <PublishCloud {...props} model={model} disabled={model.get('disabled')} />,
+        )
         // to look disable, we need to add the class here
-        $el[0].classList[model.get('disabled') ? 'add' : 'remove']('disabled')
+        elem.classList[model.get('disabled') ? 'add' : 'remove']('disabled')
       },
       model: file,
     }
@@ -233,6 +237,9 @@ export function setExpandAllButton() {
 export function setExpandAllButtonHandler(lazy_load_callback) {
   $('#expand_collapse_all').click(function () {
     const shouldExpand = $(this).data('expand')
+    if (shouldExpand) {
+      $('#expand_collapse_all').prop('disabled', true)
+    }
 
     if (ENV.FEATURES.instui_header) {
       $(this)
@@ -263,7 +270,9 @@ export function setExpandAllButtonHandler(lazy_load_callback) {
           $module.find('.expand_module_link').css('display', shouldExpand ? 'none' : 'inline-block')
           $module.find('.footer .manage_module').css('display', '')
           $module.toggleClass('collapsed_module', !shouldExpand)
-          addShowAllOrLess($module.data('module-id'))
+          if (ENV.FEATURE_MODULES_PERF) {
+            addShowAllOrLess($module.data('module-id'))
+          }
         }
         $module.find('.content').slideToggle({
           queue: false,
@@ -275,8 +284,10 @@ export function setExpandAllButtonHandler(lazy_load_callback) {
     const url = $(this).data('url')
     const collapse = shouldExpand ? '0' : '1'
     $.ajaxJSON(url, 'POST', {collapse}, _data => {
-      if (shouldExpand) {
-        lazy_load_callback?.()
+      if (shouldExpand && lazy_load_callback) {
+        lazy_load_callback(shouldExpand)
+      } else {
+        $(this).prop('disabled', false)
       }
     })
   })

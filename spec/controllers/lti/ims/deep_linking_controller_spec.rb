@@ -152,13 +152,12 @@ module Lti
           let(:errorlog) { { html: "some error log" } }
 
           it "turns them into strings before calling js_env to prevent HTML injection" do
-            separator = (RUBY_VERSION >= "3.4.0") ? " => " : "=>"
             expect(controller).to receive(:js_env).with({
                                                           deep_link_response: hash_including(
-                                                            msg: %({"html"#{separator}"some message"}),
-                                                            log: %({"html"#{separator}"some log"}),
-                                                            errormsg: %({"html"#{separator}"some error message"}),
-                                                            errorlog: %({"html"#{separator}"some error log"})
+                                                            msg: %({"html" => "some message"}),
+                                                            log: %({"html" => "some log"}),
+                                                            errormsg: %({"html" => "some error message"}),
+                                                            errorlog: %({"html" => "some error log"})
                                                           )
                                                         })
             subject
@@ -1152,6 +1151,7 @@ module Lti
             let(:content_items) do
               [
                 { type: "ltiAssetProcessor", url: launch_url, title: "Asset Processor 1" },
+                { type: "ltiAssetProcessorContribution", url: launch_url, title: "Asset Processor Contribution 1" },
                 { type: "ltiResourceLink", url: launch_url, title: "Item 1" }
               ]
             end
@@ -1175,7 +1175,48 @@ module Lti
               subject
               expected_js_env_attributes = {
                 tool_id: context_external_tool.id,
-                content_items: content_items.reject { |item| item[:type] == "ltiResourceLink" }
+                content_items: content_items.filter { |item| item[:type] == "ltiAssetProcessor" }
+              }
+
+              expect(controller).to have_received(:js_env).with(deep_link_response: hash_including(expected_js_env_attributes))
+            end
+          end
+
+          context "when a content item for a ActivityAssetProcessorContribution is received" do
+            before do
+              course
+              user_session(@user)
+              context_external_tool
+            end
+
+            let(:content_items) do
+              [
+                { type: "ltiAssetProcessor", url: launch_url, title: "Asset Processor 1" },
+                { type: "ltiAssetProcessorContribution", url: launch_url, title: "Asset Processor Contribution 1" },
+                { type: "ltiResourceLink", url: launch_url, title: "Item 1" }
+              ]
+            end
+
+            let(:return_url_params) { super().merge(placement: "ActivityAssetProcessorContribution") }
+
+            it "does not create a resource link" do
+              expect do
+                subject
+              end.to_not change { Lti::ResourceLink.count }
+            end
+
+            it "does not create an Lti::AssetProcessor" do
+              expect do
+                subject
+              end.to_not change { Lti::AssetProcessor.count }
+            end
+
+            it "includes tool_id and ltiAssetProcessorContribution type content items in the js_env deep_link_response" do
+              allow(controller).to receive(:js_env)
+              subject
+              expected_js_env_attributes = {
+                tool_id: context_external_tool.id,
+                content_items: content_items.filter { |item| item[:type] == "ltiAssetProcessorContribution" }
               }
 
               expect(controller).to have_received(:js_env).with(deep_link_response: hash_including(expected_js_env_attributes))

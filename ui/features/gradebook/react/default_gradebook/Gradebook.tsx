@@ -287,7 +287,7 @@ export type GradebookProps = {
     columnData: CustomColumnData[]
   }
   fetchFinalGradeOverrides: () => Promise<void>
-  fetchGradingPeriodAssignments: () => Promise<GradingPeriodAssignmentMap>
+  fetchGradingPeriodAssignments: () => Promise<GradingPeriodAssignmentMap | void>
   loadDataForCustomColumn: (customColumnId: string) => Promise<CustomColumnData[]>
   finalGradeOverrides: FinalGradeOverrideMap
   flashAlerts: FlashMessage[]
@@ -414,6 +414,8 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
 
   gradingPeriodId = '0'
 
+  _isMounted = false
+
   options: GradebookOptions
 
   sections_enabled = false
@@ -485,6 +487,8 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
   scoreToUngradedManager: ScoreToUngradedManager | null
 
   returnFocusTo: HTMLButtonElement | null
+
+  has_suppressed_assignments: boolean = false
 
   constructor(props: GradebookProps) {
     super(props)
@@ -578,6 +582,9 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
       this.options.settings.hide_assignment_group_totals === 'true',
     )
     this.initHideTotal(this.options.settings.hide_total === 'true')
+    this.initViewHiddenGradesIndicator(
+      this.options.settings.view_hidden_grades_indicator === 'true',
+    )
     this.initSubmissionStateMap()
     this.gradebookColumnSizeSettings = this.options.gradebook_column_size_settings
     this.setColumnOrder({
@@ -607,6 +614,8 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
         ? this.props.enhancedActionMenuNode
         : this.props.actionMenuNode
     ).querySelector('button')
+
+    this._isMounted = false
   }
 
   bindGridEvents = () => {
@@ -785,7 +794,6 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
         group = assignmentGroup
         this.assignmentGroups[group.id] = group
       }
-
       // @ts-expect-error
       group.assignments = group.assignments || [] // perhaps unnecessary
       assignmentGroup.assignments.forEach(assignment => {
@@ -793,7 +801,18 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
         // @ts-expect-error
         assignment.due_at = tz.parse(assignment.due_at)
         this.updateAssignmentEffectiveDueDates(assignment)
-        this.addAssignmentColumnDefinition(assignment)
+
+        if (window.ENV.SETTINGS.suppress_assignments) {
+          if (assignment.suppress_assignment) {
+            // If suppressed, then has_suppressed_assignments is true
+            this.has_suppressed_assignments = true
+          } else {
+            // If not suppressed, then add the column for the assignment
+            this.addAssignmentColumnDefinition(assignment)
+          }
+        } else {
+          this.addAssignmentColumnDefinition(assignment)
+        }
         this.assignments[assignment.id] = assignment
         if (!group.assignments.some(a => a.id === assignment.id)) {
           group.assignments.push(assignment)
@@ -934,7 +953,9 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     )
   }
 
-  updateAssignmentEffectiveDueDates = (assignment: Assignment) => {
+  updateAssignmentEffectiveDueDates = (
+    assignment: Pick<Assignment, 'effectiveDueDates' | 'inClosedGradingPeriod' | 'id'>,
+  ) => {
     assignment.effectiveDueDates = this.effectiveDueDates[assignment.id] || {}
     assignment.inClosedGradingPeriod = some(
       assignment.effectiveDueDates,
@@ -1134,7 +1155,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     return assignments.filter(matchesAllFilters)
   }
 
-  filterAssignmentBySearchInput = (assignment: Assignment) => {
+  filterAssignmentBySearchInput = (assignment: Pick<Assignment, 'id'>) => {
     if (this.searchFilteredAssignmentIds.length > 0) {
       return this.searchFilteredAssignmentIds.includes(assignment.id)
     }
@@ -1142,18 +1163,18 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     return true
   }
 
-  filterAssignmentBySubmissionTypes = (assignment: Assignment) => {
+  filterAssignmentBySubmissionTypes = (assignment: Pick<Assignment, 'submission_types'>) => {
     const submissionType = '' + assignment.submission_types
     return (
       submissionType !== 'not_graded' && (submissionType !== 'attendance' || this.show_attendance)
     )
   }
 
-  filterAssignmentByPublishedStatus = (assignment: Assignment) => {
+  filterAssignmentByPublishedStatus = (assignment: Pick<Assignment, 'published'>) => {
     return assignment.published || this.gridDisplaySettings.showUnpublishedAssignments
   }
 
-  filterAssignmentByAssignmentGroup = (assignment: Assignment) => {
+  filterAssignmentByAssignmentGroup = (assignment: Pick<Assignment, 'assignment_group_id'>) => {
     if (!this.options.enhanced_gradebook_filters) {
       if (!this.isFilteringColumnsByAssignmentGroup()) {
         return true
@@ -1167,14 +1188,14 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     )
   }
 
-  filterAssignmentByGradingPeriod = (assignment: Assignment) => {
+  filterAssignmentByGradingPeriod = (assignment: Pick<Assignment, 'id'>) => {
     if (!this.isFilteringColumnsByGradingPeriod()) return true
 
     const assignmentsForPeriod = this.getGradingPeriodAssignments(this.gradingPeriodId)
     return assignmentsForPeriod.includes(assignment.id)
   }
 
-  filterAssignmentByModule = (assignment: Assignment) => {
+  filterAssignmentByModule = (assignment: Pick<Assignment, 'module_ids'>) => {
     if (!this.options.enhanced_gradebook_filters) {
       const contextModuleFilterSetting = this.getModuleToShow()
       if (contextModuleFilterSetting === '0') {
@@ -1191,7 +1212,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     return moduleIds.length === 0 || intersection(assignment.module_ids, moduleIds).length > 0
   }
 
-  filterAssignmentByStartDate = (assignment: Assignment) => {
+  filterAssignmentByStartDate = (assignment: Pick<Assignment, 'effectiveDueDates'>) => {
     const date = findFilterValuesOfType('start-date', this.props.appliedFilters)[0]
     if (!date) {
       return true
@@ -1203,7 +1224,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     )
   }
 
-  filterAssignmentByEndDate = (assignment: Assignment) => {
+  filterAssignmentByEndDate = (assignment: Pick<Assignment, 'effectiveDueDates'>) => {
     const date = findFilterValuesOfType('end-date', this.props.appliedFilters)[0]
     if (!date) {
       return true
@@ -1217,7 +1238,9 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
   }
 
   // Course Content Event Handlers
-  handleSubmissionPostedChange = (assignment: Assignment) => {
+  handleSubmissionPostedChange = (
+    assignment: Pick<Assignment, 'anonymize_students' | 'id' | 'assignment_group_id'>,
+  ) => {
     let anonymousColumnIds
     if (assignment.anonymize_students) {
       anonymousColumnIds = [
@@ -1353,9 +1376,12 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
       student.loaded = true
     }
     this.updateEffectiveDueDatesFromSubmissions(submissions)
-    each(this.assignments, (assignment: Assignment) => {
-      return this.updateAssignmentEffectiveDueDates(assignment)
-    })
+    each(
+      this.assignments,
+      (assignment: Pick<Assignment, 'effectiveDueDates' | 'inClosedGradingPeriod' | 'id'>) => {
+        return this.updateAssignmentEffectiveDueDates(assignment)
+      },
+    )
     changedStudentIds = [...new Set(changedStudentIds)]
     const students = changedStudentIds.map(this.student)
     this.setupGrading(students)
@@ -2155,8 +2181,11 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
             filename: name,
           },
         }),
-      setExportManager: (manager?: GradebookExportManager) =>
-        this.setState({exportManager: manager}),
+      setExportManager: (manager?: GradebookExportManager) => {
+        if (this._isMounted) {
+          this.setState({exportManager: manager})
+        }
+      },
     }
     if (this.options.gradebook_csv_progress) {
       const progressData = this.options.gradebook_csv_progress
@@ -2203,9 +2232,12 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
 
   renderGradebookSettingsModal = () => {
     const props: GradebookSettingsModalProps = {
-      anonymousAssignmentsPresent: some(this.assignments, (assignment: Assignment) => {
-        return assignment.anonymous_grading
-      }),
+      anonymousAssignmentsPresent: some(
+        this.assignments,
+        (assignment: Pick<Assignment, 'anonymous_grading'>) => {
+          return assignment.anonymous_grading
+        },
+      ),
       courseId: this.options.context_id,
       courseFeatures: this.courseFeatures,
       courseSettings: this.courseSettings,
@@ -2245,6 +2277,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
           showSeparateFirstLastNames,
           hideAssignmentGroupTotals,
           hideTotal,
+          viewHiddenGradesIndicator,
         } = this.gridDisplaySettings
 
         return {
@@ -2256,6 +2289,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
           hideAssignmentGroupTotals,
           statusColors: this.state.gridColors,
           viewUngradedAsZero,
+          viewHiddenGradesIndicator,
         }
       },
       onViewOptionsUpdated: this.handleViewOptionsUpdated,
@@ -2274,6 +2308,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     showSeparateFirstLastNames,
     statusColors: colors,
     viewUngradedAsZero,
+    viewHiddenGradesIndicator,
   }: {
     columnSortSettings: {criterion: string; direction: SortDirection}
     hideAssignmentGroupTotals?: boolean
@@ -2283,6 +2318,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     showSeparateFirstLastNames?: boolean
     statusColors?: StatusColors
     viewUngradedAsZero?: boolean
+    viewHiddenGradesIndicator?: boolean
   }): Promise<void | void[]> => {
     // We may have to save changes to more than one endpoint, depending on
     // which options have changed. Additionally, a couple options require us to
@@ -2311,6 +2347,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
       showUnpublishedAssignments: oldShowUnpublished,
       showSeparateFirstLastNames: oldShowSeparateFirstLastNames,
       viewUngradedAsZero: oldViewUngradedAsZero,
+      viewHiddenGradesIndicator: oldViewHiddenGradesIndicator,
     } = this.gridDisplaySettings
 
     const viewUngradedAsZeroChanged =
@@ -2322,6 +2359,8 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     const hideAssignmentGroupTotalsChanged =
       oldHideAssignmentGroupTotals !== hideAssignmentGroupTotals
     const hideTotalChanged = oldHideTotal !== hideTotal
+    const viewHiddenGradesIndicatorChanged =
+      oldViewHiddenGradesIndicator !== viewHiddenGradesIndicator
 
     if (
       colorsChanged ||
@@ -2329,7 +2368,8 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
       hideTotalChanged ||
       showUnpublishedChanged ||
       viewUngradedAsZeroChanged ||
-      showSeparateFirstLastNamesChanged
+      showSeparateFirstLastNamesChanged ||
+      viewHiddenGradesIndicatorChanged
     ) {
       const changedSettings = {
         colors: colorsChanged ? colors : undefined,
@@ -2342,6 +2382,9 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
           ? showSeparateFirstLastNames
           : undefined,
         viewUngradedAsZero: viewUngradedAsZeroChanged ? viewUngradedAsZero : undefined,
+        viewHiddenGradesIndicator: viewHiddenGradesIndicatorChanged
+          ? viewHiddenGradesIndicator
+          : undefined,
       }
       promises.push(this.saveUpdatedUserSettings(changedSettings))
     }
@@ -2389,6 +2432,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     showUnpublishedAssignments,
     viewUngradedAsZero,
     showSeparateFirstLastNames,
+    viewHiddenGradesIndicator,
   }: {
     colors?: StatusColors
     hideAssignmentGroupTotals?: boolean
@@ -2396,6 +2440,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     showUnpublishedAssignments?: boolean
     viewUngradedAsZero?: boolean
     showSeparateFirstLastNames?: boolean
+    viewHiddenGradesIndicator?: boolean
   }) => {
     return this.saveSettings({
       colors,
@@ -2404,6 +2449,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
       showUnpublishedAssignments,
       showSeparateFirstLastNames,
       viewUngradedAsZero,
+      viewHiddenGradesIndicator,
     }).then(() => {
       // Make various updates to the grid depending on what changed.  These
       // triple-equals checks are deliberate: null could be an actual value for
@@ -2439,6 +2485,10 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
       if (showSeparateFirstLastNames !== undefined) {
         this.gridDisplaySettings.showSeparateFirstLastNames = showSeparateFirstLastNames
         this.renderActionMenu()
+      }
+
+      if (viewHiddenGradesIndicator !== undefined) {
+        this.gridDisplaySettings.viewHiddenGradesIndicator = viewHiddenGradesIndicator
       }
     })
   }
@@ -2614,8 +2664,11 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
         ),
       )
     }
+
+    let frozen = [...parentColumnIds, ...customColumnIds]
+    if (this.gridDisplaySettings.hideTotal) frozen = frozen.filter(id => id !== 'total_grade')
     return {
-      frozen: [...parentColumnIds, ...customColumnIds],
+      frozen,
       scrollable: scrollableColumns.map(column => column.id),
     }
   }
@@ -2639,7 +2692,9 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
   // # Grid Column Definitions
 
   // Assignment Column
-  buildAssignmentColumn = (assignment: Assignment): GridColumn => {
+  buildAssignmentColumn = (
+    assignment: Pick<Assignment, 'grading_type' | 'points_possible' | 'name' | 'id'>,
+  ): GridColumn => {
     let assignmentWidth
     const shrinkForOutOfText =
       assignment && assignment.grading_type === 'points' && assignment.points_possible != null
@@ -2769,7 +2824,9 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
   }
 
   // Grid DOM Access/Reference Methods
-  addAssignmentColumnDefinition = (assignment: Assignment) => {
+  addAssignmentColumnDefinition = (
+    assignment: Pick<Assignment, 'grading_type' | 'points_possible' | 'name' | 'id'>,
+  ) => {
     const assignmentColumn = this.buildAssignmentColumn(assignment)
     if (!this.gridData.columns.definitions[assignmentColumn.id]) {
       this.gridData.columns.definitions[assignmentColumn.id] = assignmentColumn
@@ -2963,6 +3020,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     sortRowsBy = this.getSortRowsBySetting(),
     viewUngradedAsZero = this.gridDisplaySettings.viewUngradedAsZero,
     colors = this.state.gridColors,
+    viewHiddenGradesIndicator = this.gridDisplaySettings.viewHiddenGradesIndicator,
   } = {}) => {
     if (!(selectedViewOptionsFilters.length > 0)) {
       selectedViewOptionsFilters.push('')
@@ -2994,6 +3052,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
       sort_rows_by_setting_key: sortRowsBy.settingKey,
       sort_rows_by_direction: sortRowsBy.direction,
       view_ungraded_as_zero: viewUngradedAsZero ? 'true' : 'false',
+      view_hidden_grades_indicator: viewHiddenGradesIndicator ? 'true' : 'false',
       colors,
     }
 
@@ -3909,6 +3968,22 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     // this pattern keeps the ui snappier rather than waiting for ajax call to complete
   }
 
+  initViewHiddenGradesIndicator = (viewHiddenGradesIndicator = false) => {
+    this.gridDisplaySettings.viewHiddenGradesIndicator = viewHiddenGradesIndicator
+  }
+
+  toggleViewHiddenGradesIndicator = () => {
+    const toggleableAction = () => {
+      this.gridDisplaySettings.viewHiddenGradesIndicator =
+        !this.gridDisplaySettings.viewHiddenGradesIndicator
+    }
+    toggleableAction()
+    // on success, do nothing since the render happened earlier
+    return this.saveSettings({
+      viewHiddenGradesIndicator: this.gridDisplaySettings.viewHiddenGradesIndicator,
+    }).catch(toggleableAction)
+  }
+
   initShowSeparateFirstLastNames = (showSeparateFirstLastNames = false) => {
     this.gridDisplaySettings.showSeparateFirstLastNames = showSeparateFirstLastNames
   }
@@ -4150,7 +4225,9 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
   setCurrentGradingPeriod = () => {
     if (this.gradingPeriodSet == null) {
       this.gradingPeriodId = '0'
-      this.setState({gradingPeriodId: this.gradingPeriodId})
+      if (this._isMounted) {
+        this.setState({gradingPeriodId: this.gradingPeriodId})
+      }
       return
     }
 
@@ -4162,7 +4239,9 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     } else {
       this.gradingPeriodId = '0'
     }
-    this.setState({gradingPeriodId: this.gradingPeriodId})
+    if (this._isMounted) {
+      this.setState({gradingPeriodId: this.gradingPeriodId})
+    }
   }
 
   getCurrentGradingPeriod = (): string => {
@@ -4178,7 +4257,8 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
       : '0'
   }
 
-  getGradingPeriod = (gradingPeriodId: string) => {
+  getGradingPeriod = (gradingPeriodId: string | null) => {
+    if (gradingPeriodId === null) return undefined
     return (this.gradingPeriodSet?.gradingPeriods || []).find(
       gradingPeriod => gradingPeriod.id === gradingPeriodId,
     )
@@ -4428,7 +4508,9 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
   // Context Module Data & Lifecycle Methods
   updateContextModules = (contextModules: Module[]) => {
     this.setContextModules(contextModules)
-    this.setState({modules: contextModules})
+    if (this._isMounted) {
+      this.setState({modules: contextModules})
+    }
     this.renderViewOptionsMenu()
     this.renderFilters()
     this._updateEssentialDataLoaded()
@@ -4674,7 +4756,11 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     }
   }
 
-  changeGroupMemberStickers = (userId: string, assignment: Assignment, sticker: string | null) => {
+  changeGroupMemberStickers = (
+    userId: string,
+    assignment: Pick<Assignment, 'course_id' | 'id'>,
+    sticker: string | null,
+  ) => {
     const path = `/api/v1/courses/${assignment.course_id}/assignments/${assignment.id}/users/${userId}/group_members`
     doFetchApi<{id: string}[]>({path})
       .then(({json: students}) => {
@@ -4811,7 +4897,9 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
     }, 0)
   }
 
-  requireStudentGroupForSpeedGrader = (assignment: Assignment) => {
+  requireStudentGroupForSpeedGrader = (
+    assignment: Pick<Assignment, 'group_category_id' | 'grade_group_students_individually'>,
+  ) => {
     if (assignmentHelper.gradeByGroup(assignment)) {
       // Assignments that grade by group (not by student) don't require a group selection
       return false
@@ -4950,6 +5038,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
   }
 
   destroy = () => {
+    this._isMounted = false
     $(window).unbind('resize.fillWindowWithMe')
     $(document).unbind('gridready')
     this.gradebookGrid?.destroy()
@@ -4979,6 +5068,7 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
   }
 
   componentDidMount() {
+    this._isMounted = true
     this.onShow()
   }
 
@@ -5128,15 +5218,37 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
       // student groups
       const prevStudentGroupIds = findFilterValuesOfType('student-group', prevProps.appliedFilters)
       const studentGroupIds = findFilterValuesOfType('student-group', this.props.appliedFilters)
+      const prevNonCollaborativeGroupIds = findFilterValuesOfType(
+        'non-collaborative-group',
+        prevProps.appliedFilters,
+      )
+      const nonCollaborativeGroupIds = findFilterValuesOfType(
+        'non-collaborative-group',
+        this.props.appliedFilters,
+      )
+
       if (this.options.multiselect_gradebook_filters_enabled) {
         if (!idArraysEqual(prevStudentGroupIds, studentGroupIds)) {
-          this.updateCurrentStudentGroups(studentGroupIds)
+          this.updateCurrentStudentGroups([...studentGroupIds, ...nonCollaborativeGroupIds])
         }
       } else if (prevStudentGroupIds[0] !== studentGroupIds[0]) {
         if (studentGroupIds.length === 0 || !studentGroupIds[0]) {
           this.updateCurrentStudentGroup(null)
         } else {
           this.updateCurrentStudentGroup(studentGroupIds[0])
+        }
+      }
+
+      // non collaborative student groups
+      if (this.options.multiselect_gradebook_filters_enabled) {
+        if (!idArraysEqual(prevNonCollaborativeGroupIds, nonCollaborativeGroupIds)) {
+          this.updateCurrentStudentGroups([...studentGroupIds, ...nonCollaborativeGroupIds])
+        }
+      } else if (prevNonCollaborativeGroupIds[0] !== nonCollaborativeGroupIds[0]) {
+        if (nonCollaborativeGroupIds.length === 0 || !nonCollaborativeGroupIds[0]) {
+          this.updateCurrentStudentGroup(null)
+        } else {
+          this.updateCurrentStudentGroup(nonCollaborativeGroupIds[0])
         }
       }
 
@@ -5367,6 +5479,12 @@ class Gradebook extends React.Component<GradebookProps, GradebookState> {
               />
             )}
         </div>
+
+        {window.ENV.SETTINGS.suppress_assignments && this.has_suppressed_assignments && (
+          <div>
+            <p>{I18n.t('* Some items are hidden from gradebook view.')}</p>
+          </div>
+        )}
         {this.state.isGridLoaded &&
           !this.props.isSubmissionDataLoaded &&
           Object.keys(this.props.assignmentMap).length * this.props.totalStudentsToLoad > 200 && (

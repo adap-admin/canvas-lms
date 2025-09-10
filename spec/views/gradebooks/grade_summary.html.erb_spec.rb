@@ -988,6 +988,15 @@ describe "gradebooks/grade_summary" do
       expect(response).to have_tag("#submission_#{@a2.id} td .grade_dot")
     end
 
+    it "shows the comment button if post policy is set to manual" do
+      @course.apply_post_policy!(post_manually: true)
+      @a1.submissions.first.add_comment(author: @student, comment: "Test!")
+
+      render "gradebooks/grade_summary"
+
+      expect(response).to have_tag("#assignment_comment_#{@a1.id}")
+    end
+
     context "when the feature flag is disabled" do
       before(:once) do
         course_with_student({ active_all: true })
@@ -1143,6 +1152,62 @@ describe "gradebooks/grade_summary" do
       expect(entry_index).not_to be_nil
 
       expect(topic_index).to be < entry_index
+    end
+  end
+
+  describe "suppress assignment feature" do
+    before do
+      course_with_student(active_all: true)
+      @course.assignments.create!(title: "Hidden Assignment")
+      view_context(@course, @student)
+    end
+
+    context "with feature on" do
+      before do
+        root_account = @course.root_account
+        root_account.settings[:suppress_assignments] = true
+        root_account.save
+
+        @assignment = @course.assignments.create!(title: "Hidden Assignment", suppress_assignment: true)
+        @assignment2 = @course.assignments.create!(title: "Not Hidden Assignment", suppress_assignment: false)
+      end
+
+      it "renders suppress message" do
+        assign(:presenter, GradeSummaryPresenter.new(@course, @student, nil))
+        render "gradebooks/grade_summary"
+
+        expect(response.body).to include('data-testid="suppressed-assignment-notification"')
+      end
+
+      it "does not render suppressed assignment" do
+        assign(:presenter, GradeSummaryPresenter.new(@course, @student, nil))
+
+        render "gradebooks/grade_summary"
+        expect(response.body).not_to include("submission_#{@assignment.id}")
+      end
+
+      it "does render non-suppressed assignment" do
+        assign(:presenter, GradeSummaryPresenter.new(@course, @student, nil))
+
+        render "gradebooks/grade_summary"
+        expect(response.body).to include("submission_#{@assignment2.id}")
+      end
+    end
+
+    context "with feature off" do
+      it "does not render suppress message" do
+        assign(:presenter, GradeSummaryPresenter.new(@course, @student, nil))
+        render "gradebooks/grade_summary"
+        expect(response.body).not_to include("Some items are hidden from grades view")
+      end
+    end
+
+    it "does render assignment if feature is disabled" do
+      assignment = @course.assignments.create!(title: "Fallback Visible Assignment", suppress_assignment: true)
+      assign(:presenter, GradeSummaryPresenter.new(@course, @student, nil))
+
+      render "gradebooks/grade_summary"
+      expect(response.body).to include("submission_#{assignment.id}")
     end
   end
 end

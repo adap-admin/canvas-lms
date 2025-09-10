@@ -77,7 +77,7 @@ class ConversationMessage < ActiveRecord::Base
         ret = where(base_conditions)
               .joins("JOIN #{ConversationMessageParticipant.quoted_table_name} ON conversation_messages.id = conversation_message_id")
               .select("conversation_messages.*, conversation_participant_id, conversation_message_participants.user_id, conversation_message_participants.tags")
-              .order("conversation_id DESC, user_id DESC, created_at DESC")
+              .order(conversation_id: :desc, user_id: :desc, created_at: :desc)
               .distinct_on(:conversation_id, :user_id).to_a
         map = ret.index_by { |m| [m.conversation_id, m.user_id] }
         backmap = ret.index_by(&:conversation_participant_id)
@@ -144,12 +144,23 @@ class ConversationMessage < ActiveRecord::Base
     super(ids.join(","))
   end
 
+  set_policy do
+    given { |user, _| conversation_message_participants.where(user:).exists? }
+    can :read
+  end
+
   def relativize_attachment_ids(from_shard:, to_shard:)
     self.attachment_ids = attachment_ids.map { |id| Shard.relative_id_for(id, from_shard, to_shard) }.sort
   end
 
   def attachments
     attachment_associations.map(&:attachment)
+  end
+
+  def root_account_feature_enabled?(feature)
+    Account.where(id: root_account_ids&.split(",")).any? do |root_account|
+      root_account.feature_enabled?(feature)
+    end
   end
 
   def update_attachment_associations
@@ -294,7 +305,7 @@ class ConversationMessage < ActiveRecord::Base
   end
 
   def forwarded_messages
-    @forwarded_messages ||= (forwarded_message_ids && self.class.unscoped { self.class.where(id: forwarded_message_ids.split(",")).order("created_at DESC").to_a }) || []
+    @forwarded_messages ||= (forwarded_message_ids && self.class.unscoped { self.class.where(id: forwarded_message_ids.split(",")).order(created_at: :desc).to_a }) || []
   end
 
   def all_forwarded_messages

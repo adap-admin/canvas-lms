@@ -242,6 +242,33 @@ describe Submission do
     end
   end
 
+  describe "#body_for_attempt" do
+    before(:once) do
+      @assignment.update!(submission_types: "online_text_entry,online_url")
+      now = Time.zone.now
+      Timecop.freeze(10.minutes.from_now(now)) do
+        @assignment.submit_homework(@student, body: "body1", submission_type: "online_text_entry")
+      end
+
+      Timecop.freeze(20.minutes.from_now(now)) do
+        @assignment.submit_homework(@student, body: "body2", submission_type: "online_text_entry")
+      end
+    end
+
+    let(:submission) { @assignment.submissions.find_by(user: @student) }
+
+    it "returns the correct body given the attempt number" do
+      aggregate_failures do
+        expect(submission.body_for_attempt(1)).to eq "body1"
+        expect(submission.body_for_attempt(2)).to eq "body2"
+      end
+    end
+
+    it "returns nil if given a non-existent attempt number" do
+      expect(submission.body_for_attempt(3)).to be_nil
+    end
+  end
+
   describe ".anonymous_ids_for" do
     subject { Submission.anonymous_ids_for(@first_assignment) }
 
@@ -1864,7 +1891,7 @@ describe Submission do
     end
   end
 
-  include_examples "url validation tests"
+  include_context "url validation tests"
   it "checks url validity" do
     test_url_validation(submission_spec_model)
   end
@@ -2064,6 +2091,69 @@ describe Submission do
       expect(ConditionalRelease::Rule).to receive(:is_trigger_assignment?).with(submission.assignment).once
       submission.update! score: 1, workflow_state: :graded, posted_at: Time.zone.now
       submission.grade_change_audit(force_audit: true)
+    end
+
+    context "with flag mastery_path_submission_trigger_reloaded_evaluation" do
+      before(:once) do
+        Account.site_admin.enable_feature!(:mastery_path_submission_trigger_reloaded_evaluation)
+      end
+
+      it "uses persisted values for mastery path evaluation even when attributes change within transaction" do
+        allow(submission.assignment).to receive(:queue_conditional_release_grade_change_handler?).and_return(true)
+        expect(submission).to receive(:queue_conditional_release_grade_change_handler).once
+
+        ActiveRecord::Base.transaction do
+          submission.update!(score: 11, workflow_state: :graded, posted_at: Time.zone.now)
+          submission.posted_at = nil
+        end
+      end
+
+      it "uses persisted values for mastery path evaluation even when attributes are updated with a different instance of the record" do
+        allow(submission.assignment).to receive(:queue_conditional_release_grade_change_handler?).and_return(true)
+        expect(submission).to receive(:queue_conditional_release_grade_change_handler).once
+
+        ActiveRecord::Base.transaction do
+          submission.update!(score: 11, workflow_state: :graded, posted_at: nil)
+          submission2 = Submission.find(submission.id)
+          submission2.update(posted_at: Time.zone.now)
+        end
+      end
+    end
+  end
+
+  describe "#queue_conditional_release_grade_change_handler" do
+    let_once(:submission) { @assignment.submissions.find_by(user: @student) }
+
+    context "with conditional_release_tuning plugin priority set to 'high'" do
+      it "queues override handler job with high priority" do
+        allow(submission.assignment).to receive(:queue_conditional_release_grade_change_handler?).and_return(true)
+        PluginSetting.create(name: "conditional_release_tuning", settings: { priority: "high" })
+        submission.update!(score: 11, workflow_state: :graded, posted_at: Time.zone.now)
+
+        job = Delayed::Job.find_by(tag: "ConditionalRelease::OverrideHandler.handle_grade_change")
+        expect(job.priority).to eq(Delayed::HIGH_PRIORITY)
+      end
+    end
+
+    context "with conditional_release_tuning plugin priority set to 'normal'" do
+      it "queues override handler job with normal priority" do
+        allow(submission.assignment).to receive(:queue_conditional_release_grade_change_handler?).and_return(true)
+        PluginSetting.create(name: "conditional_release_tuning", settings: { priority: "normal" })
+        submission.update!(score: 11, workflow_state: :graded, posted_at: Time.zone.now)
+
+        job = Delayed::Job.find_by(tag: "ConditionalRelease::OverrideHandler.handle_grade_change")
+        expect(job.priority).to eq(Delayed::NORMAL_PRIORITY)
+      end
+    end
+
+    context "with conditional_release_tuning plugin priority unset" do
+      it "queues override handler job with low priority" do
+        allow(submission.assignment).to receive(:queue_conditional_release_grade_change_handler?).and_return(true)
+        submission.update!(score: 11, workflow_state: :graded, posted_at: Time.zone.now)
+
+        job = Delayed::Job.find_by(tag: "ConditionalRelease::OverrideHandler.handle_grade_change")
+        expect(job.priority).to eq(Delayed::LOW_PRIORITY)
+      end
     end
   end
 
@@ -2460,6 +2550,33 @@ describe Submission do
       stream_item_instances.each { |sii| expect(sii).not_to be_hidden }
     end
 
+    context "stream item comments" do
+      before :once do
+        course_with_student(active_all: true)
+        @a1 = assignment_model(course: @course, group_category: "Study Groups", due_at: Time.zone.now - 1000, submission_types: ["online_text_entry"], suppress_assignment: true)
+      end
+
+      it "does not show stream item comments when suppress_assignment is true" do
+        @a1.suppress_assignment = true
+        @a1.save!
+        @submission = @a1.submit_homework(@student, body: "some message")
+        @submission.add_comment(author: @teacher, comment: "a")
+        stream_item_ids       = StreamItem.where(asset_type: "Submission", asset_id: @a1.submissions.all).pluck(:id)
+        stream_item_instances = StreamItemInstance.where(stream_item_id: stream_item_ids)
+        expect(stream_item_instances).to all be_hidden
+      end
+
+      it "shows stream item comments when suppress_assignment is false" do
+        @a1.suppress_assignment = false
+        @a1.save!
+        @submission = @a1.submit_homework(@student, body: "some message")
+        @submission.add_comment(author: @teacher, comment: "a")
+        stream_item_ids       = StreamItem.where(asset_type: "Submission", asset_id: @a1.submissions.all).pluck(:id)
+        stream_item_instances = StreamItemInstance.where(stream_item_id: stream_item_ids)
+        stream_item_instances.each { |sii| expect(sii).not_to be_hidden }
+      end
+    end
+
     context "Submission Grade Changed" do
       before :once do
         Auditors::ActiveRecord::Partitioner.process
@@ -2845,19 +2962,110 @@ describe Submission do
     before(:once) do
       @course = Course.create!
       @student = @course.enroll_user(User.create!, "StudentEnrollment", enrollment_state: "active").user
-      assignment = @course.assignments.create!(anonymous_grading: true)
-      @submission = assignment.submissions.find_by(user: @student)
+      @teacher = @course.enroll_teacher(User.create!, enrollment_state: "active").user
+      @assignment = @course.assignments.create!
+      @submission = @assignment.submissions.find_by(user: @student)
     end
 
-    context "anonymous assignments" do
+    context "with anonymous grading" do
+      before(:once) do
+        @assignment.update!(anonymous_grading: true)
+      end
+
       it "returns true when the user is the submission's owner" do
         expect(@submission.can_read_submission_user_name?(@student, nil)).to be true
       end
 
       it "returns false when the user is not the submission's owner" do
-        teacher = User.create!
-        @course.enroll_teacher(teacher, enrollment_state: :active)
         expect(@submission.can_read_submission_user_name?(@teacher, nil)).to be false
+      end
+    end
+
+    context "anonymous peer reviews" do
+      before(:once) do
+        @assignment.update!(anonymous_peer_reviews: true)
+        @reviewer = @course.enroll_user(User.create!, "StudentEnrollment", enrollment_state: "active").user
+      end
+
+      it "returns true when the user is the submission's owner" do
+        expect(@submission.can_read_submission_user_name?(@student, nil)).to be true
+      end
+
+      it "returns false for peer reviewers" do
+        expect(@submission.can_read_submission_user_name?(@reviewer, nil)).to be false
+      end
+
+      it "returns true for users with view_all_grades permission" do
+        admin = account_admin_user(account: @course.root_account)
+        expect(@submission.can_read_submission_user_name?(admin, nil)).to be true
+      end
+    end
+
+    context "with both anonymous grading and anonymous peer reviews enabled" do
+      before(:once) do
+        @assignment.update!(anonymous_grading: true, anonymous_peer_reviews: true)
+        @reviewer = @course.enroll_user(User.create!, "StudentEnrollment", enrollment_state: "active").user
+      end
+
+      it "returns true when the user is the submission's owner" do
+        expect(@submission.can_read_submission_user_name?(@student, nil)).to be true
+      end
+
+      it "returns false for teachers" do
+        expect(@submission.can_read_submission_user_name?(@teacher, nil)).to be false
+      end
+
+      it "returns false for peer reviewers" do
+        expect(@submission.can_read_submission_user_name?(@reviewer, nil)).to be false
+      end
+    end
+
+    context "with session context" do
+      before(:once) do
+        @assignment.update!(anonymous_peer_reviews: true)
+        @ta = @course.enroll_ta(User.create!, enrollment_state: "active").user
+        @admin = account_admin_user(account: @course.root_account)
+      end
+
+      it "uses session context for permissions" do
+        mock_session = { become_user_id: @admin.id }
+        # Even as a TA, when in "become_user" mode as admin, you get admin permissions
+        expect(@submission.can_read_submission_user_name?(@ta, mock_session)).to be true
+      end
+    end
+
+    context "with different permission levels" do
+      before(:once) do
+        @assignment.update!(anonymous_peer_reviews: true)
+        @ta_with_permissions = @course.enroll_ta(User.create!, enrollment_state: "active").user
+        role = custom_account_role("Limited TA", account: @course.account)
+        @ta_without_permissions = @course.enroll_user(
+          User.create!,
+          "TaEnrollment",
+          enrollment_state: "active",
+          role:
+        ).user
+        # Remove view_all_grades permission from the limited TA role
+        @course.account.role_overrides.create!(
+          permission: "view_all_grades",
+          enabled: false,
+          role:
+        )
+      end
+
+      it "allows TAs with view_all_grades permission to see names" do
+        expect(@submission.can_read_submission_user_name?(@ta_with_permissions, nil)).to be true
+      end
+
+      it "prevents TAs without view_all_grades permission from seeing names" do
+        expect(@submission.can_read_submission_user_name?(@ta_without_permissions, nil)).to be false
+      end
+    end
+
+    context "non-anonymous assignments" do
+      it "returns true for any user" do
+        student2 = @course.enroll_user(User.create!, "StudentEnrollment", enrollment_state: "active").user
+        expect(@submission.can_read_submission_user_name?(student2, nil)).to be true
       end
     end
   end
@@ -3217,9 +3425,83 @@ describe Submission do
         expect(submission.originality_report_url(submission.asset_string, test_teacher)).to eq report_url
       end
 
+      context "when a report exists but for a different attempt" do
+        it "finds the report url even when queried with a different attempt number" do
+          first_submission = assignment.submit_homework(test_student, attachments: [attachment])
+          OriginalityReport.create!(attachment:, submission: first_submission, originality_report_url: report_url)
+          second_submission = assignment.submit_homework(test_student, body: "a newer submission")
+          # We are querying the *second* submission (latest version)
+          # but asking for the report for `attachment` while specifying attempt 2.
+          # The report truly belongs to attempt 1, but the method should find it as a fallback.
+          expect(second_submission.originality_report_url(attachment.asset_string, test_teacher, second_submission.attempt)).to eq(report_url)
+        end
+
+        it "finds the report when given no attempt number" do
+          # Create initial submission with report
+          originality_report
+
+          # Create a new attempt
+          Timecop.freeze(1.day.from_now) do
+            assignment.submit_homework(test_student, attachments: [attachment])
+          end
+
+          # Should still find the original report
+          expect(submission.reload.originality_report_url(attachment.asset_string, test_teacher))
+            .to eq(report_url)
+        end
+      end
+
+      context "with different workflow states" do
+        let(:pending_report) do
+          OriginalityReport.create!(attachment:,
+                                    submission:,
+                                    workflow_state: "pending",
+                                    originality_report_url: "http://pending-report.com")
+        end
+
+        let(:error_report) do
+          OriginalityReport.create!(attachment:,
+                                    submission:,
+                                    workflow_state: "error",
+                                    originality_report_url: "http://error-report.com")
+        end
+
+        it "returns URL for pending reports" do
+          pending_report
+          expect(submission.originality_report_url(attachment.asset_string, test_teacher)).to eq("http://pending-report.com")
+        end
+
+        it "returns URL for error reports" do
+          error_report
+          expect(submission.originality_report_url(attachment.asset_string, test_teacher)).to eq("http://error-report.com")
+        end
+
+        it "prefers scored reports over pending reports" do
+          originality_report # scored report
+          pending_report
+          expect(submission.originality_report_url(attachment.asset_string, test_teacher)).to eq(report_url)
+        end
+
+        it "prefers error reports over pending reports when no scored report exists" do
+          error_report
+          pending_report
+          expect(submission.originality_report_url(attachment.asset_string, test_teacher)).to eq("http://error-report.com")
+        end
+      end
+
       it "requires the :grade permission" do
         unauthorized_user = User.new
         expect(submission.originality_report_url(attachment.asset_string, unauthorized_user)).to be_nil
+      end
+
+      it "returns nil when given an invalid asset string" do
+        originality_report
+        expect(submission.originality_report_url("invalid_asset_string", test_teacher)).to be_nil
+      end
+
+      it "returns nil when given an empty asset string" do
+        originality_report
+        expect(submission.originality_report_url("", test_teacher)).to be_nil
       end
 
       context "when there are multiple originality reports" do
@@ -5024,6 +5306,138 @@ describe Submission do
       @another_submission.update!(cached_quiz_lti: false)
       expect(@another_submission).to be_missing
     end
+
+    context "checkpointed discussions" do
+      before :once do
+        @course.root_account.enable_feature!(:discussion_checkpoints)
+        @checkpointed_assignment = assignment_model(
+          course: @course,
+          submission_types: "discussion_topic",
+          due_at: 1.day.ago,
+          has_sub_assignments: true
+        )
+        @discussion = discussion_topic_model(assignment: @checkpointed_assignment)
+
+        # Create sub-assignments (checkpoints)
+        @reply_to_topic_checkpoint = @checkpointed_assignment.sub_assignments.create!(
+          context: @course,
+          sub_assignment_tag: CheckpointLabels::REPLY_TO_TOPIC,
+          due_at: 1.day.ago,
+          title: "Reply to Topic",
+          submission_types: "discussion_topic"
+        )
+        @reply_to_entry_checkpoint = @checkpointed_assignment.sub_assignments.create!(
+          context: @course,
+          sub_assignment_tag: CheckpointLabels::REPLY_TO_ENTRY,
+          due_at: 1.day.ago,
+          title: "Reply to Entry",
+          submission_types: "discussion_topic"
+        )
+
+        @parent_submission = @checkpointed_assignment.submissions.find_by(user: @student)
+        @topic_submission = @reply_to_topic_checkpoint.submissions.find_by(user: @student)
+        @entry_submission = @reply_to_entry_checkpoint.submissions.find_by(user: @student)
+      end
+
+      context "parent assignment submissions" do
+        it "returns true when any child submission is missing" do
+          # Set one child as missing
+          @topic_submission.update!(late_policy_status: "missing")
+          @entry_submission.update!(submitted_at: 2.days.ago, workflow_state: "submitted", submission_type: "discussion_topic")
+
+          # Call the aggregator service to set the parent submission's late_policy_status
+          Checkpoints::SubmissionAggregatorService.call(assignment: @checkpointed_assignment, student: @student)
+
+          expect(@parent_submission.reload).to be_missing
+        end
+
+        it "returns true when both child submissions are missing" do
+          @topic_submission.update!(late_policy_status: "missing")
+          @entry_submission.update!(late_policy_status: "missing")
+
+          # Call the aggregator service to set the parent submission's late_policy_status
+          Checkpoints::SubmissionAggregatorService.call(assignment: @checkpointed_assignment, student: @student)
+
+          expect(@parent_submission.reload).to be_missing
+        end
+
+        it "returns true when user has submitted to neither checkpoint" do
+          # Both submissions are unsubmitted and past due (default state)
+          expect(@topic_submission.workflow_state).to eq("unsubmitted")
+          expect(@entry_submission.workflow_state).to eq("unsubmitted")
+          expect(@topic_submission.submitted_at).to be_nil
+          expect(@entry_submission.submitted_at).to be_nil
+          expect(@topic_submission.past_due?).to be true
+          expect(@entry_submission.past_due?).to be true
+
+          # Call the aggregator service to set the parent submission's late_policy_status
+          Checkpoints::SubmissionAggregatorService.call(assignment: @checkpointed_assignment, student: @student)
+
+          expect(@parent_submission.reload).to be_missing
+        end
+
+        it "returns false when no child submissions are missing" do
+          @topic_submission.update!(submitted_at: 1.hour.ago, workflow_state: "submitted", submission_type: "discussion_topic")
+          @entry_submission.update!(submitted_at: 1.hour.ago, workflow_state: "submitted", submission_type: "discussion_topic")
+
+          # Call the aggregator service to set the parent submission's late_policy_status
+          Checkpoints::SubmissionAggregatorService.call(assignment: @checkpointed_assignment, student: @student)
+
+          expect(@parent_submission.reload).not_to be_missing
+        end
+
+        it "returns false when parent submission is excused" do
+          @topic_submission.update!(late_policy_status: "missing")
+          @entry_submission.update!(excused: true)
+
+          # Call the aggregator service to set the parent submission's late_policy_status
+          Checkpoints::SubmissionAggregatorService.call(assignment: @checkpointed_assignment, student: @student)
+
+          expect(@parent_submission.reload).not_to be_missing
+        end
+
+        it "returns false when parent has custom grade status even with missing children" do
+          admin = account_admin_user(account: @course.root_account)
+          custom_grade_status = @course.root_account.custom_grade_statuses.create!(
+            name: "Custom Status",
+            color: "#ABC",
+            created_by: admin
+          )
+          @topic_submission.update!(late_policy_status: "missing")
+          @parent_submission.update!(custom_grade_status:)
+
+          # Call the aggregator service to set the parent submission's late_policy_status
+          Checkpoints::SubmissionAggregatorService.call(assignment: @checkpointed_assignment, student: @student)
+
+          expect(@parent_submission.reload).not_to be_missing
+        end
+      end
+
+      context "sub-assignment submissions" do
+        it "returns true when sub-assignment submission is missing and past due" do
+          @topic_submission.update!(late_policy_status: "missing")
+          expect(@topic_submission.reload).to be_missing
+        end
+
+        it "returns false when sub-assignment submission is submitted" do
+          @topic_submission.update!(submitted_at: 1.hour.ago, workflow_state: "submitted", submission_type: "discussion_topic")
+          expect(@topic_submission.reload).not_to be_missing
+        end
+
+        it "returns false when sub-assignment submission is excused" do
+          @topic_submission.update!(excused: true)
+          expect(@topic_submission.reload).not_to be_missing
+        end
+
+        it "returns true when sub-assignment is past due and not submitted" do
+          # Ensure submission expects submission and is past due
+          expect(@reply_to_topic_checkpoint.expects_submission?).to be true
+          expect(@topic_submission.past_due?).to be true
+          expect(@topic_submission.submitted_at).to be_nil
+          expect(@topic_submission.reload).to be_missing
+        end
+      end
+    end
   end
 
   describe "update_attachment_associations" do
@@ -5049,6 +5463,26 @@ describe Submission do
                              user: @user
       sub = @assignment.submit_homework(@user, attachments: [f])
       expect(sub.attachments).to eq [f]
+    end
+
+    it "creates associations for text entry submissions" do
+      @course.enroll_student(@user, enrollment_state: :active)
+      f = attachment_model(filename: "blah.txt", user: @user, context: @user)
+      f.root_account.enable_feature!(:file_association_access)
+
+      body = "<a href=/users/#{@user.id}/files/#{f.id}>blah.txt</a>"
+
+      sub = @assignment.submit_homework(@user, submission_type: "online_text_entry", body:, saving_user: @user)
+      expect(f.attachment_associations.pluck(:context_type)).to eq ["Submission"]
+      expect(f.attachment_associations.pluck(:context_id)).to eq [sub.id]
+    end
+
+    it "creates associations for online_upload entry submissions with attachments" do
+      @course.enroll_student(@user, enrollment_state: :active)
+      f = attachment_model(filename: "blah.txt", user: @user, context: @user)
+      sub = @assignment.submit_homework(@user, submission_type: "online_upload", attachments: [f])
+      expect(f.attachment_associations.pluck(:context_type)).to eq ["Submission"]
+      expect(f.attachment_associations.pluck(:context_id)).to eq [sub.id]
     end
   end
 
@@ -5564,27 +5998,6 @@ describe Submission do
   end
 
   describe "#submit_attachments_to_canvadocs" do
-    it "creates crocodoc documents" do
-      allow(Canvas::Crocodoc).to receive(:enabled?).and_return true
-      s = @assignment.submit_homework(@user,
-                                      submission_type: "online_text_entry",
-                                      body: "hi")
-
-      # creates crocodoc documents
-      a1 = crocodocable_attachment_model context: @user
-      s.attachments = [a1]
-      s.save
-      cd = a1.crocodoc_document
-      expect(cd).not_to be_nil
-
-      # shouldn't mess with existing crocodoc documents
-      a2 = crocodocable_attachment_model context: @user
-      s.attachments = [a1, a2]
-      s.save
-      expect(a1.reload_crocodoc_document).to eq cd
-      expect(a2.crocodoc_document).to eq a2.crocodoc_document
-    end
-
     context "canvadocs_submissions records" do
       before(:once) do
         @student1, @student2 = n_students_in_course(2)
@@ -6756,6 +7169,76 @@ describe Submission do
 
         expect(submission.visible_rubric_assessments_for(@student, attempt: 0))
           .to contain_exactly(assessment_before_submitting)
+      end
+    end
+
+    context "with provisional grades" do
+      before(:once) do
+        @final_grader = @teacher
+        @moderated_assignment = @course.assignments.create!(
+          due_at: 2.years.from_now,
+          final_grader: @final_grader,
+          grader_count: 2,
+          moderated_grading: true,
+          points_possible: 10,
+          submission_types: :online_text_entry,
+          title: "Moderated Assignment"
+        )
+        @moderated_rubric_association = rubric_association_model(
+          context: @course,
+          rubric: @rubric,
+          association_object: @moderated_assignment,
+          purpose: "grading"
+        )
+        @moderated_submission = @moderated_assignment.submit_homework(@student, body: "foo", submitted_at: 2.hours.ago)
+
+        moderator_provisional_grade = @moderated_submission.find_or_create_provisional_grade!(@final_grader)
+        @moderator_assessment = @moderated_rubric_association.assess({
+                                                                       user: @student,
+                                                                       assessor: @final_grader,
+                                                                       artifact: moderator_provisional_grade,
+                                                                       assessment: { assessment_type: "grading", criterion_crit1: { points: 5 } }
+                                                                     })
+
+        @provisional_grader = user_factory(active_all: true)
+        @course.enroll_ta(@provisional_grader, enrollment_state: "active")
+        provisional_grade = @moderated_submission.find_or_create_provisional_grade!(@provisional_grader)
+        @provisional_assessment = @moderated_rubric_association.assess({
+                                                                         user: @student,
+                                                                         assessor: @provisional_grader,
+                                                                         artifact: provisional_grade,
+                                                                         assessment: { assessment_type: "grading", criterion_crit1: { points: 5 } }
+                                                                       })
+        @other_grader = user_factory(active_all: true)
+        @course.enroll_ta(@other_grader, enrollment_state: "active")
+        other_provisional_grade = @moderated_submission.find_or_create_provisional_grade!(@other_grader)
+        @other_assessment = @moderated_rubric_association.assess({
+                                                                   user: @student,
+                                                                   assessor: @other_grader,
+                                                                   artifact: other_provisional_grade,
+                                                                   assessment: { assessment_type: "grading", criterion_crit1: { points: 5 } }
+                                                                 })
+        @all_provisional_assessments = [@moderator_assessment, @provisional_assessment, @other_assessment]
+      end
+
+      it "excludes provisional assessments by default" do
+        assessments = @moderated_submission.visible_rubric_assessments_for(@provisional_grader)
+        expect(assessments).to be_empty
+      end
+
+      it "includes provisional assessments when include_provisional is true" do
+        assessments = @moderated_submission.visible_rubric_assessments_for(@provisional_grader, include_provisional: true, provisional_assessments: @all_provisional_assessments)
+        expect(assessments).to contain_exactly(@provisional_assessment)
+      end
+
+      it "allows moderators to see all provisional assessments" do
+        assessments = @moderated_submission.visible_rubric_assessments_for(@final_grader, include_provisional: true, provisional_assessments: @all_provisional_assessments)
+        expect(assessments).to contain_exactly(@moderator_assessment, @provisional_assessment, @other_assessment)
+      end
+
+      it "allows provisional graders to see only their own provisional assessments" do
+        assessments = @moderated_submission.visible_rubric_assessments_for(@other_grader, include_provisional: true, provisional_assessments: @all_provisional_assessments)
+        expect(assessments).to contain_exactly(@other_assessment)
       end
     end
 
@@ -8162,6 +8645,13 @@ describe Submission do
       @course.root_account.enable_feature!(:discussion_checkpoints)
       @student = student_in_course(course: @course, active_all: true).user
       @topic = DiscussionTopic.create_graded_topic!(course: @course, title: "graded topic")
+      checkpoint = @topic.create_checkpoints(reply_to_topic_points: 4, reply_to_entry_points: 8)
+      @parent_assignment = checkpoint.parent_assignment
+      @checkpoints = checkpoint.parent_assignment.sub_assignments
+      @checkpoints.first.submit_homework(@student, submission_type: "discussion_topic")
+      @checkpoints.first.update(workflow_state: "deleted")
+      @checkpoints.last.update(workflow_state: "deleted")
+      @checkpoints.reload
       @topic.create_checkpoints(reply_to_topic_points: 3, reply_to_entry_points: 7)
     end
 
@@ -9368,6 +9858,16 @@ describe Submission do
       expect(sub.reload.word_count).to eq 12
     end
 
+    it "uses the attachment content — and not the body — to calculate word count when it's a file upload submission" do
+      student_in_course(active_all: true)
+      submission_text = "@channel MY LEGSSSS!!!!! THEY'RE STUCK UNDER MY DESK!!!!!!!"
+      attachment = attachment_model(uploaded_data: stub_file_data("submission.txt", submission_text, "text/plain"), context: @student)
+      sub = @assignment.submit_homework(@student, attachments: [attachment])
+      sub.update!(body: "")
+      run_jobs
+      expect(sub.reload.word_count).to eq 8
+    end
+
     context "when calculating word count on-the-fly" do
       before { Account.site_admin.disable_feature!(:use_body_word_count) }
 
@@ -9728,6 +10228,389 @@ describe Submission do
       @submission.lti_id = "new_id"
       expect(@submission.save).to be_falsey
       expect(@submission.errors[:lti_id]).to include("Cannot change lti_id!")
+    end
+  end
+
+  describe "#visible_provisional_comments" do
+    context "with moderated grading" do
+      before(:once) do
+        @course = Course.create!
+        @teacher = course_with_teacher(course: @course, active_all: true).user
+        @first_ta = course_with_ta(course: @course, active_all: true).user
+        @second_ta = course_with_ta(course: @course, active_all: true).user
+        @student = course_with_student(course: @course, active_all: true).user
+
+        @assignment = @course.assignments.create!(
+          moderated_grading: true,
+          grader_count: 2,
+          final_grader: @teacher
+        )
+        @submission = @assignment.submit_homework(@student, body: "hello")
+
+        first_ta_pg = @submission.find_or_create_provisional_grade!(@first_ta)
+        second_ta_pg = @submission.find_or_create_provisional_grade!(@second_ta)
+        final_grader_pg = @submission.find_or_create_provisional_grade!(@teacher)
+
+        @first_ta_comment = @submission.add_comment(author: @first_ta, comment: "First TA comment", provisional: true)
+        @first_ta_comment.update!(provisional_grade_id: first_ta_pg.id)
+
+        @second_ta_comment = @submission.add_comment(author: @second_ta, comment: "Second TA comment", provisional: true)
+        @second_ta_comment.update!(provisional_grade_id: second_ta_pg.id)
+
+        @final_grader_comment = @submission.add_comment(author: @teacher, comment: "Final Grader comment", provisional: true)
+        @final_grader_comment.update!(provisional_grade_id: final_grader_pg.id)
+      end
+
+      context "when grades are not published" do
+        context "when grader comments are visible to graders" do
+          before(:once) do
+            @assignment.update!(grader_comments_visible_to_graders: true)
+          end
+
+          it "returns all provisional comments for the moderator" do
+            comments = @submission.visible_provisional_comments(@teacher)
+            expect(comments).to match_array([@first_ta_comment, @second_ta_comment, @final_grader_comment])
+          end
+
+          it "returns all provisional comments for a grader" do
+            comments = @submission.visible_provisional_comments(@first_ta)
+            expect(comments).to match_array([@first_ta_comment, @second_ta_comment, @final_grader_comment])
+          end
+
+          it "returns no comments for a student" do
+            comments = @submission.visible_provisional_comments(@student)
+            expect(comments).to be_empty
+          end
+        end
+
+        context "when grader comments are not visible to graders" do
+          before(:once) do
+            @assignment.update!(grader_comments_visible_to_graders: false)
+          end
+
+          it "returns all provisional comments for the moderator" do
+            comments = @submission.visible_provisional_comments(@teacher)
+            expect(comments).to match_array([@first_ta_comment, @second_ta_comment, @final_grader_comment])
+          end
+
+          it "returns only their own comments for a grader" do
+            comments = @submission.visible_provisional_comments(@first_ta)
+            expect(comments).to match_array([@first_ta_comment])
+          end
+
+          it "returns no comments for a student" do
+            comments = @submission.visible_provisional_comments(@student)
+            expect(comments).to be_empty
+          end
+        end
+      end
+
+      context "when grades are published" do
+        before(:once) do
+          # Select the first TA's provisional grade and publish grades
+          first_ta_pg = @submission.find_or_create_provisional_grade!(@first_ta)
+          first_ta_pg.publish!
+          @assignment.update!(grades_published_at: Time.zone.now)
+
+          # When grades are published, the selected grader's comments are duplicated as non-provisional
+          @submission.add_comment(author: @first_ta, comment: "First TA comment")
+        end
+
+        it "filters out the selected grader's provisional comments" do
+          comments = @submission.visible_provisional_comments(@teacher)
+          expect(comments).to match_array([@second_ta_comment, @final_grader_comment])
+          expect(comments).not_to include(@first_ta_comment)
+        end
+
+        it "still shows other graders' provisional comments" do
+          comments = @submission.visible_provisional_comments(@teacher)
+          expect(comments).to include(@second_ta_comment)
+        end
+      end
+    end
+  end
+
+  describe "#auto_grade_result_present" do
+    before(:once) do
+      @course = Course.create!
+      @student = course_with_student(course: @course, active_all: true).user
+      @assignment = @course.assignments.create!(title: "Test Assignment")
+      @submission = @assignment.submit_homework(@student, body: "test submission")
+    end
+
+    it "returns false when no AutoGradeResult exists" do
+      expect(@submission.auto_grade_result_present).to be false
+    end
+
+    it "returns true when AutoGradeResult exists for current attempt" do
+      AutoGradeResult.create!(
+        submission: @submission,
+        attempt: @submission.attempt || 1,
+        grade_data: { "score" => 85 },
+        grading_attempts: 1,
+        root_account_id: @course.root_account_id
+      )
+      expect(@submission.auto_grade_result_present).to be true
+    end
+
+    it "returns false when AutoGradeResult exists for different attempt" do
+      AutoGradeResult.create!(
+        submission: @submission,
+        attempt: (@submission.attempt || 1) + 1,
+        grade_data: { "score" => 85 },
+        grading_attempts: 1,
+        root_account_id: @course.root_account_id
+      )
+      expect(@submission.auto_grade_result_present).to be false
+    end
+
+    it "handles nil attempt correctly" do
+      @submission.update!(attempt: nil)
+      AutoGradeResult.create!(
+        submission: @submission,
+        attempt: 1,
+        grade_data: { "score" => 85 },
+        grading_attempts: 1,
+        root_account_id: @course.root_account_id
+      )
+      expect(@submission.auto_grade_result_present).to be true
+    end
+  end
+
+  describe "#need_to_extract_text? (private method)" do
+    before(:once) do
+      @course = Course.create!
+      @student = course_with_student(course: @course, active_all: true).user
+      @assignment = @course.assignments.create!(title: "Test Assignment")
+      @submission = @assignment.submit_homework(@student, body: "test submission")
+      @submission.reload # Clear any saved changes from the creation
+    end
+
+    it "returns false when attempt has not changed" do
+      expect(@submission.send(:need_to_extract_text?)).to be false
+    end
+
+    context "when attempt has changed" do
+      before do
+        @submission.update!(attempt: 2)
+      end
+
+      context "for upload submissions" do
+        before do
+          allow(@submission).to receive(:extract_text_from_upload?).and_return(true)
+        end
+
+        it "returns true when attachment_ids changed and attachments are present" do
+          allow(@submission).to receive_messages(saved_change_to_attachment_ids?: true, attachment_ids: [1, 2])
+
+          expect(@submission.send(:need_to_extract_text?)).to be true
+        end
+
+        it "returns false when attachment_ids changed but no attachments" do
+          allow(@submission).to receive_messages(saved_change_to_attachment_ids?: true, attachment_ids: [])
+
+          expect(@submission.send(:need_to_extract_text?)).to be false
+        end
+
+        it "returns false when attachment_ids did not change" do
+          allow(@submission).to receive(:saved_change_to_attachment_ids?).and_return(false)
+
+          expect(@submission.send(:need_to_extract_text?)).to be false
+        end
+      end
+
+      context "for non-upload submissions" do
+        before do
+          allow(@submission).to receive(:extract_text_from_upload?).and_return(false)
+        end
+
+        it "returns true when body changed and body is present" do
+          allow(@submission).to receive_messages(saved_change_to_body?: true, body: "some text")
+
+          expect(@submission.send(:need_to_extract_text?)).to be true
+        end
+
+        it "returns false when body changed but body is blank" do
+          allow(@submission).to receive_messages(saved_change_to_body?: true, body: "")
+
+          expect(@submission.send(:need_to_extract_text?)).to be false
+        end
+
+        it "returns false when body did not change" do
+          allow(@submission).to receive(:saved_change_to_body?).and_return(false)
+
+          expect(@submission.send(:need_to_extract_text?)).to be false
+        end
+      end
+    end
+  end
+
+  describe "#extract_text (private method)" do
+    before(:once) do
+      @course = Course.create!
+      @student = course_with_student(course: @course, active_all: true).user
+      @assignment = @course.assignments.create!(title: "Test Assignment")
+    end
+
+    context "when extracting from uploads" do
+      before do
+        @attachment1 = Attachment.create!(
+          context: @assignment,
+          uploaded_data: StringIO.new("file content"),
+          filename: "test1.pdf",
+          display_name: "test1.pdf"
+        )
+        @attachment2 = Attachment.create!(
+          context: @assignment,
+          uploaded_data: StringIO.new("file content"),
+          filename: "test2.pdf",
+          display_name: "test2.pdf"
+        )
+        @submission = @assignment.submit_homework(@student, submission_type: "online_upload", attachments: [@attachment1, @attachment2])
+        allow(@submission).to receive_messages(extract_text_from_upload?: true, root_account: @course.root_account)
+      end
+
+      it "processes all attachments and creates SubmissionText records when text is present" do
+        service_result1 = FileTextExtractionService::Result.new("extracted text 1", true)
+        service_result2 = FileTextExtractionService::Result.new("extracted text 2", false)
+
+        allow(FileTextExtractionService).to receive(:new).with(attachment: @attachment1).and_return(double(call: service_result1))
+        allow(FileTextExtractionService).to receive(:new).with(attachment: @attachment2).and_return(double(call: service_result2))
+
+        expect(SubmissionText).to receive(:upsert_all) do |rows, options|
+          expect(rows.length).to eq(2)
+          expect(rows[0][:text]).to eq("extracted text 1")
+          expect(rows[0][:contains_images]).to be true
+          expect(rows[0][:attachment_id]).to eq(@attachment1.id)
+          expect(rows[1][:text]).to eq("extracted text 2")
+          expect(rows[1][:contains_images]).to be false
+          expect(rows[1][:attachment_id]).to eq(@attachment2.id)
+          expect(options[:unique_by]).to eq(:index_on_sub_attempt_attach)
+        end
+
+        @submission.send(:extract_text)
+      end
+
+      it "skips attachments when FileTextExtractionService returns nil" do
+        service_result1 = nil
+        service_result2 = FileTextExtractionService::Result.new("extracted text 2", false)
+
+        allow(FileTextExtractionService).to receive(:new).with(attachment: @attachment1).and_return(double(call: service_result1))
+        allow(FileTextExtractionService).to receive(:new).with(attachment: @attachment2).and_return(double(call: service_result2))
+
+        expect(SubmissionText).to receive(:upsert_all) do |rows, _options|
+          valid_rows = rows.compact
+          expect(valid_rows.length).to eq(1)
+          expect(valid_rows[0][:text]).to eq("extracted text 2")
+          expect(valid_rows[0][:attachment_id]).to eq(@attachment2.id)
+        end
+
+        @submission.send(:extract_text)
+      end
+
+      it "skips attachments when FileTextExtractionService returns empty text" do
+        service_result1 = FileTextExtractionService::Result.new("", false)
+        service_result2 = FileTextExtractionService::Result.new("extracted text 2", false)
+
+        allow(FileTextExtractionService).to receive(:new).with(attachment: @attachment1).and_return(double(call: service_result1))
+        allow(FileTextExtractionService).to receive(:new).with(attachment: @attachment2).and_return(double(call: service_result2))
+
+        expect(SubmissionText).to receive(:upsert_all) do |rows, _options|
+          valid_rows = rows.compact
+          expect(valid_rows.length).to eq(1)
+          expect(valid_rows[0][:text]).to eq("extracted text 2")
+        end
+
+        @submission.send(:extract_text)
+      end
+
+      it "skips attachments when FileTextExtractionService returns blank text" do
+        service_result1 = FileTextExtractionService::Result.new("   ", false)
+        service_result2 = FileTextExtractionService::Result.new("extracted text 2", false)
+
+        allow(FileTextExtractionService).to receive(:new).with(attachment: @attachment1).and_return(double(call: service_result1))
+        allow(FileTextExtractionService).to receive(:new).with(attachment: @attachment2).and_return(double(call: service_result2))
+
+        expect(SubmissionText).to receive(:upsert_all) do |rows, _options|
+          valid_rows = rows.compact
+          expect(valid_rows.length).to eq(1)
+          expect(valid_rows[0][:text]).to eq("extracted text 2")
+        end
+
+        @submission.send(:extract_text)
+      end
+
+      it "does not call upsert_all when no valid text is extracted" do
+        service_result1 = nil
+        service_result2 = FileTextExtractionService::Result.new("", false)
+
+        allow(FileTextExtractionService).to receive(:new).with(attachment: @attachment1).and_return(double(call: service_result1))
+        allow(FileTextExtractionService).to receive(:new).with(attachment: @attachment2).and_return(double(call: service_result2))
+
+        expect(SubmissionText).not_to receive(:upsert_all)
+
+        @submission.send(:extract_text)
+      end
+    end
+
+    context "when extracting from submission body" do
+      before do
+        @submission = @assignment.submit_homework(@student, body: "<p>Submission text with <img src='file.jpg'> image</p>")
+        allow(@submission).to receive_messages(extract_text_from_upload?: false, root_account: @course.root_account)
+      end
+
+      it "creates SubmissionText record from body when body is present" do
+        allow(@submission).to receive(:contains_rce_file_link?).with(@submission.body).and_return(true)
+
+        expect(SubmissionText).to receive(:upsert_all) do |rows, options|
+          expect(rows.length).to eq(1)
+          expect(rows[0][:text]).to eq(@submission.body)
+          expect(rows[0][:contains_images]).to be true
+          expect(rows[0][:attachment_id]).to be_nil
+          expect(options[:unique_by]).to eq(:index_on_sub_attempt)
+        end
+
+        @submission.send(:extract_text)
+      end
+
+      it "sets contains_images to false when body has no file links" do
+        allow(@submission).to receive(:contains_rce_file_link?).with(@submission.body).and_return(false)
+
+        expect(SubmissionText).to receive(:upsert_all) do |rows, _options|
+          expect(rows[0][:contains_images]).to be false
+        end
+
+        @submission.send(:extract_text)
+      end
+
+      it "does not create SubmissionText record when body is blank" do
+        @submission.update!(body: "")
+
+        expect(SubmissionText).not_to receive(:upsert_all)
+
+        @submission.send(:extract_text)
+      end
+
+      it "does not create SubmissionText record when body is nil" do
+        @submission.update!(body: nil)
+
+        expect(SubmissionText).not_to receive(:upsert_all)
+
+        @submission.send(:extract_text)
+      end
+    end
+
+    context "when neither upload nor body conditions are met" do
+      before do
+        @submission = @assignment.submit_homework(@student, body: "")
+        allow(@submission).to receive(:extract_text_from_upload?).and_return(false)
+      end
+
+      it "does not create any SubmissionText records" do
+        expect(SubmissionText).not_to receive(:upsert_all)
+
+        @submission.send(:extract_text)
+      end
     end
   end
 end

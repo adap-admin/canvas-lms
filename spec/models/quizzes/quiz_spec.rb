@@ -25,6 +25,25 @@ describe Quizzes::Quiz do
     course_factory
   end
 
+  describe "attachment handling" do
+    it "creates associations on quiz creation" do
+      course_with_teacher
+      aa_test_data = AttachmentAssociationsSpecHelper.new(@course.account, @course)
+      quiz = @course.quizzes.create!(title: "hello", description: aa_test_data.base_html, saving_user: @teacher)
+      expect(quiz.attachment_associations.count).to eq(1)
+      expect(quiz.attachment_associations.first.attachment_id).to eq aa_test_data.attachment1.id
+    end
+
+    it "updates associations on quiz update" do
+      course_with_teacher
+      aa_test_data = AttachmentAssociationsSpecHelper.new(@course.account, @course)
+      quiz = @course.quizzes.create!(title: "hello", description: aa_test_data.base_html, saving_user: @teacher)
+      quiz.update!(description: aa_test_data.replaced_html, saving_user: @teacher)
+      expect(quiz.attachment_associations.count).to eq(1)
+      expect(quiz.attachment_associations.first.attachment_id).to eq aa_test_data.attachment2.id
+    end
+  end
+
   describe "default values for boolean attributes" do
     before(:once) do
       @quiz = @course.quizzes.create!(title: "hello")
@@ -2304,7 +2323,7 @@ describe Quizzes::Quiz do
         quiz.unlock_at = 1.hour.from_now
       end
 
-      include_examples "overrides"
+      it_behaves_like "overrides"
 
       it { is_expected.to be_truthy }
 
@@ -2324,7 +2343,7 @@ describe Quizzes::Quiz do
         quiz.lock_at = 1.hour.ago
       end
 
-      include_examples "overrides"
+      it_behaves_like "overrides"
 
       it { is_expected.to be_truthy }
 
@@ -2357,7 +2376,7 @@ describe Quizzes::Quiz do
           quiz.assignment.save
         end
 
-        include_examples "overrides"
+        it_behaves_like "overrides"
 
         it { is_expected.to be_truthy }
 
@@ -2379,7 +2398,7 @@ describe Quizzes::Quiz do
         locked_module.add_item(id: quiz.id, type: "quiz")
       end
 
-      include_examples "overrides"
+      it_behaves_like "overrides"
 
       it { is_expected.to be_truthy }
 
@@ -2672,12 +2691,6 @@ describe Quizzes::Quiz do
         quiz = @course.quizzes.create!(title: "hello")
         expect(quiz.root_account).to eq @course.root_account
       end
-
-      it "leaves root_account_id nil if no context" do
-        @course.root_account_id = nil
-        quiz = @course.quizzes.create!(title: "hello")
-        expect(quiz.root_account).to be_nil
-      end
     end
   end
 
@@ -2704,7 +2717,7 @@ describe Quizzes::Quiz do
   describe "Horizon course" do
     it "does not allow classic quiz creation" do
       allow(@course).to receive(:horizon_course?).and_return(true)
-      expect { @course.quizzes.create!(title: "test") }.to raise_error(ActiveRecord::RecordInvalid)
+      expect { @course.quizzes.create!(title: "test", workflow_state: "available") }.to raise_error(ActiveRecord::RecordInvalid)
     end
   end
 end

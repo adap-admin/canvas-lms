@@ -31,6 +31,7 @@ class Course < ActiveRecord::Base
   include OutcomeImportContext
   include MaterialChanges
   include CopiedAssets
+  include LinkedAttachmentHandler
 
   attr_accessor :teacher_names, :master_course, :primary_enrollment_role, :saved_by
   attr_writer :student_count, :teacher_count, :primary_enrollment_type, :primary_enrollment_role_id, :primary_enrollment_rank, :primary_enrollment_state, :primary_enrollment_date, :invitation, :master_migration
@@ -99,7 +100,9 @@ class Course < ActiveRecord::Base
   has_many :all_real_student_enrollments, -> { where("enrollments.type = 'StudentEnrollment' AND enrollments.workflow_state <> 'deleted'").preload(:user) }, class_name: "StudentEnrollment"
   has_many :all_real_students, through: :all_real_student_enrollments, source: :user
   has_many :teacher_enrollments, -> { where("enrollments.workflow_state NOT IN ('rejected', 'deleted') AND enrollments.type = 'TeacherEnrollment'").preload(:user) }, class_name: "TeacherEnrollment"
-  has_many :teachers, -> { order("sortable_name") }, through: :teacher_enrollments, source: :user
+  has_many :teachers, -> { order(:sortable_name) }, through: :teacher_enrollments, source: :user
+  has_many :active_teacher_enrollments, -> { where("enrollments.workflow_state NOT IN ('rejected', 'completed', 'deleted', 'inactive') AND enrollments.type = 'TeacherEnrollment'").preload(:user) }, class_name: "TeacherEnrollment"
+  has_many :active_teachers, -> { order(:sortable_name) }, through: :active_teacher_enrollments, source: :user
   has_many :ta_enrollments, -> { where("enrollments.workflow_state NOT IN ('rejected', 'deleted')").preload(:user) }, class_name: "TaEnrollment"
   has_many :tas, through: :ta_enrollments, source: :user
   has_many :observer_enrollments, -> { where("enrollments.workflow_state NOT IN ('rejected', 'deleted')").preload(:user) }, class_name: "ObserverEnrollment"
@@ -194,7 +197,7 @@ class Course < ActiveRecord::Base
   has_many :folders, -> { order("folders.name") }, as: :context, inverse_of: :context, dependent: :destroy
   has_many :active_folders, -> { where("folders.workflow_state<>'deleted'").order("folders.name") }, class_name: "Folder", as: :context, inverse_of: :context
   has_many :messages, as: :context, inverse_of: :context, dependent: :destroy
-  has_many :context_external_tools, -> { order("name") }, as: :context, inverse_of: :context, dependent: :destroy
+  has_many :context_external_tools, -> { order(:name) }, as: :context, inverse_of: :context, dependent: :destroy
   has_many :tool_proxies, class_name: "Lti::ToolProxy", as: :context, inverse_of: :context, dependent: :destroy
   belongs_to :wiki
   has_many :wiki_pages, as: :context, inverse_of: :context
@@ -211,7 +214,7 @@ class Course < ActiveRecord::Base
   has_many :external_feeds, as: :context, inverse_of: :context, dependent: :destroy
   belongs_to :grading_standard
   has_many :grading_standards, -> { where("workflow_state<>'deleted'") }, as: :context, inverse_of: :context
-  has_many :web_conferences, -> { order("created_at DESC") }, as: :context, inverse_of: :context, dependent: :destroy
+  has_many :web_conferences, -> { order(created_at: :desc) }, as: :context, inverse_of: :context, dependent: :destroy
   has_many :collaborations, -> { order(Arel.sql("collaborations.title, collaborations.created_at")) }, as: :context, inverse_of: :context, dependent: :destroy
   has_many :context_modules, -> { ordered }, as: :context, inverse_of: :context, dependent: :destroy
   has_many :context_module_progressions, through: :context_modules
@@ -223,7 +226,7 @@ class Course < ActiveRecord::Base
   has_many :role_overrides, as: :context, inverse_of: :context
   has_many :content_migrations, as: :context, inverse_of: :context
   has_many :content_exports, as: :context, inverse_of: :context
-  has_many :epub_exports, -> { where(type: nil).order("created_at DESC") }
+  has_many :epub_exports, -> { where(type: nil).order(created_at: :desc) }
   has_many :course_reports, dependent: :destroy
 
   has_many :gradebook_filters, inverse_of: :course, dependent: :destroy
@@ -288,6 +291,11 @@ class Course < ActiveRecord::Base
   has_many :course_paces
   has_many :blackout_dates, as: :context, inverse_of: :context
   has_many :favorites, as: :context, inverse_of: :context, dependent: :destroy
+  has_many :group_and_membership_importers, dependent: :destroy, inverse_of: :course
+
+  has_many :accessibility_resource_scans, dependent: :destroy
+  has_many :accessibility_issues, dependent: :destroy
+  has_many :allocation_rules, dependent: :destroy
 
   prepend Profile::Association
 
@@ -340,6 +348,7 @@ class Course < ActiveRecord::Base
   sanitize_field :syllabus_body, CanvasSanitize::SANITIZE
 
   include StickySisFields
+
   are_sis_sticky :name,
                  :course_code,
                  :start_at,
@@ -353,6 +362,7 @@ class Course < ActiveRecord::Base
   include FeatureFlags
 
   include ContentNotices
+
   define_content_notice :import_in_progress,
                         text: -> { t("One or more items are currently being imported. They will be shown in the course below once they are available.") },
                         link_text: -> { t("Import Status") },
@@ -367,6 +377,9 @@ class Course < ActiveRecord::Base
   # assignment can have.
   MODERATED_GRADING_GRADER_LIMIT = 10
 
+  # Maximum number of resources that can be scanned for accessibility issues
+  MAX_ACCESSIBILITY_SCAN_RESOURCES = 1000
+
   # using a lambda for setting name to avoid caching the translated string when the model is loaded
   # (in case selected language changes)
   CUSTOMIZABLE_PERMISSIONS = ActiveSupport::OrderedHash[
@@ -380,7 +393,7 @@ class Course < ActiveRecord::Base
     {
       get_setting_name: -> { t("files", "Files") },
       flex: :any
-    },
+    }
   ].freeze
 
   def [](attr)
@@ -535,7 +548,17 @@ class Course < ActiveRecord::Base
 
   def modules_visible_to(user)
     scope = grants_right?(user, :view_unpublished_items) ? context_modules.not_deleted : context_modules.active
-    DifferentiableAssignment.scope_filter(scope, user, self)
+    scope = DifferentiableAssignment.scope_filter(scope, user, self)
+
+    # Filter modules based on show_student_only_module_id setting if feature is enabled
+    if account.feature_enabled?(:modules_student_module_selection) &&
+       !grants_right?(user, :read_as_admin) &&
+       show_student_only_module_id.present? &&
+       show_student_only_module_id != "0"
+      scope = scope.where(id: show_student_only_module_id)
+    end
+
+    scope
   end
 
   def visible_module_items_by_module(user, context_module)
@@ -950,9 +973,9 @@ class Course < ActiveRecord::Base
     end
   end
 
-  scope :recently_started, -> { where(start_at: 1.month.ago..Time.zone.now).order("start_at DESC").limit(10) }
-  scope :recently_ended, -> { where(conclude_at: 1.month.ago..Time.zone.now).order("start_at DESC").limit(10) }
-  scope :recently_created, -> { where(created_at: 1.month.ago..Time.zone.now).order("created_at DESC").limit(50).preload(:teachers) }
+  scope :recently_started, -> { where(start_at: 1.month.ago..Time.zone.now).order(start_at: :desc).limit(10) }
+  scope :recently_ended, -> { where(conclude_at: 1.month.ago..Time.zone.now).order(start_at: :desc).limit(10) }
+  scope :recently_created, -> { where(created_at: 1.month.ago..Time.zone.now).order(created_at: :desc).limit(50).preload(:teachers) }
   scope :for_term, ->(term) { term ? where(enrollment_term_id: term) : all }
   scope :active_first, -> { order(Arel.sql("CASE WHEN courses.workflow_state='available' THEN 0 ELSE 1 END, #{best_unicode_collation_key("name")}")) }
   scope :name_like, lambda { |query|
@@ -1003,9 +1026,19 @@ class Course < ActiveRecord::Base
   scope :with_enrollments, lambda {
     where(Enrollment.active.where("enrollments.course_id=courses.id").arel.exists)
   }
-  scope :with_enrollment_types, lambda { |types|
-    types = types.map { |type| "#{type.capitalize}Enrollment" }
-    where(Enrollment.active.where("enrollments.course_id=courses.id").where(type: types).arel.exists)
+  scope :with_enrollment_workflow_states_and_types, lambda { |states: nil, types: nil|
+    enrollment_scope = Enrollment.where("enrollments.course_id=courses.id")
+
+    if states.present?
+      enrollment_scope = enrollment_scope.where(workflow_state: states)
+    end
+
+    if types.present?
+      types = types.filter_map { |type| Enrollment::SIS_TYPES.invert[type] }
+      enrollment_scope = enrollment_scope.where(type: types)
+    end
+
+    where(enrollment_scope.arel.exists)
   }
   scope :without_enrollments, lambda {
     where.not(Enrollment.active.where("enrollments.course_id=courses.id").arel.exists)
@@ -1228,6 +1261,17 @@ class Course < ActiveRecord::Base
 
     fetch_on_enrollments("user_has_been_admin", user) do
       admin_enrollments.active.where(user_id: user).exists? # active here is !deleted; it still includes concluded, etc.
+    end
+  end
+
+  def user_has_been_teacher?(user)
+    return false unless user
+    if @user_ids_by_enroll_type
+      return preloaded_user_has_been?(user, %w[TeacherEnrollment])
+    end
+
+    fetch_on_enrollments("user_has_been_teacher", user) do
+      teacher_enrollments.active.where(user_id: user).exists? # active here is !deleted; it still includes concluded, etc.
     end
   end
 
@@ -1556,6 +1600,18 @@ class Course < ActiveRecord::Base
     end
   end
 
+  def self.html_fields
+    %w[syllabus_body].freeze
+  end
+
+  def attachment_associations_enabled?
+    root_account.feature_enabled?(:disable_file_verifiers_in_public_syllabus)
+  end
+
+  def access_for_attachment_association?(user, session, _association, location_param)
+    location_param.start_with?("course_syllabus_") && grants_right?(user, session, :read_syllabus)
+  end
+
   def home_page
     wiki.front_page
   end
@@ -1577,10 +1633,6 @@ class Course < ActiveRecord::Base
 
   def discussion_checkpoints_enabled?
     account&.discussion_checkpoints_enabled?
-  end
-
-  def checkpoints_group_discussions_enabled?
-    account&.checkpoints_group_discussions_enabled?
   end
 
   def wiki
@@ -1871,6 +1923,12 @@ class Course < ActiveRecord::Base
       use_student_view
     ]
 
+    given { |user| grants_right?(user, :manage) && !root_account.settings[:restrict_grading_scheme_editing_to_admins] }
+    can :set_grading_scheme
+
+    given { |user| grants_right?(user, :manage_grades) && !root_account.settings[:restrict_grading_scheme_editing_to_admins] }
+    can :manage_grading_schemes
+
     # Teachers and Designers can reset content, but not TAs
     given do |user|
       user && !deleted? && !template? &&
@@ -1944,8 +2002,15 @@ class Course < ActiveRecord::Base
     given do |user|
       account_membership_allows(user, :manage_courses_admin)
     end
-    can :manage and can :update and can :use_student_view and can :manage_feature_flags and
-      can :view_feature_flags
+    can %i[
+      manage
+      update
+      use_student_view
+      manage_feature_flags
+      view_feature_flags
+      set_grading_scheme
+      manage_grading_schemes
+    ]
 
     # reset course content
     given do |user|
@@ -2050,6 +2115,18 @@ class Course < ActiveRecord::Base
 
   def concluded?(enrollment_type = nil)
     completed? || soft_concluded?(enrollment_type)
+  end
+
+  def active_now?
+    now = Time.zone.now
+    if restrict_enrollments_to_course_dates
+      started = start_at.nil? || start_at <= now
+      not_concluded = conclude_at.nil? || conclude_at > now
+    else
+      started = enrollment_term&.start_at.nil? || enrollment_term.start_at <= now
+      not_concluded = enrollment_term&.end_at.nil? || enrollment_term.end_at > now
+    end
+    started && not_concluded
   end
 
   def set_concluded_assignments_grading_standard
@@ -2540,24 +2617,33 @@ class Course < ActiveRecord::Base
     end
 
     Course.unique_constraint_retry do
-      scope = all_enrollments.where(user_id: user,
-                                    type:,
-                                    role_id: role,
-                                    associated_user_id:)
+      course_scope = all_enrollments.where(user_id: user, type:, role_id: role, associated_user_id:)
+      section_scope = section.all_enrollments.where(user_id: user, type:, role_id: role, associated_user_id:)
+
       if root_account.feature_enabled?(:temporary_enrollments) && opts[:temporary_enrollment_source_user_id] &&
          opts[:temporary_enrollment_pairing_id]
         source_user_id = opts[:temporary_enrollment_source_user_id]
         pairing_id = opts[:temporary_enrollment_pairing_id]
       end
+
       e = if opts[:allow_multiple_enrollments]
-            scope.where(course_section_id: section.id).first
+            # For multiple enrollments, only look within current course
+            course_scope.where(course_section_id: section.id).first
           else
-            # order by course_section_id<>section.id so that if there *is* an existing
-            # enrollment for this section, we get it (false orders before true)
-            scope.order(Arel.sql("course_section_id<>#{section.id}")).first
+            # Try to find the enrollment in the current course, preferring the target section
+            course_scope.order(Arel.sql("course_section_id<>#{section.id}")).first ||
+              # Expand scope if needed to ALL courses for this section (handles cross-course constraint)
+              section_scope.where.not(course_id: id).first
           end
+
       if e && (!e.active? || opts[:force_update])
         e.already_enrolled = true
+        # If the enrollment is in a different course due to crosslisting,
+        # we need to transfer it to this course.
+        if e.course_id != id
+          e.course_id = id
+          e.course_section = section
+        end
         if e.workflow_state == "deleted"
           e.sis_batch_id = nil
         end
@@ -2734,6 +2820,7 @@ class Course < ActiveRecord::Base
       comments += turnitin_comments
     end
     extend TextHelper
+
     format_message(comments).first
   end
 
@@ -3231,6 +3318,8 @@ class Course < ActiveRecord::Base
   TAB_COURSE_PACES = 20
   TAB_SEARCH = 21
   TAB_ACCESSIBILITY = 22
+  TAB_ITEM_BANKS = 23
+  TAB_YOUTUBE_MIGRATION = 24
 
   CANVAS_K6_TAB_IDS = [TAB_HOME, TAB_ANNOUNCEMENTS, TAB_GRADES, TAB_MODULES].freeze
   COURSE_SUBJECT_TAB_IDS = [TAB_HOME, TAB_SCHEDULE, TAB_MODULES, TAB_GRADES, TAB_GROUPS].freeze
@@ -3411,6 +3500,7 @@ class Course < ActiveRecord::Base
     cache_key = [user, self, opts].cache_key
     @tabs_available ||= {}
     @tabs_available[cache_key] ||= uncached_tabs_available(user, opts)
+    @tabs_available[cache_key]
   end
 
   def uncached_tabs_available(user, opts)
@@ -3427,16 +3517,6 @@ class Course < ActiveRecord::Base
                    else
                      Course.default_tabs
                    end
-
-    if feature_enabled?(:accessibility_tab_enable)
-      default_tabs.insert(1,
-                          {
-                            id: TAB_ACCESSIBILITY,
-                            label: t("#tabs.accessibility", "Accessibility"),
-                            css_class: "accessibility",
-                            href: :course_accessibility_path
-                          })
-    end
 
     if SmartSearch.smart_search_available?(self)
       default_tabs.insert(1,
@@ -3455,6 +3535,17 @@ class Course < ActiveRecord::Base
                             css_class: "course_paces",
                             href: :course_course_pacing_path
                           })
+    end
+
+    if root_account.enable_content_a11y_checker?
+      # Add Accessibility tab at the end of the tabs (except for Settings tab)
+      default_tabs.push({
+                          id: TAB_ACCESSIBILITY,
+                          label: t("#tabs.accessibility", "Accessibility"),
+                          css_class: "accessibility",
+                          href: :course_accessibility_index_path,
+                          visibility: "admins"
+                        })
     end
 
     # Remove already cached tabs for Horizon courses
@@ -3501,8 +3592,26 @@ class Course < ActiveRecord::Base
         schedule_tab = default_tabs.detect { |t| t[:id] == TAB_SCHEDULE }
         tabs.insert(1, default_tabs.delete(schedule_tab)) if schedule_tab && !tabs.empty?
       end
+
+      # since TAB_SEARCH is added dynamically, we don't need an extra smart search check
+      smart_search_tab = default_tabs.detect { |t| t[:id] == TAB_SEARCH }
+      tabs.insert(1, default_tabs.delete(smart_search_tab)) if smart_search_tab && !tabs.empty?
+
       tabs += default_tabs
       tabs += external_tabs
+
+      if root_account.feature_enabled?(:ams_service) && tabs.any? { |t| t[:label] == "Item Banks" }
+        ams_item_banks_tab = {
+          id: TAB_ITEM_BANKS,
+          label: t("#tabs.item_banks", "Item Banks"),
+          css_class: "item_banks",
+          href: :course_item_banks_path,
+        }
+
+        item_banks_index = tabs.find_index { |t| t[:label] == "Item Banks" }
+        tabs.delete_at(item_banks_index)
+        tabs.insert(item_banks_index, ams_item_banks_tab)
+      end
 
       tabs.delete_if { |t| t[:id] == TAB_SETTINGS }
       if course_subject_tabs
@@ -3634,6 +3743,18 @@ class Course < ActiveRecord::Base
             # can't do any of the additional things required
             (!additional_checks[t[:id]] || !check_for_permission.call(*additional_checks[t[:id]]))
         end
+      end
+
+      # Add YouTube migration tab before Settings if conditions are met
+      if feature_enabled?(:youtube_migration) && grants_any_right?(user, *RoleOverride::GRANULAR_MANAGE_COURSE_CONTENT_PERMISSIONS) && has_studio_integration?
+        settings_index = tabs.index { |t| t[:id] == TAB_SETTINGS }
+        settings_index ||= tabs.length
+        tabs.insert(settings_index, {
+                      id: TAB_YOUTUBE_MIGRATION,
+                      label: t("#tabs.youtube_migration", "YouTube Migration"),
+                      css_class: "youtube_migration",
+                      href: :course_youtube_migration_path
+                    })
       end
 
       tabs
@@ -4246,7 +4367,7 @@ class Course < ActiveRecord::Base
   end
 
   def self.preload_menu_data_for(courses, user, preload_favorites: false)
-    ActiveRecord::Associations.preload(courses, :enrollment_term)
+    ActiveRecord::Associations.preload(courses, [:enrollment_term, :wiki])
     # preload favorites and nicknames
     favorite_ids = preload_favorites && user.favorite_context_ids("Course")
     nicknames = user.all_course_nicknames(courses)
@@ -4514,6 +4635,31 @@ class Course < ActiveRecord::Base
     horizon_course && account&.feature_enabled?(:horizon_course_setting)
   end
 
+  def use_modules_rewrite_view?(user, session)
+    if grants_right?(user, session, :read_as_admin)
+      return root_account.feature_enabled?(:modules_page_rewrite)
+    elsif feature_enabled?(:modules_page_rewrite_student_view)
+      return user || Account.site_admin.feature_enabled?(:disable_graphql_authentication) || root_account.feature_enabled?(:graphql_persisted_queries)
+    end
+
+    false
+  end
+
+  # Accessibility scan limit check
+  def exceeds_accessibility_scan_limit?
+    wiki_page_count = wiki_pages.not_deleted.count
+    assignment_count = assignments.active.count
+
+    total = wiki_page_count + assignment_count
+    total > MAX_ACCESSIBILITY_SCAN_RESOURCES
+  end
+
+  def has_studio_integration?
+    domain = "arc.instructure.com"
+    root_account.context_external_tools.active.where(domain:).exists? ||
+      account.context_external_tools.active.where(domain:).exists?
+  end
+
   private
 
   def effective_due_dates
@@ -4532,8 +4678,7 @@ class Course < ActiveRecord::Base
   end
 
   def copy_from_course_template
-    if root_account.feature_enabled?(:course_templates) &&
-       (template = account.effective_course_template)
+    if (template = account.effective_course_template)
       content_migration = content_migrations.new(
         source_course: template,
         migration_type: "course_copy_importer",

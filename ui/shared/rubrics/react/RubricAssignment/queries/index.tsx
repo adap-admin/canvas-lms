@@ -26,7 +26,7 @@ import {
   mapRubricAssociationUnderscoredKeysToCamelCase,
 } from '../../utils'
 import type {QueryOptions} from '@tanstack/react-query'
-import {executeQuery} from '@canvas/query/graphql'
+import {executeQuery} from '@canvas/graphql'
 
 export const removeRubricFromAssignment = async (courseId: string, rubricAssociationId: string) => {
   return fetch(`/courses/${courseId}/rubric_associations/${rubricAssociationId}`, {
@@ -78,12 +78,15 @@ export const addRubricToAssignment = async (
   const result = await response.json()
 
   const mappedRubric = mapRubricUnderscoredKeysToCamelCase(result.rubric)
+  const mappedRubricAssociation = mapRubricAssociationUnderscoredKeysToCamelCase(
+    result.rubric_association,
+  )
 
   return {
-    rubricAssociation: result.rubric_association,
+    rubricAssociation: mappedRubricAssociation,
     rubric: {
       ...mappedRubric,
-      can_update: result.rubric.permissions?.update,
+      canUpdateRubric: result.rubric.permissions?.update,
       association_count: result.rubric.association_count,
     } as AssignmentRubric,
   }

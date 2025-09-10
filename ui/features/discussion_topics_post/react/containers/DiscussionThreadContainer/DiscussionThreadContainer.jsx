@@ -35,6 +35,7 @@ import {
 } from '../../../graphql/Mutations'
 import DateHelper from '@canvas/datetime/dateHelper'
 import {Discussion} from '../../../graphql/Discussion'
+import {DiscussionEntry} from '../../../graphql/DiscussionEntry'
 import {DISCUSSION_ENTRY_ALL_ROOT_ENTRIES_QUERY} from '../../../graphql/Queries'
 import {DiscussionEdit} from '../../components/DiscussionEdit/DiscussionEdit'
 import {Flex} from '@instructure/ui-flex'
@@ -65,6 +66,7 @@ import {useUpdateDiscussionThread} from '../../hooks/useUpdateDiscussionThread'
 import {useEventHandler, KeyboardShortcuts} from '../../KeyboardShortcuts/useKeyboardShortcut'
 import useHighlightStore from '../../hooks/useHighlightStore'
 import useSpeedGrader from '../../hooks/useSpeedGrader'
+import useRestoreEntry from '../../hooks/useRestoreEntry'
 
 const I18n = createI18nScope('discussion_topics_post')
 
@@ -142,6 +144,28 @@ export const DiscussionThreadContainer = props => {
 
   const removeRef = useHighlightStore(state => state.removeReplyRef)
 
+  const isPinned =
+    props.discussionEntry.pinType === 'reply' || props.discussionEntry.pinType === 'thread'
+
+  useEffect(() => {
+    if (props.discussionEntry._id === props.highlightEntryId) {
+      window.postMessage({
+        subject: 'SG.handleHighlightedEntryChange',
+        entryTimestamp: props.discussionEntry.createdAt,
+        payload: {
+          highlightedEntryId: props.discussionEntry._id,
+        },
+      })
+      window.top.postMessage({
+        subject: 'SG.handleHighlightedEntryChange',
+        entryTimestamp: props.discussionEntry.createdAt,
+        payload: {
+          highlightedEntryId: props.discussionEntry._id,
+        },
+      })
+    }
+  }, [props.highlightEntryId])
+
   useEffect(() => {
     return () => {
       removeRef(props.discussionEntry._id)
@@ -204,6 +228,8 @@ export const DiscussionThreadContainer = props => {
     },
   })
 
+  const {restoreEntry, loading: restoreEntryLoading} = useRestoreEntry(updateLoadedSubentry)
+
   const toggleRatingKeyboard = e => {
     if (e.detail.entryId === props.discussionEntry._id && props.discussionEntry.permissions.rate) {
       toggleRating()
@@ -215,6 +241,15 @@ export const DiscussionThreadContainer = props => {
       variables: {
         discussionEntryId: props.discussionEntry._id,
         rating: props.discussionEntry.entryParticipant?.rating ? 'not_liked' : 'liked',
+      },
+    })
+  }
+
+  const togglePinned = () => {
+    updateDiscussionEntry({
+      variables: {
+        discussionEntryId: props.discussionEntry._id,
+        pinType: props.discussionEntry.pinType ? 'none' : 'reply',
       },
     })
   }
@@ -348,6 +383,38 @@ export const DiscussionThreadContainer = props => {
           onClick={toggleUnread}
         />,
       )
+    }
+
+    if (ENV.discussion_pin_post) {
+      if (props.discussionTopic.permissions.moderateForum && !props.discussionEntry.deleted) {
+        threadActions.push(
+          <ThreadingToolbar.Pin
+            key={`pin-${props.discussionEntry._id}`}
+            delimiterKey={`pin-delimiter-${props.discussionEntry._id}`}
+            onClick={togglePinned}
+            isPinned={isPinned}
+          />,
+        )
+      }
+    }
+
+    if (props.discussionEntry.deleted) {
+      const isOwner =
+        props.discussionEntry?.author?._id === props.discussionEntry?.editor?._id &&
+        props.discussionEntry?.permissions?.delete
+
+      if (
+        ENV.restore_discussion_entry &&
+        (isOwner || props.discussionTopic.permissions.moderateForum)
+      ) {
+        threadActions.push(
+          <ThreadingToolbar.Restore
+            key={`restore-${props.discussionEntry._id}`}
+            onClick={() => restoreEntry(props.discussionEntry._id)}
+            disabled={restoreEntryLoading}
+          />,
+        )
+      }
     }
 
     return threadActions
@@ -575,7 +642,11 @@ export const DiscussionThreadContainer = props => {
             isHighlighted={props.discussionEntry._id === props.highlightEntryId}
             discussionEntryId={props.discussionEntry._id}
           >
-            <div style={{marginLeft: responsiveProps.marginDepth}} ref={onThreadRefCurrentSet}>
+            <div
+              style={{marginLeft: responsiveProps.marginDepth}}
+              ref={onThreadRefCurrentSet}
+              data-testid="discussion-entry-container"
+            >
               <Flex padding={responsiveProps.padding}>
                 <Flex.Item shouldShrink={true} shouldGrow={true}>
                   <DiscussionEntryContainer
@@ -583,6 +654,8 @@ export const DiscussionThreadContainer = props => {
                     discussionEntry={props.discussionEntry}
                     toggleUnread={toggleUnread}
                     isTopic={false}
+                    isPinned={isPinned}
+                    pinnedBy={props.discussionEntry.pinnedBy}
                     postUtilities={
                       !props.discussionEntry.deleted ? (
                         <ThreadActions
@@ -796,7 +869,7 @@ export const DiscussionThreadContainer = props => {
 
 DiscussionThreadContainer.propTypes = {
   discussionTopic: Discussion.shape,
-  discussionEntry: PropTypes.object.isRequired,
+  discussionEntry: DiscussionEntry.shape,
   refetchDiscussionEntries: PropTypes.func,
   depth: PropTypes.number,
   markAsRead: PropTypes.func,

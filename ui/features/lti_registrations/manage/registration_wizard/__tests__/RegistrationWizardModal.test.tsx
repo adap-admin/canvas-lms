@@ -15,7 +15,6 @@
  * You should have received a copy of the GNU Affero General Public License along
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
-import React from 'react'
 import {fireEvent, render, screen, waitFor} from '@testing-library/react'
 import {RegistrationWizardModal} from '../RegistrationWizardModal'
 import {ZAccountId} from '../../model/AccountId'
@@ -72,9 +71,10 @@ describe('RegistrationWizardModal', () => {
         dynamicRegistrationUrl: '',
         unifiedToolId: undefined,
         lti_version: '1p3',
+        isInstructureTool: undefined,
+        showBlankConfigurationMessage: undefined,
         method: 'dynamic_registration',
         registering: false,
-        exitOnCancel: false,
         jsonUrl: '',
         onSuccessfulInstallation: jest.fn(),
         jsonFetch: {_tag: 'initial'},
@@ -135,9 +135,10 @@ describe('RegistrationWizardModal', () => {
         dynamicRegistrationUrl: '',
         unifiedToolId: undefined,
         lti_version: '1p3',
+        isInstructureTool: undefined,
+        showBlankConfigurationMessage: undefined,
         method: 'json_url',
         registering: false,
-        exitOnCancel: false,
         jsonUrl: '',
         jsonCode: '',
         onSuccessfulInstallation: jest.fn(),
@@ -255,9 +256,10 @@ describe('RegistrationWizardModal', () => {
         dynamicRegistrationUrl: '',
         unifiedToolId: undefined,
         lti_version: '1p3',
+        isInstructureTool: undefined,
+        showBlankConfigurationMessage: undefined,
         method: 'json',
         registering: false,
-        exitOnCancel: false,
         jsonUrl: '',
         jsonCode: '',
         onSuccessfulInstallation: jest.fn(),
@@ -371,9 +373,10 @@ describe('RegistrationWizardModal', () => {
         dynamicRegistrationUrl: '',
         unifiedToolId: undefined,
         lti_version: '1p3',
+        isInstructureTool: undefined,
+        showBlankConfigurationMessage: undefined,
         method: 'manual',
         registering: false,
-        exitOnCancel: false,
         jsonUrl: '',
         jsonCode: '',
         onSuccessfulInstallation: jest.fn(),
@@ -426,17 +429,98 @@ describe('RegistrationWizardModal', () => {
         expect(screen.getByText(/LTI 1.3 Registration/i)).toBeInTheDocument()
       })
     })
+
+    it('should not show the alert with info about contacting someone for install info', async () => {
+      const accountId = ZAccountId.parse('123')
+
+      const screen = render(
+        <RegistrationWizardModal
+          accountId={accountId}
+          {...emptyServices}
+          jsonUrlWizardService={mockJsonUrlWizardService()}
+        />,
+      )
+
+      const alert = screen.queryByText('A configuration is not available', {exact: false})
+      expect(alert).not.toBeInTheDocument()
+    })
+  })
+
+  describe('when opened without having configuration info available', () => {
+    it('shows an alert', async () => {
+      openRegistrationWizard({
+        dynamicRegistrationUrl: '',
+        unifiedToolId: undefined,
+        lti_version: '1p3',
+        isInstructureTool: true,
+        showBlankConfigurationMessage: true,
+        method: 'manual',
+        registering: false,
+        jsonUrl: '',
+        jsonCode: '',
+        onSuccessfulInstallation: jest.fn(),
+        jsonFetch: {_tag: 'initial'},
+      })
+
+      const accountId = ZAccountId.parse('123')
+      const screen = render(
+        <RegistrationWizardModal
+          accountId={accountId}
+          {...emptyServices}
+          jsonUrlWizardService={mockJsonUrlWizardService()}
+        />,
+      )
+      const alert = screen.getByText('reach out to your CSM', {exact: false})
+      expect(alert).toBeInTheDocument()
+    })
+
+    it('shows an alert saying to contact the tool provider', () => {
+      openRegistrationWizard({
+        dynamicRegistrationUrl: '',
+        unifiedToolId: undefined,
+        lti_version: '1p3',
+        isInstructureTool: false,
+        showBlankConfigurationMessage: true,
+        method: 'manual',
+        registering: false,
+        jsonUrl: '',
+        jsonCode: '',
+        onSuccessfulInstallation: jest.fn(),
+        jsonFetch: {_tag: 'initial'},
+      })
+
+      const accountId = ZAccountId.parse('123')
+      const screen = render(
+        <RegistrationWizardModal
+          accountId={accountId}
+          {...emptyServices}
+          jsonUrlWizardService={mockJsonUrlWizardService()}
+        />,
+      )
+
+      const alert = screen.getByText('reach out to the tool', {exact: false})
+      expect(alert).toBeInTheDocument()
+    })
   })
 
   describe('when pre-opened with dynamic registration', () => {
-    it('should exit the modal when the cancel button is clicked & exitOnCancel is true', async () => {
+    beforeEach(() => {
+      jest.spyOn(window, 'confirm').mockReturnValue(true)
+    })
+
+    afterEach(() => {
+      ;(window.confirm as unknown as jest.SpyInstance).mockReset()
+    })
+
+    it('should exit the modal when the cancel button is clicked', async () => {
       openRegistrationWizard({
         dynamicRegistrationUrl: 'http://example.com',
         unifiedToolId: ZUnifiedToolId.parse('asdf'),
         lti_version: '1p3',
+        isInstructureTool: undefined,
+        showBlankConfigurationMessage: undefined,
         method: 'dynamic_registration',
         registering: true,
-        exitOnCancel: true,
         jsonUrl: '',
         onSuccessfulInstallation: jest.fn(),
         jsonFetch: {_tag: 'initial'},
@@ -448,6 +532,7 @@ describe('RegistrationWizardModal', () => {
       })
       fireEvent.click(cancelButton)
       await waitFor(() => {
+        expect(window.confirm).toHaveBeenCalled()
         expect(screen.queryByText(/Install App/i)).not.toBeInTheDocument()
       })
     })

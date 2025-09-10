@@ -99,18 +99,10 @@ export const useShouldShowContent = (
     (ENV.DISCUSSION_TOPIC?.PERMISSIONS?.CAN_MODERATE ||
       ENV.allow_student_anonymous_discussion_topics)
 
-  const shouldShowViewSettings =
-    ENV.DISCUSSION_TOPIC?.PERMISSIONS?.CAN_MODERATE &&
-    !isAnnouncement &&
-    (ENV.DISCUSSION_DEFAULT_EXPAND_ENABLED || ENV.DISCUSSION_DEFAULT_SORT_ENABLED)
-
-  const shouldShowAnnouncementOnlyOptions = isAnnouncement && !isGroupContext
+  const shouldShowViewSettings = ENV.DISCUSSION_TOPIC?.PERMISSIONS?.CAN_MODERATE && !isAnnouncement
 
   const shouldShowGroupOptions =
-    !isAnnouncement &&
-    !isGroupContext &&
-    ENV.DISCUSSION_TOPIC.PERMISSIONS.CAN_SET_GROUP &&
-    (!isCheckpoints || isAlreadyAGroupDiscussion || ENV.CHECKPOINTS_GROUP_DISCUSSIONS_ENABLED)
+    !isAnnouncement && !isGroupContext && ENV.DISCUSSION_TOPIC.PERMISSIONS.CAN_SET_GROUP
 
   const shouldShowGradedDiscussionOptions =
     !isAnnouncement && !isGroupContext && ENV.DISCUSSION_TOPIC.PERMISSIONS.CAN_CREATE_ASSIGNMENT
@@ -139,14 +131,17 @@ export const useShouldShowContent = (
     !isAnnouncement && !isGraded && ENV.DISCUSSION_TOPIC?.PERMISSIONS?.CAN_MANAGE_ASSIGN_TO_UNGRADED
 
   const shouldShowAllowParticipantsToCommentOption =
-    !ENV?.ANNOUNCEMENTS_COMMENTS_DISABLED && shouldShowAnnouncementOnlyOptions
+    !ENV?.ANNOUNCEMENTS_COMMENTS_DISABLED && isAnnouncement
+
+  const groupContextType = ENV?.GROUP_CONTEXT_TYPE
+
+  const shouldShowSuppressAssignmentOption = isGraded && ENV.SETTINGS.suppress_assignments
 
   return {
     shouldShowTodoSettings,
     shouldShowPostToSectionOption,
     shouldShowAnonymousOptions,
     shouldShowViewSettings,
-    shouldShowAnnouncementOnlyOptions,
     shouldShowGroupOptions,
     shouldShowGradedDiscussionOptions,
     shouldShowUsageRightsOption,
@@ -158,5 +153,7 @@ export const useShouldShowContent = (
     shouldShowCheckpointsOptions,
     shouldShowAssignToForUngradedDiscussions,
     shouldShowAllowParticipantsToCommentOption,
+    shouldShowSuppressAssignmentOption,
+    groupContextType,
   }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2024 - present Instructure, Inc.
+ * Copyright (C) 2025 - present Instructure, Inc.
  *
  * This file is part of Canvas.
  *
@@ -16,22 +16,53 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-import {screen, fireEvent} from '@testing-library/react'
+import {screen, waitFor} from '@testing-library/react'
 import userEvent, {UserEvent} from '@testing-library/user-event'
 import {FAKE_FILES, FAKE_FOLDERS, FAKE_FOLDERS_AND_FILES} from '../../../../fixtures/fakeData'
-import {renderComponent} from './testUtils'
+import {renderComponent, defaultProps} from './testUtils'
 import {showFlashSuccess, showFlashError} from '@canvas/alerts/react/FlashAlert'
 import {getUniqueId} from '../../../../utils/fileFolderUtils'
+import fakeENV from '@canvas/test-utils/fakeENV'
+import {setupServer} from 'msw/node'
+import {http, HttpResponse} from 'msw'
+
+const selectionHandlers = (handlers: any = {}) => {
+  return {
+    ...defaultProps.selectionHandler,
+    ...handlers,
+  }
+}
 
 jest.mock('@canvas/alerts/react/FlashAlert', () => ({
   showFlashSuccess: jest.fn(),
   showFlashError: jest.fn(),
 }))
 
+const server = setupServer(
+  // Mock any potential API calls
+  http.get('*', () => {
+    return HttpResponse.json({})
+  }),
+  http.post('*', () => {
+    return HttpResponse.json({})
+  }),
+  http.put('*', () => {
+    return HttpResponse.json({})
+  }),
+  http.delete('*', () => {
+    return HttpResponse.json({})
+  }),
+)
+
 describe('FileFolderTable', () => {
   let flashElements: any
 
+  beforeAll(() => server.listen())
+  afterEach(() => server.resetHandlers())
+  afterAll(() => server.close())
+
   beforeEach(() => {
+    fakeENV.setup()
     flashElements = document.createElement('div')
     flashElements.setAttribute('id', 'flash_screenreader_holder')
     flashElements.setAttribute('data-testid', 'flash_screenreader_holder')
@@ -43,6 +74,7 @@ describe('FileFolderTable', () => {
     document.body.removeChild(flashElements)
     flashElements = undefined
     jest.clearAllMocks()
+    fakeENV.teardown()
   })
 
   it('renders filedrop when no results and not loading', async () => {
@@ -64,49 +96,6 @@ describe('FileFolderTable', () => {
     const noResultsElements = screen.getAllByText('No results found')
     expect(noResultsElements.length).toBeGreaterThan(0)
     expect(screen.queryByText('Drop files here to upload')).not.toBeInTheDocument()
-  })
-
-  it('renders file drop when a file is dragged over', async () => {
-    // mock file to drag over
-    const file = new File(['file content'], 'example.txt', {type: 'text/plain'})
-    const dataTransfer = {
-      files: [file],
-      items: [{kind: 'file', type: file.type}],
-      types: ['Files'],
-    }
-
-    renderComponent()
-    const filesTable = await screen.findByTestId('files-table')
-    const filesDirectory = await screen.findByTestId('files-directory')
-
-    filesDirectory.getBoundingClientRect = jest.fn(
-      () =>
-        ({
-          left: 100,
-          top: 100,
-          right: 400,
-          bottom: 400,
-        }) as DOMRect,
-    )
-
-    fireEvent.dragEnter(filesTable, {dataTransfer})
-    const fileUpload = await screen.findByTestId('file-upload')
-
-    // FileDrag__dragging ensures fileDrop is visible when dragging
-    expect(fileUpload).toHaveClass('FileDrag__dragging')
-    expect(fileUpload).not.toHaveClass('FileDrag__full')
-
-    // needed an event in order to correctly mock the clientX and clientY
-    // simulates client leaving the file table drop area
-    const event = new Event('dragleave', {
-      bubbles: true,
-    })
-    Object.defineProperty(event, 'clientX', {value: 500})
-    Object.defineProperty(event, 'clientY', {value: 500})
-
-    filesTable.dispatchEvent(event)
-    expect(fileUpload).not.toHaveClass('FileDrag__dragging')
-    expect(fileUpload).not.toHaveClass('FileDrag__full')
   })
 
   it('renders stacked when not large', async () => {
@@ -209,11 +198,69 @@ describe('FileFolderTable', () => {
 
   describe('selection behavior', () => {
     let user: UserEvent
-    let setSelectedRows: jest.Mock
+    let toggleSelection: jest.Mock
+    let toggleSelectAll: jest.Mock
+    let selectAll: jest.Mock
+    let deselectAll: jest.Mock
 
     beforeEach(() => {
       user = userEvent.setup()
-      setSelectedRows = jest.fn()
+      toggleSelection = jest.fn()
+      toggleSelectAll = jest.fn()
+      selectAll = jest.fn()
+      deselectAll = jest.fn()
+    })
+
+    describe('keyboard shortcuts', () => {
+      let user: UserEvent
+
+      beforeEach(() => {
+        user = userEvent.setup()
+        renderComponent({
+          rows: [FAKE_FILES[0], FAKE_FILES[1]],
+          selectedRows: new Set(),
+          selectionHandler: selectionHandlers({
+            toggleSelection,
+            toggleSelectAll,
+            selectAll,
+            deselectAll,
+          }),
+        })
+      })
+
+      it('should call selectAll when Ctrl+A are pressed', async () => {
+        await user.keyboard('{Control>}{a}')
+        expect(selectAll).toHaveBeenCalled()
+      })
+
+      it('should call selectAll when Cmd+A are pressed', async () => {
+        await user.keyboard('{Meta>}{a}')
+        expect(selectAll).toHaveBeenCalled()
+      })
+
+      it('should call deselectAll when Ctrl+Shift+A are pressed', async () => {
+        await user.keyboard('{Control>}{Shift>}{a}')
+        expect(deselectAll).toHaveBeenCalled()
+      })
+
+      it('should call deselectAll when Cmd+Shift+A are pressed', async () => {
+        await user.keyboard('{Meta>}{Shift>}{a}')
+        expect(deselectAll).toHaveBeenCalled()
+      })
+
+      it('should call toggleSelection when a row is clicked with Ctrl', async () => {
+        const createdAtCells = await screen.findAllByTestId('table-cell-created_at')
+        await user.keyboard('{Control>}')
+        await user.click(createdAtCells[0])
+        expect(toggleSelection).toHaveBeenCalledWith(getUniqueId(FAKE_FILES[0]))
+      })
+
+      it('should call toggleSelection when a row is clicked with Cmd', async () => {
+        const createdAtCells = await screen.findAllByTestId('table-cell-created_at')
+        await user.keyboard('{Meta>}')
+        await user.click(createdAtCells[0])
+        expect(toggleSelection).toHaveBeenCalledWith(getUniqueId(FAKE_FILES[0]))
+      })
     })
 
     describe('when there is no selection', () => {
@@ -221,7 +268,7 @@ describe('FileFolderTable', () => {
         renderComponent({
           rows: [FAKE_FILES[0], FAKE_FILES[1]],
           selectedRows: new Set(),
-          setSelectedRows,
+          selectionHandler: selectionHandlers({toggleSelection, toggleSelectAll}),
         })
       })
 
@@ -236,18 +283,16 @@ describe('FileFolderTable', () => {
         expect((selectAllCheckbox as HTMLInputElement).indeterminate).toBe(false)
       })
 
-      it('calls setSelectedRows with the correct value when a row is selected', async () => {
+      it('calls toggleSelection with the correct value when a row is selected', async () => {
         const rowCheckboxes = await screen.findAllByTestId('row-select-checkbox')
         await user.click(rowCheckboxes[0])
-        expect(setSelectedRows).toHaveBeenCalledWith(new Set([getUniqueId(FAKE_FILES[0])]))
+        expect(toggleSelection).toHaveBeenCalledWith(getUniqueId(FAKE_FILES[0]))
       })
 
-      it('calls setSelectedRows with all values when "Select All" is clicked', async () => {
+      it('calls toggleSelectAll when "Select All" is clicked', async () => {
         const selectAllCheckbox = await screen.findByTestId('select-all-checkbox')
         await user.click(selectAllCheckbox)
-        expect(setSelectedRows).toHaveBeenCalledWith(
-          new Set([getUniqueId(FAKE_FILES[0]), getUniqueId(FAKE_FILES[1])]),
-        )
+        expect(toggleSelectAll).toHaveBeenCalled()
       })
     })
 
@@ -256,7 +301,7 @@ describe('FileFolderTable', () => {
         renderComponent({
           rows: [FAKE_FILES[0], FAKE_FILES[1]],
           selectedRows: new Set([getUniqueId(FAKE_FILES[0]), getUniqueId(FAKE_FILES[1])]),
-          setSelectedRows,
+          selectionHandler: selectionHandlers({toggleSelection, toggleSelectAll}),
         })
       })
 
@@ -271,16 +316,16 @@ describe('FileFolderTable', () => {
         expect((selectAllCheckbox as HTMLInputElement).indeterminate).toBe(false)
       })
 
-      it('calls setSelectedRows with the correct value when a row is unselected', async () => {
+      it('calls toggleSelection with the correct value when a row is unselected', async () => {
         const rowCheckboxes = await screen.findAllByTestId('row-select-checkbox')
         await user.click(rowCheckboxes[0])
-        expect(setSelectedRows).toHaveBeenCalledWith(new Set([getUniqueId(FAKE_FILES[1])]))
+        expect(toggleSelection).toHaveBeenCalledWith(getUniqueId(FAKE_FILES[0]))
       })
 
-      it('calls setSelectedRows with empty when "Select All" is clicked', async () => {
+      it('calls toggleSelectAll when "Select All" is clicked', async () => {
         const selectAllCheckbox = await screen.findByTestId('select-all-checkbox')
         await user.click(selectAllCheckbox)
-        expect(setSelectedRows).toHaveBeenCalledWith(new Set())
+        expect(toggleSelectAll).toHaveBeenCalled()
       })
     })
 
@@ -289,7 +334,7 @@ describe('FileFolderTable', () => {
         renderComponent({
           rows: [FAKE_FILES[0], FAKE_FILES[1]],
           selectedRows: new Set([getUniqueId(FAKE_FILES[0])]),
-          setSelectedRows,
+          selectionHandler: selectionHandlers({toggleSelection, toggleSelectAll}),
         })
       })
 
@@ -299,44 +344,59 @@ describe('FileFolderTable', () => {
         expect((selectAllCheckbox as HTMLInputElement).indeterminate).toBe(true)
       })
 
-      it('calls setSelectedRows with all values when "Select All" is clicked', async () => {
+      it('calls toggleSelectAll when "Select All" is clicked', async () => {
         const selectAllCheckbox = await screen.findByTestId('select-all-checkbox')
         await user.click(selectAllCheckbox)
-        expect(setSelectedRows).toHaveBeenCalledWith(
-          new Set([getUniqueId(FAKE_FILES[0]), getUniqueId(FAKE_FILES[1])]),
-        )
-      })
-
-      it('updates select screen reader alert', async () => {
-        const screenReader = screen.getByTestId('flash_screenreader_holder')
-        expect(screenReader).toHaveTextContent('1 of 2 selected')
+        expect(toggleSelectAll).toHaveBeenCalled()
       })
     })
   })
 
   describe('rights column', () => {
     it('does not render rights column when usage rights are not required', async () => {
-      renderComponent({usageRightsRequiredForContext: false, rows: [FAKE_FILES[0]]})
+      const {queryByTestId} = renderComponent({
+        usageRightsRequiredForContext: false,
+        rows: [FAKE_FILES[0]],
+      })
 
-      expect(screen.queryByTestId('rights')).toBeNull()
+      expect(queryByTestId('rights')).toBeNull()
     })
 
     it('does not render the icon if it is a folder', async () => {
-      renderComponent({usageRightsRequiredForContext: true, rows: [FAKE_FOLDERS[0]]})
+      const {findAllByTestId} = renderComponent({
+        usageRightsRequiredForContext: true,
+        rows: [FAKE_FOLDERS[0]],
+      })
 
-      const rows = await screen.findAllByTestId('table-row')
+      const rows = await findAllByTestId('table-row')
       expect(rows[0].getElementsByTagName('td')[5]).toBeEmptyDOMElement()
     })
 
     it('renders rights column and icons when usage rights are required', async () => {
-      renderComponent({usageRightsRequiredForContext: true, rows: [FAKE_FILES[0]]})
+      // Create a file with usage rights for this test to avoid any AJAX calls
+      const fileWithRights = {
+        ...FAKE_FILES[0],
+        usage_rights: {
+          use_justification: 'own_copyright',
+          license: 'private',
+          legal_copyright: '',
+          license_name: 'Private (Copyrighted)',
+        },
+      }
 
-      expect(await screen.findByTestId('rights')).toBeInTheDocument()
+      const {findAllByTestId} = renderComponent({
+        usageRightsRequiredForContext: true,
+        rows: [fileWithRights],
+      })
 
-      const rows = await screen.findAllByTestId('table-row')
-      expect(
-        rows[0].getElementsByTagName('td')[5].getElementsByTagName('button')[0],
-      ).toBeInTheDocument()
+      // Add data-testid to make the test more robust
+      await waitFor(() => {
+        expect(document.querySelector('[data-testid="rights"]')).toBeInTheDocument()
+      })
+
+      const rows = await findAllByTestId('table-row')
+      const rightsCell = rows[0].getElementsByTagName('td')[5]
+      expect(rightsCell.getElementsByTagName('button')[0]).toBeInTheDocument()
     })
   })
 

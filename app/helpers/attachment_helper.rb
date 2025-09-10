@@ -71,16 +71,19 @@ module AttachmentHelper
     attrs.inject(+"") { |s, (attr, val)| s << "data-#{attr}=#{val} " }
   end
 
+  def sf_verifier_match?(attachment, access_type)
+    return false unless @access_verifier
+
+    access_permission = (@access_verifier[:permission] == "download") ? %w[download read] : Array(@access_verifier[:permission])
+    @sf_verifier_match ||= @access_verifier && access_permission.include?(access_type.to_s) && @access_verifier[:attachment_id] == attachment.global_id.to_s
+  end
+
   def jwt_resource_match(attachment)
     # If we're getting a JWT token from New Quizzes, the file might be in a an item
     # bank, which can be used in multiple contexts, and we need to give access to
     # it in all of them, even if the user doesn't have access to the context the file
     # original comes from.
     # And also used in Lti Asset Processor Asset service to accept DeveloperKeys::AccessVerifier
-    @jwt_resource_match ||= if params[:sf_verifier]
-                              jwt_payload = Canvas::Security.decode_jwt(params[:sf_verifier], ignore_expiration: true)
-                              jwt_payload["permission"] == "download" && jwt_payload["attachment_id"] == attachment.global_id.to_s
-                            end
     @jwt_resource_match ||= ensure_token_resource_link(@token, attachment)
   end
 
@@ -159,25 +162,17 @@ module AttachmentHelper
     end
   end
 
-  def access_allowed(
-    attachment:,
-    user:,
-    access_type:,
-    no_error_on_failure: false,
-    check_submissions: true
-  )
-    return true if jwt_resource_match(attachment) || access_via_location?(attachment, user, access_type)
+  def access_allowed(attachment:, user:, access_type:, no_error_on_failure: false)
+    return true if sf_verifier_match?(attachment, access_type) || jwt_resource_match(attachment) || access_via_location?(attachment, user, access_type)
 
     if params[:verifier]
       verifier_checker = Attachments::Verification.new(attachment)
       return true if verifier_checker.valid_verifier_for_permission?(params[:verifier], access_type, @domain_root_account, session)
     end
 
-    if check_submissions
-      submissions = attachment.attachment_associations.where(context_type: "Submission").preload(:context)
-                              .filter_map(&:context)
-      return true if submissions.any? { |submission| submission.grants_right?(user, session, access_type) }
-    end
+    submissions = attachment.attachment_associations.where(context_type: "Submission").preload(:context)
+                            .filter_map(&:context)
+    return true if submissions.any? { |submission| submission.grants_right?(user, session, access_type) }
 
     if access_type == :update && attachment.editing_restricted?(:content)
       return no_error_on_failure ? false : render_unauthorized_action
@@ -187,14 +182,20 @@ module AttachmentHelper
   end
 
   def access_via_location?(attachment, user, access_type)
-    if params[:location] && [:read, :download].include?(access_type)
-      return AttachmentAssociation.verify_access(params[:location], attachment.id, user, session)
+    location = params[:location]
+    if location && [:read, :download].include?(access_type)
+      if location.start_with?("avatar_")
+        avatar_user = User.find_by(id: location.split("_").last)
+        return avatar_user&.allow_avatar_access?(attachment) || false
+      else
+        return AttachmentAssociation.verify_access(location, attachment, user, session)
+      end
     end
 
     false
   end
 
-  def render_or_redirect_to_stored_file(attachment:, verifier: nil, inline: false)
+  def render_or_redirect_to_stored_file(attachment:, verifier: nil, inline: false, options: {})
     can_proxy = inline && attachment.can_be_proxied?
     must_proxy = inline && csp_enforced? && attachment.mime_class == "html"
     direct = attachment.stored_locally? || can_proxy || must_proxy
@@ -202,9 +203,9 @@ module AttachmentHelper
     # up here to preempt files domain redirect
     if attachment.instfs_hosted? && file_location_mode? && !direct
       url = if inline
-              authenticated_inline_url(attachment)
+              authenticated_inline_url(attachment, options:)
             else
-              authenticated_download_url(attachment)
+              authenticated_download_url(attachment, options:)
             end
       render_file_location(url)
       return
@@ -228,9 +229,9 @@ module AttachmentHelper
     elsif must_proxy
       render 400, text: I18n.t("It's not allowed to redirect to HTML files that can't be proxied while Content-Security-Policy is being enforced")
     elsif inline
-      redirect_to authenticated_inline_url(attachment)
+      redirect_to authenticated_inline_url(attachment, options:)
     else
-      redirect_to authenticated_download_url(attachment)
+      redirect_to authenticated_download_url(attachment, options:)
     end
   end
 
@@ -272,7 +273,7 @@ module AttachmentHelper
     scope = scope.preload(:user) if params[:include].include?("user") && params[:sort] != "user"
     scope = scope.preload(:usage_rights) if params[:include].include?("usage_rights")
 
-    scope = Attachment.search_by_attribute(scope, :display_name, params[:search_term], normalize_unicode: true)
+    scope = Attachment.search_by_attribute(scope, :display_name, params[:search_term], normalize_unicode: true) if params[:search_term].present?
     scope = scope.by_content_types(Array(params[:content_types])) if params[:content_types].present?
     scope = scope.by_exclude_content_types(Array(params[:exclude_content_types])) if params[:exclude_content_types].present?
     scope = scope.for_category(params[:category]) if params[:category].present?

@@ -20,6 +20,7 @@ import {render, screen} from '@testing-library/react'
 import {merge} from 'lodash'
 import React from 'react'
 import {DiscussionRow} from '../DiscussionRow'
+import fakeENV from '@canvas/test-utils/fakeENV'
 
 jest.mock('@canvas/util/globalUtils', () => ({
   assignLocation: jest.fn(),
@@ -95,10 +96,13 @@ describe('DiscussionRow', () => {
       props,
     )
 
-  const oldEnv = window.ENV
+  beforeEach(() => {
+    fakeENV.setup()
+    ENV.discussion_anonymity_enabled = true
+  })
 
   afterEach(() => {
-    window.ENV = oldEnv
+    fakeENV.teardown()
   })
 
   it('does not render UnreadBadge if discussion has replies == 0', () => {
@@ -315,27 +319,29 @@ describe('DiscussionRow', () => {
 
   it('renders the further available until date for ungraded overrides', () => {
     const futureDate = new Date('2027-01-17T00:00:00Z')
-    const furtherFutureDate = new Date('2028-01-17T00:00:00Z')
+    const furtherFutureDate = new Date('2028-12-25T00:00:00Z')
+
     const discussion = {
       ungraded_discussion_overrides: [
         {assignment_override: {lock_at: futureDate}},
         {assignment_override: {lock_at: furtherFutureDate}},
       ],
     }
+
     render(<DiscussionRow {...makeProps({discussion})} />)
 
-    // Find all elements that contain text starting with "Available until"
-    const availabilityElements = screen.getAllByText(/^Available until/)
+    // The component actually shows the LATEST lock date (least restrictive)
+    // This is the "furthest" date as the test name implies
+    const formattedLaterDate = dateFormatter(furtherFutureDate)
+
+    // Find all elements that contain "Available until" text
+    const availabilityElements = screen.getAllByText(/Available until/)
     expect(availabilityElements.length).toBeGreaterThan(0)
 
-    // Get all text content that includes "Available until"
-    const availabilityTexts = availabilityElements.map(el => el.textContent)
-
-    // Verify at least one of them has the later date
-    const hasLaterDate = availabilityTexts.some(text => {
-      const formattedDate = dateFormatter(furtherFutureDate)
-      return text.includes(formattedDate)
-    })
+    // Check if any of the elements contain the later date
+    const hasLaterDate = availabilityElements.some(el =>
+      el.textContent.includes(formattedLaterDate),
+    )
     expect(hasLaterDate).toBe(true)
   })
 

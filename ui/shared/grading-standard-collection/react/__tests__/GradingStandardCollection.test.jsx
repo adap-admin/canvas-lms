@@ -18,25 +18,22 @@
 
 import React from 'react'
 import {render, screen, within} from '@testing-library/react'
+import {http, HttpResponse} from 'msw'
+import {setupServer} from 'msw/node'
+import fakeEnv from '@canvas/test-utils/fakeENV'
 import GradingStandardCollection from '../index'
 
 // Mock jQuery and its plugins
 jest.mock('@canvas/jquery/jquery.instructure_misc_plugins', () => {})
+import $ from 'jquery'
 
-jest.mock('jquery', () => {
-  const mockJQuery = jest.fn(() => mockJQuery)
-  mockJQuery.fn = {
-    defaultAjaxError: jest.fn(),
-    extend: jest.fn((_deep, obj) => obj),
-  }
-  mockJQuery.getJSON = jest.fn()
-  mockJQuery.extend = jest.fn((_deep, obj) => obj)
-  mockJQuery.flashMessage = jest.fn()
-  mockJQuery.flashError = jest.fn()
-  return mockJQuery
-})
+const server = setupServer()
 
 describe('GradingStandardCollection', () => {
+  beforeAll(() => server.listen())
+  afterEach(() => server.resetHandlers())
+  afterAll(() => server.close())
+
   const mockStandards = [
     {
       grading_standard: {
@@ -59,7 +56,7 @@ describe('GradingStandardCollection', () => {
   ]
 
   beforeEach(() => {
-    window.ENV = {
+    fakeEnv.setup({
       current_user_roles: ['admin', 'teacher'],
       GRADING_STANDARDS_URL: '/courses/1/grading_standards',
       DEFAULT_GRADING_STANDARD_DATA: [
@@ -70,47 +67,44 @@ describe('GradingStandardCollection', () => {
         ['F', 0],
       ],
       context_asset_string: 'course_1',
-    }
-
-    // Setup jQuery mock responses
-    const $ = require('jquery')
-    $.getJSON.mockImplementation(() => {
-      return {
-        done: callback => {
-          callback(mockStandards)
-          return {
-            fail: () => {
-              return {}
-            },
-          }
-        },
-      }
     })
 
-    // Mock jQuery.extend to properly clone objects
-    $.extend = jest.fn((deep, target, ...sources) => {
-      if (deep) {
-        return JSON.parse(JSON.stringify(Object.assign({}, target, ...sources)))
-      }
-      return Object.assign({}, target, ...sources)
+    // Setup server handler for default case
+    server.use(
+      http.get('/courses/1/grading_standards.json', () => {
+        return HttpResponse.json(mockStandards)
+      }),
+    )
+
+    // Mock jQuery getJSON - component uses jQuery's promise interface
+    $.getJSON = jest.fn(url => {
+      const deferred = $.Deferred()
+
+      fetch(url)
+        .then(response => response.json())
+        .then(data => deferred.resolve(data))
+        .catch(error => deferred.reject(error))
+
+      return deferred.promise()
     })
+
+    // Mock jQuery plugins
+    $.flashMessage = jest.fn()
+    $.flashError = jest.fn()
+    $.fn.confirmDelete = jest.fn(({success}) => success())
   })
 
   afterEach(() => {
     jest.clearAllMocks()
-    delete window.ENV
+    fakeEnv.teardown()
   })
 
   it('shows empty state when no standards exist', async () => {
-    const $ = require('jquery')
-    $.getJSON.mockImplementation(() => ({
-      done: callback => {
-        callback([])
-        return {
-          fail: () => ({}),
-        }
-      },
-    }))
+    server.use(
+      http.get('/courses/1/grading_standards.json', () => {
+        return HttpResponse.json([])
+      }),
+    )
 
     render(<GradingStandardCollection />)
     expect(await screen.findByText('No grading schemes to display')).toBeInTheDocument()
@@ -145,7 +139,19 @@ describe('GradingStandardCollection', () => {
   })
 
   it('disables add button for student role', async () => {
-    window.ENV.current_user_roles = ['student']
+    fakeEnv.teardown()
+    fakeEnv.setup({
+      current_user_roles: ['student'],
+      GRADING_STANDARDS_URL: '/courses/1/grading_standards',
+      DEFAULT_GRADING_STANDARD_DATA: [
+        ['A', 0.94],
+        ['B', 0.84],
+        ['C', 0.74],
+        ['D', 0.64],
+        ['F', 0],
+      ],
+      context_asset_string: 'course_1',
+    })
     render(<GradingStandardCollection />)
     const addButton = screen.getByRole('button', {name: /add grading scheme/i})
     expect(addButton).toHaveClass('disabled')

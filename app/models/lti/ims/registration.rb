@@ -20,6 +20,7 @@
 class Lti::IMS::Registration < ApplicationRecord
   include Canvas::SoftDeletable
   extend RootAccountResolver
+
   self.table_name = "lti_ims_registrations"
 
   # These attributes are in the spec (config JSON) but not stored in the
@@ -42,6 +43,7 @@ class Lti::IMS::Registration < ApplicationRecord
   LAUNCH_HEIGHT_EXTENSION = "#{CANVAS_EXTENSION_PREFIX}/launch_height".freeze
   TOOL_ID_EXTENSION = "#{CANVAS_EXTENSION_PREFIX}/tool_id".freeze
   VENDOR_EXTENSION = "#{CANVAS_EXTENSION_PREFIX}/vendor".freeze
+  CONTENT_MIGRATION_EXTENSION = "#{CANVAS_EXTENSION_PREFIX}/content_migration".freeze
 
   validates :redirect_uris,
             :initiate_login_uri,
@@ -53,7 +55,8 @@ class Lti::IMS::Registration < ApplicationRecord
   validate :redirect_uris_contains_uris,
            :lti_tool_configuration_is_valid,
            :scopes_are_valid,
-           :validate_overlay
+           :validate_overlay,
+           :target_link_uri_is_uri
 
   validates :initiate_login_uri,
             :jwks_uri,
@@ -121,6 +124,7 @@ class Lti::IMS::Registration < ApplicationRecord
       launch_settings: {
         icon_url: registration.logo_uri,
         text: registration.client_name,
+        content_migration: config[CONTENT_MIGRATION_EXTENSION],
       }.compact
     }.compact.with_indifferent_access
   end
@@ -145,13 +149,18 @@ class Lti::IMS::Registration < ApplicationRecord
   delegate :update_external_tools!, to: :developer_key
 
   def placements
-    lti_tool_configuration["messages"].map do |message|
-      if message["placements"].blank?
+    messages = lti_tool_configuration["messages"]
+    eula_message = messages.find { it["type"] == LtiAdvantage::Messages::EulaRequest::MESSAGE_TYPE }
+
+    messages.map do |message|
+      if Lti::ResourcePlacement::PLACEMENTLESS_MESSAGE_TYPES.include?(message["type"])
+        [] # EULA -- handled with eula_message variable
+      elsif message["placements"].blank?
         # default to link_selection if no placements are specified
         [build_placement_for("link_selection", message)]
       else
         message["placements"].flat_map do |placement|
-          build_placement_for(placement, message)
+          build_placement_for(placement, message, eula_message:)
         end
       end
     end.flatten.uniq { |p| p[:placement] }
@@ -160,19 +169,12 @@ class Lti::IMS::Registration < ApplicationRecord
   # Builds a placement object for a given message and placement type
   # returns a list with one item, or an empty list if the placement
   # type is not supported by Canvas
-  def build_placement_for(placement_type, message)
+  def build_placement_for(placement_type, message, eula_message: nil)
     placement_name = canvas_placement_name(placement_type)
 
     # Return no placement if the placement type is not supported by Canvas
     unless Lti::ResourcePlacement::PLACEMENTS.include?(placement_name.to_sym)
       return []
-    end
-
-    display_type = message[DISPLAY_TYPE_EXTENSION]
-    window_target = nil
-    if display_type == "new_window"
-      display_type = "default"
-      window_target = "_blank"
     end
 
     [
@@ -184,28 +186,15 @@ class Lti::IMS::Registration < ApplicationRecord
         # TODO: add support for i18n titles
         # labels: ,
         custom_fields: message["custom_parameters"],
-        # TODO: add support for height/width in dyn reg
-        # selection_height:,
-        # selection_width:,
-        # launch_height:,
-        # launch_width:,
         icon_url: message["icon_uri"],
         target_link_uri: message["target_link_uri"],
-        display_type:,
-        windowTarget: window_target,
         visibility: placement_visibility(message),
         default: fetch_default_enabled_setting(message, placement_name),
-      }.merge(width_and_height_settings(message, placement_name)).compact
+        eula: placement_eula(placement_name:, eula_message:),
+        **placement_display_settings(message),
+        **placement_width_and_height_settings(message, placement_name)
+      }.compact
     ]
-  end
-
-  def placement_visibility(message)
-    availability = message[PLACEMENT_VISIBILITY_EXTENSION]
-    if availability
-      PLACEMENT_VISIBILITY_OPTIONS.include?(availability) ? availability : nil
-    else
-      nil
-    end
   end
 
   # This supports a very old parameter (hence the obtuse name) that *only* applies to the course navigation placement. It hides the
@@ -261,6 +250,12 @@ class Lti::IMS::Registration < ApplicationRecord
 
   private
 
+  def target_link_uri_is_uri
+    return if lti_tool_configuration["target_link_uri"]&.match?(URI::DEFAULT_PARSER.make_regexp(["http", "https"]))
+
+    errors.add(:lti_tool_configuration, "target_link_uri must be a valid URI")
+  end
+
   def redirect_uris_contains_uris
     return if redirect_uris.all? { |uri| uri.match? URI::DEFAULT_PARSER.make_regexp(["http", "https"]) }
 
@@ -268,7 +263,7 @@ class Lti::IMS::Registration < ApplicationRecord
   end
 
   def scopes_are_valid
-    invalid_scopes = scopes - TokenScopes::LTI_SCOPES.keys
+    invalid_scopes = scopes - (TokenScopes::LTI_SCOPES.keys + TokenScopes::LTI_HIDDEN_SCOPES.keys)
     return if invalid_scopes.empty?
 
     errors.add(:scopes, "Invalid scopes: #{invalid_scopes.join(", ")}")
@@ -290,6 +285,22 @@ class Lti::IMS::Registration < ApplicationRecord
     end
   end
 
+  def infer_privacy_level_from(claims)
+    has_picture = claims.include?("picture")
+    has_name = claims.include?("name") || claims.include?("given_name") || claims.include?("family_name") || claims.include?("https://purl.imsglobal.org/spec/lti/claim/lis")
+    has_email = claims.include?("email")
+
+    if has_picture || (has_name && has_email)
+      "public"
+    elsif has_name && !has_email
+      "name_only"
+    elsif has_email
+      "email_only"
+    else
+      "anonymous"
+    end
+  end
+
   def canvas_placement_name(placement)
     # IMS placement names that have different names in Canvas
     return "link_selection" if placement == "ContentArea"
@@ -300,7 +311,39 @@ class Lti::IMS::Registration < ApplicationRecord
     placement.start_with?(canvas_extension) ? placement.sub(canvas_extension, "") : placement
   end
 
-  def width_and_height_settings(message, placement)
+  # placement_* Methods used to construct placement in build_placement_for:
+
+  def placement_display_settings(message)
+    display_type = message[DISPLAY_TYPE_EXTENSION]
+    if display_type == "new_window"
+      { display_type: "default", windowTarget: "_blank" }
+    else
+      { display_type: }
+    end
+  end
+
+  def placement_visibility(message)
+    availability = message[PLACEMENT_VISIBILITY_EXTENSION]
+    if availability
+      PLACEMENT_VISIBILITY_OPTIONS.include?(availability) ? availability : nil
+    else
+      nil
+    end
+  end
+
+  def placement_eula(placement_name:, eula_message:)
+    if eula_message && placement_name == "ActivityAssetProcessor"
+      {
+        enabled: true,
+        target_link_uri: eula_message["target_link_uri"],
+        custom_fields: eula_message["custom_parameters"]
+      }.compact
+    else
+      nil
+    end
+  end
+
+  def placement_width_and_height_settings(message, placement)
     keys = ["selection_width", "selection_height"]
     # placements that use launch_width and launch_height
     # instead of selection_width and selection_height
@@ -316,21 +359,5 @@ class Lti::IMS::Registration < ApplicationRecord
       keys[0].to_sym => values[0],
       keys[1].to_sym => values[1],
     }
-  end
-
-  def infer_privacy_level_from(claims)
-    has_picture = claims.include?("picture")
-    has_name = claims.include?("name") || claims.include?("given_name") || claims.include?("family_name") || claims.include?("https://purl.imsglobal.org/spec/lti/claim/lis")
-    has_email = claims.include?("email")
-
-    if has_picture || (has_name && has_email)
-      "public"
-    elsif has_name && !has_email
-      "name_only"
-    elsif has_email
-      "email_only"
-    else
-      "anonymous"
-    end
   end
 end

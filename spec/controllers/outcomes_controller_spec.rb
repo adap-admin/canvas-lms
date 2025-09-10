@@ -18,7 +18,11 @@
 # with this program. If not, see <http://www.gnu.org/licenses/>.
 #
 
+require "feature_flag_helper"
+
 describe OutcomesController do
+  include FeatureFlagHelper
+
   def context_outcome(context)
     @outcome_group ||= context.root_outcome_group
     @outcome = context.created_learning_outcomes.create!(title: "outcome")
@@ -150,17 +154,9 @@ describe OutcomesController do
 
     context "outcomes_friendly_description" do
       it "returns true if outcomes_friendly_description feature flag is enabled" do
-        Account.site_admin.enable_feature!(:outcomes_friendly_description)
         user_session(@admin)
         get "index", params: { account_id: @account.id }
         expect(assigns[:js_env][:OUTCOMES_FRIENDLY_DESCRIPTION]).to be true
-      end
-
-      it "returns false if outcomes_friendly_description feature flag is disabled" do
-        Account.site_admin.disable_feature!(:outcomes_friendly_description)
-        user_session(@admin)
-        get "index", params: { account_id: @account.id }
-        expect(assigns[:js_env][:OUTCOMES_FRIENDLY_DESCRIPTION]).to be false
       end
     end
 
@@ -199,17 +195,23 @@ describe OutcomesController do
 
   context "menu_option_for_outcome_details_page" do
     it "returns true if menu_option_for_outcome_details_page feature flage is enabled" do
-      Account.site_admin.enable_feature!(:menu_option_for_outcome_details_page)
       user_session(@admin)
       get "index", params: { account_id: @account.id }
       expect(assigns[:js_env][:MENU_OPTION_FOR_OUTCOME_DETAILS_PAGE]).to be true
     end
 
     it "returns false if menu_option_for_outcome_details_page feature flage is disabled" do
-      Account.site_admin.disable_feature!(:menu_option_for_outcome_details_page)
+      mock_feature_flag_on_account(:menu_option_for_outcome_details_page, false)
       user_session(@admin)
       get "index", params: { account_id: @account.id }
       expect(assigns[:js_env][:MENU_OPTION_FOR_OUTCOME_DETAILS_PAGE]).to be false
+    end
+
+    it "returns true if menu_option_for_outcome_details_page feature flag is enabled" do
+      allow_any_instance_of(Account).to receive(:feature_enabled?).and_call_original
+      user_session(@admin)
+      get "index", params: { account_id: @account.id }
+      expect(assigns[:js_env][:MENU_OPTION_FOR_OUTCOME_DETAILS_PAGE]).to be true
     end
   end
 
@@ -493,6 +495,16 @@ describe OutcomesController do
       end
     end
 
+    it "creates attachment associations if necessary" do
+      user_session(@teacher)
+      aa_test_data = AttachmentAssociationsSpecHelper.new(@course.account, @course)
+      post "create", params: { course_id: @course.id, learning_outcome: outcome_params.merge({ description: aa_test_data.base_html }) }
+      expect(assigns[:outcome]).not_to be_nil
+      aas = AttachmentAssociation.where(context_type: "LearningOutcome", context_id: assigns[:outcome].id)
+      expect(aas.count).to eq 1
+      expect(aas.first.attachment_id).to eq aa_test_data.attachment1.id
+    end
+
     it "allows creating a new outcome with a specific group" do
       # create a new group that is a child of the root group that we can
       # set our new outcome to belong to
@@ -550,6 +562,30 @@ describe OutcomesController do
                               learning_outcome: { short_description: test_string } }
       @outcome.reload
       expect(@outcome[:short_description]).to eql test_string
+    end
+
+    it "updates attachment associations if necessary" do
+      user_session(@teacher)
+      aa_test_data = AttachmentAssociationsSpecHelper.new(@course.account, @course)
+      put "update", params: { course_id: @course.id,
+                              id: @outcome.id,
+                              learning_outcome: { description: aa_test_data.added_html } }
+
+      aas = AttachmentAssociation.where(context_type: "LearningOutcome", context_id: @outcome.id)
+      expect(aas.count).to eq 2
+      attachment_ids = aas.pluck(:attachment_id)
+      expect(attachment_ids).to match_array [aa_test_data.attachment1.id, aa_test_data.attachment2.id]
+    end
+
+    it "removes attachment associations if necessary" do
+      user_session(@teacher)
+      aa_test_data = AttachmentAssociationsSpecHelper.new(@course.account, @course)
+      put "update", params: { course_id: @course.id,
+                              id: @outcome.id,
+                              learning_outcome: { description: aa_test_data.removed_html } }
+
+      aas = AttachmentAssociation.where(context_type: "LearningOutcome", context_id: @outcome.id)
+      expect(aas.count).to eq 0
     end
   end
 

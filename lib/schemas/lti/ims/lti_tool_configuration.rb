@@ -40,7 +40,8 @@ module Schemas::Lti::IMS
         # Required properties
         "type" => {
           "type" => "string",
-          "enum" => Lti::ResourcePlacement::PLACEMENTS_BY_MESSAGE_TYPE.keys
+          "enum" => Lti::ResourcePlacement::PLACEMENT_BASED_MESSAGE_TYPES +
+                    Lti::ResourcePlacement::PLACEMENTLESS_MESSAGE_TYPES
         }.freeze,
 
         # Optional properties
@@ -84,6 +85,7 @@ module Schemas::Lti::IMS
       "type" => "object",
       "required" => %w[
         domain
+        target_link_uri
         messages
         claims
       ].freeze,
@@ -106,6 +108,7 @@ module Schemas::Lti::IMS
             "type" => "string"
           }.freeze
         }.freeze,
+        "target_link_uri" => { "type" => "string" }.freeze,
 
         # Optional properties
         "secondary_domains" => {
@@ -116,7 +119,6 @@ module Schemas::Lti::IMS
           }.freeze
         }.freeze,
         "deployment_id" => { "type" => %w[string null] }.freeze,
-        "target_link_uri" => { "type" => %w[string null] }.freeze,
         "custom_parameters" => CUSTOM_PARAMS_SCHEMA,
         "description" => { "type" => %w[string null] }.freeze,
 
@@ -125,6 +127,19 @@ module Schemas::Lti::IMS
           { type: %w[string null], enum: [nil, *Lti::PrivacyLevelExpander::SUPPORTED_LEVELS] },
         ::Lti::IMS::Registration::TOOL_ID_EXTENSION => { type: %w[string null] },
         ::Lti::IMS::Registration::VENDOR_EXTENSION => { type: %w[string null] },
+        ::Lti::IMS::Registration::CONTENT_MIGRATION_EXTENSION => {
+          "type" => "object",
+          "required" => %w[
+            export_start_url
+            import_start_url
+          ].freeze,
+          "properties" => {
+            "export_start_url" => { "type" => "string", "format" => "uri" }.freeze,
+            "import_start_url" => { "type" => "string", "format" => "uri" }.freeze,
+            "export_format" => { type: %w[string null] },
+            "import_format" => { type: %w[string null] },
+          }
+        }
       }.freeze
     }.freeze
 

@@ -66,6 +66,21 @@ RSpec.describe Lti::RegistrationsController do
       end
     end
 
+    context "with a sub-account admin" do
+      let(:sub_account_user) do
+        account_admin_user(account: account_model(parent_account: account))
+      end
+
+      before do
+        user_session(sub_account_user)
+      end
+
+      it "redirects to the homepage" do
+        get :index, params: { account_id: account.id }
+        expect(response).to be_redirect
+      end
+    end
+
     context "with flag disabled" do
       before do
         account.disable_feature!(:lti_registrations_page)
@@ -73,6 +88,15 @@ RSpec.describe Lti::RegistrationsController do
 
       it "returns 404" do
         get :index, params: { account_id: account.id }
+        expect(response).to be_not_found
+      end
+    end
+
+    context "from a sub-account context" do
+      let(:subaccount) { account_model(parent_account: account) }
+
+      it "isn't found" do
+        get :index, params: { account_id: subaccount.id }
         expect(response).to be_not_found
       end
     end
@@ -725,7 +749,7 @@ RSpec.describe Lti::RegistrationsController do
 
     context "for nonexistent registration" do
       it "returns 404" do
-        get "/api/v1/accounts/#{account.id}/lti_registrations/#{registration.id + 1}"
+        get "/api/v1/accounts/#{account.id}/lti_registrations/#{registration.id + 1_000}"
         expect(response).to be_not_found
       end
     end
@@ -927,29 +951,22 @@ RSpec.describe Lti::RegistrationsController do
     end
 
     let(:other_admin) { account_admin_user(account:) }
-    let(:registration) { developer_key.lti_registration }
+    let(:registration) { lti_registration_with_tool(account:, created_by: admin) }
     let(:developer_key) do
-      lti_developer_key_model(account:).tap do |dk|
-        lti_tool_configuration_model(developer_key: dk, lti_registration: dk.lti_registration)
-      end
+      registration.developer_key
     end
     let(:tool_configuration) { developer_key.tool_configuration }
     let(:admin_nickname) { "New Name" }
     let(:name) { "foo" }
     let(:vendor) { "vendor" }
 
-    it "is successful" do
-      expect(subject).to be_successful
-      expect(registration.reload.admin_nickname).to eq(admin_nickname)
-      expect(registration.description).to eq(params[:description])
-      expect(registration.updated_by).to eq(admin)
-    end
-
     it "updates the registration's attributes" do
       expect(subject).to be_successful
 
       registration.reload
 
+      expect(registration.description).to eq(params[:description])
+      expect(registration.updated_by).to eq(admin)
       expect(registration.admin_nickname).to eq(admin_nickname)
       expect(registration.vendor).to eq(vendor)
       expect(registration.name).to eq(name)
@@ -1002,6 +1019,70 @@ RSpec.describe Lti::RegistrationsController do
     it "doesn't create an unnecessary overlay" do
       expect { subject }.not_to change { Lti::Overlay.count }
       expect(subject).to be_successful
+    end
+
+    context "change-log tracking" do
+      # The update request above changes a TON of stuff and makes the diff
+      # rather large. We'll make targeted changes here instead.
+      let(:new_placement_config) do
+        {
+          placement: "file_index_menu",
+          message_type: "LtiResourceLinkRequest",
+          target_link_uri: "http://lti13testtool.docker/blti_launch",
+          title: "Test Placement",
+          icon_url: "http://lti13testtool.docker/blti_launch",
+          selection_height: 500,
+          selection_width: 500,
+        }
+      end
+      let(:new_internal_configuration) do
+        registration.internal_lti_configuration.dup.tap do |config|
+          config[:oidc_initiation_url] = "http://lti13testtool.docker/blti_launch"
+          config[:placements] << new_placement_config
+        end
+      end
+      let(:params) do
+        {
+          id: registration.id,
+          configuration: new_internal_configuration,
+          admin_nickname: "a neat nickname",
+          vendor: "totally different vendor"
+        }
+      end
+
+      it "tracks the changes" do
+        old_nickname = registration.admin_nickname
+        old_oidc_initiation_url = registration.internal_lti_configuration[:oidc_initiation_url]
+        old_placements = registration.internal_lti_configuration[:placements]
+        expect { subject }.to change { Lti::RegistrationHistoryEntry.count }.by(1)
+        expect(subject).to be_successful
+
+        entry = Lti::RegistrationHistoryEntry.last
+        expect(entry.created_by).to eq(admin)
+        expect(entry.lti_registration).to eq(registration)
+        expect(entry.diff["registration"])
+          .to match_array([
+                            [
+                              "~", ["admin_nickname"], old_nickname, "a neat nickname"
+                            ],
+                            [
+                              "~", ["vendor"], registration.vendor, "totally different vendor"
+                            ]
+                          ])
+        expect(entry.diff["internal_lti_configuration"])
+          .to match_array([
+                            [
+                              "~", ["oidc_initiation_url"], old_oidc_initiation_url, "http://lti13testtool.docker/blti_launch"
+                            ],
+                            [
+                              "+", ["placements", old_placements.length], new_placement_config.with_indifferent_access
+                            ]
+                          ])
+        expect(entry.diff["developer_key"])
+          .to match_array([
+                            ["~", ["oidc_initiation_url"], old_oidc_initiation_url, "http://lti13testtool.docker/blti_launch"]
+                          ])
+      end
     end
 
     context "attempting to update disallowed fields" do
@@ -1443,12 +1524,11 @@ RSpec.describe Lti::RegistrationsController do
     end
 
     context "when model-level validations fail" do
-      # for example, when the account is not a root account
-      subject { post "/api/v1/accounts/#{child_account.id}/lti_registrations/#{registration.id}/bind", params: { workflow_state: } }
+      # for example, when the registration isn't in the account chain.
+      subject { post "/api/v1/accounts/#{account.id}/lti_registrations/#{other_registration.id}/bind", params: { workflow_state: } }
 
-      let(:child_account) { account_model(parent_account: account) }
-      let(:registration) { developer_key.lti_registration }
-      let(:developer_key) { lti_developer_key_model(account: child_account) }
+      let(:other_account) { account_model }
+      let(:other_registration) { lti_developer_key_model(account: other_account).lti_registration }
 
       it "returns 422" do
         subject
@@ -2009,6 +2089,510 @@ RSpec.describe Lti::RegistrationsController do
         expect(subject).to be_successful
         expect(response_json[:name]).to eq("Test Tool")
         expect(response_json[:admin_nickname]).to eq("Test Nickname")
+      end
+    end
+  end
+
+  describe "GET context_search", type: :request do
+    subject do
+      get "/api/v1/accounts/#{account.id}/lti_registrations/#{registration.id}/deployments/#{deployment.id}/context_search",
+          params: { search_term:, only_children_of: }.compact,
+          as: :json
+      response
+    end
+
+    let(:account) { account_model }
+    let(:admin) { account_admin_user(account:) }
+    let(:registration) { lti_registration_with_tool(account:) }
+    let(:deployment) { registration.deployments.first }
+    let(:search_term) { nil }
+    let(:only_children_of) { nil }
+
+    before do
+      user_session(admin)
+      account.enable_feature!(:lti_registrations_page)
+      account.enable_feature!(:lti_registrations_next)
+    end
+
+    context "without user session" do
+      before { remove_user_session }
+
+      it "returns 401" do
+        subject
+        expect(response).to be_unauthorized
+      end
+    end
+
+    context "with non-admin user" do
+      let(:student) { student_in_course(account:).user }
+
+      before { user_session(student) }
+
+      it "returns 403" do
+        subject
+        expect(response).to be_forbidden
+      end
+    end
+
+    context "with flag disabled" do
+      before { account.disable_feature!(:lti_registrations_page) }
+
+      it "returns 404" do
+        subject
+        expect(response).to be_not_found
+      end
+    end
+
+    context "with new flag disabled" do
+      before do
+        deployment # create before disabling flag that would otherwise prevent this
+        account.disable_feature!(:lti_registrations_next)
+      end
+
+      it "returns 404" do
+        subject
+        expect(response).to be_not_found
+      end
+    end
+
+    context "with invalid registration id" do
+      let(:other_root_account) { account_model }
+      let(:registration) { lti_registration_with_tool(account: other_root_account) }
+
+      before do
+        other_root_account.enable_feature!(:lti_registrations_page)
+        other_root_account.enable_feature!(:lti_registrations_next)
+      end
+
+      it "returns 404" do
+        subject
+        expect(response).to be_not_found
+      end
+    end
+
+    context "with invalid deployment id" do
+      let(:other_account) { account_model }
+      let(:other_registration) { lti_registration_with_tool(account: other_account) }
+      let(:deployment) { other_registration.deployments.first }
+
+      before do
+        other_account.enable_feature!(:lti_registrations_page)
+        other_account.enable_feature!(:lti_registrations_next)
+      end
+
+      it "returns 404" do
+        subject
+        expect(response).to be_not_found
+      end
+    end
+
+    context "with course-level deployment" do
+      let(:course) { course_model(account:) }
+      let(:deployment) { registration.new_external_tool(course) }
+
+      it "returns empty accounts and courses" do
+        subject
+        expect(response_json[:accounts].length).to eq(0)
+        expect(response_json[:courses].length).to eq(0)
+      end
+    end
+
+    it { is_expected.to be_successful }
+
+    context "with an account" do
+      let(:subaccount) { account_model(parent_account: account, root_account: account, name: "Sub Account", sis_source_id: "FOO") }
+
+      before { subaccount }
+
+      it "includes the account" do
+        subject
+        expect(response_json[:accounts].length).to eq(1)
+      end
+
+      it "includes all account data" do
+        subject
+        account_json = response_json[:accounts].find { |a| a[:id] == subaccount.id.to_s }.with_indifferent_access
+        expect(account_json).to include(
+          id: subaccount.id.to_s,
+          name: subaccount.name,
+          sis_id: subaccount.sis_source_id,
+          display_path: []
+        )
+      end
+
+      context "with nested subaccounts" do
+        let(:sub2) { account_model(parent_account: subaccount, root_account: account, name: "Sub Sub Account", sis_source_id: "BAR") }
+        let(:sub3) { account_model(parent_account: sub2, root_account: account, name: "Sub Sub Sub Account", sis_source_id: "BAZ") }
+
+        before { sub3 }
+
+        it "does not include self in the display path" do
+          subject
+          account_json = response_json[:accounts].find { |a| a[:id] == sub3.id.to_s }
+          expect(account_json[:display_path]).not_to include(sub3.name)
+        end
+
+        it "includes all parent accounts except root in the display path" do
+          subject
+          account_json = response_json[:accounts].find { |a| a[:id] == sub3.id.to_s }
+          expect(account_json[:display_path]).to eq([subaccount.name, sub2.name])
+        end
+      end
+    end
+
+    context "with a course" do
+      let(:course) { course_model(account:, sis_source_id: "COURSE_SIS_ID", course_code: "FOO101") }
+
+      before { course }
+
+      it "includes the course" do
+        subject
+        expect(response_json[:courses].length).to eq(1)
+      end
+
+      it "includes all course data" do
+        subject
+        expect(response_json[:courses].first.with_indifferent_access).to include(
+          id: course.id.to_s,
+          name: course.name,
+          sis_id: course.sis_source_id,
+          course_code: course.course_code,
+          display_path: []
+        )
+      end
+
+      context "with course nested in subaccounts" do
+        let(:subaccount) { account_model(parent_account: account, root_account: account, name: "Sub Account", sis_source_id: "FOO") }
+        let(:sub2) { account_model(parent_account: subaccount, root_account: account, name: "Sub Sub Account", sis_source_id: "BAR") }
+        let(:course) { course_model(account: sub2, sis_source_id: "COURSE_SIS_ID", course_code: "FOO101") }
+
+        before { course }
+
+        it "does not include self in the display path" do
+          subject
+          course_json = response_json[:courses].find { |c| c[:id] == course.id.to_s }
+          expect(course_json[:display_path]).not_to include(course.name)
+        end
+
+        it "includes all parent accounts except root in the display path" do
+          subject
+          course_json = response_json[:courses].find { |c| c[:id] == course.id.to_s }
+          expect(course_json[:display_path]).to eq([subaccount.name, sub2.name])
+        end
+      end
+    end
+
+    context "with cross-shard registration" do
+      specs_require_sharding
+
+      let(:registration) { @shard2.activate { lti_registration_with_tool(account: xshard_account) } }
+      let(:xshard_account) { @shard2.activate { account_model } }
+      let(:deployment) { registration.new_external_tool(account) }
+      let(:subaccount) { account_model(parent_account: account, root_account: account, name: "Sub Account", sis_source_id: "FOO") }
+
+      before { subaccount }
+
+      it { is_expected.to be_successful }
+
+      it "includes local contexts" do
+        subject
+        expect(response_json[:accounts].length).to eq(1)
+      end
+
+      context "with cross-shard deployment" do
+        let(:deployment) { @shard2.activate { registration.new_external_tool(xshard_account) } }
+
+        it "returns 404" do
+          subject
+          expect(response).to be_not_found
+        end
+      end
+    end
+
+    context "with normal data" do
+      let(:subaccount) { account_model(parent_account: account, root_account: account, name: "Sub Account", sis_source_id: "FOO") }
+      let(:course) { course_model(account:, sis_source_id: "COURSE_SIS_ID", course_code: "FOO101", name: "Foo") }
+      let(:other_course) { course_model(account: subaccount, sis_source_id: "OTHER_COURSE_SIS_ID", course_code: "BAR202", name: "Bar") }
+      let(:other_account) { account_model(parent_account: account, root_account: account, name: "Other Account", sis_source_id: "BAR") }
+
+      before do
+        subaccount
+        course
+        other_course
+        other_account
+      end
+
+      it "includes all accounts" do
+        subject
+        expect(response_json[:accounts].length).to eq(2)
+      end
+
+      it "includes all courses" do
+        subject
+        expect(response_json[:courses].length).to eq(2)
+      end
+
+      it "returns them in alphabetical order" do
+        subject
+        expect(response_json[:courses].first[:name]).to eq("Bar")
+        expect(response_json[:courses].second[:name]).to eq("Foo")
+        expect(response_json[:accounts].first[:name]).to eq("Other Account")
+        expect(response_json[:accounts].second[:name]).to eq("Sub Account")
+      end
+
+      context "with search term" do
+        context "that matches nothing" do
+          let(:search_term) { "nonexistent" }
+
+          it "returns empty accounts and courses" do
+            subject
+            expect(response_json[:accounts].length).to eq(0)
+            expect(response_json[:courses].length).to eq(0)
+          end
+        end
+
+        context "that matches name" do
+          let(:search_term) { "foo" }
+
+          it "returns accounts and courses matching the search term" do
+            subject
+            expect(response_json[:accounts].length).to eq(1)
+            expect(response_json[:courses].length).to eq(1)
+
+            account_json = response_json[:accounts].first
+            expect(account_json[:name]).to include("Sub Account")
+
+            course_json = response_json[:courses].first
+            expect(course_json[:course_code]).to include("FOO101")
+          end
+        end
+
+        context "that matches sis_source_id" do
+          let(:search_term) { "COURSE_SIS_ID" }
+
+          it "returns accounts and courses matching the search term" do
+            subject
+            expect(response_json[:accounts].length).to eq(0)
+            expect(response_json[:courses].length).to eq(2)
+
+            course_json = response_json[:courses].first
+            expect(course_json[:sis_id]).to include("COURSE_SIS_ID")
+          end
+        end
+
+        context "that matches course_code" do
+          let(:search_term) { "FOO101" }
+
+          it "returns accounts and courses matching the search term" do
+            subject
+            expect(response_json[:accounts].length).to eq(0)
+            expect(response_json[:courses].length).to eq(1)
+
+            course_json = response_json[:courses].first
+            expect(course_json[:course_code]).to include("FOO101")
+          end
+        end
+      end
+
+      context "with only_children_of" do
+        let(:only_children_of) { subaccount.id }
+        let(:subsubaccount) { account_model(parent_account: subaccount, root_account: account, name: "Sub Sub Account", sis_source_id: "BAZ") }
+        let(:subsubcourse) { course_model(account: subsubaccount, sis_source_id: "SUBSUB_COURSE_SIS_ID", course_code: "BAZ303") }
+        let(:subsubsubaccount) { account_model(parent_account: subsubaccount, root_account: account, name: "Sub Sub Sub Account", sis_source_id: "QUX") }
+
+        before do
+          subsubaccount
+          subsubcourse
+          subsubsubaccount
+        end
+
+        it "returns only accounts and courses that are direct children of the account" do
+          subject
+          expect(response_json[:accounts].length).to eq(1)
+          expect(response_json[:courses].length).to eq(1)
+
+          account_json = response_json[:accounts].first
+          expect(account_json[:id]).to eq(subsubaccount.id.to_s)
+
+          course_json = response_json[:courses].first
+          expect(course_json[:id]).to eq(other_course.id.to_s)
+        end
+
+        it "does not include nested children" do
+          subject
+
+          nested_account = response_json[:accounts].find { |a| a[:id] == subsubsubaccount.id.to_s }
+          expect(nested_account).to be_nil
+
+          nested_course = response_json[:courses].find { |c| c[:id] == subsubcourse.id.to_s }
+          expect(nested_course).to be_nil
+        end
+
+        context "with search term" do
+          let(:root_course) { course_model(account:, sis_source_id: "ROOT_COURSE_SIS_ID", course_code: "FOO102") }
+
+          before { root_course }
+
+          it "will not return accounts or courses outside the specified account" do
+            subject
+
+            course_json = response_json[:courses].find { |c| c[:id] == root_course.id.to_s }
+            expect(course_json).to be_nil
+          end
+        end
+
+        context "that is for account outside deployment" do
+          let(:deployment) { registration.new_external_tool(subaccount) }
+          let(:other_account) { account_model(parent_account: account, root_account: account, name: "Other Account", sis_source_id: "BAR") }
+          let(:only_children_of) { other_account.id }
+
+          it "returns 422" do
+            subject
+            expect(response).to be_unprocessable
+          end
+        end
+      end
+    end
+  end
+
+  describe "GET overlay_history", type: :request do
+    subject { get "/api/v1/accounts/#{account.id}/lti_registrations/#{registration.id}/overlay_history", params: { limit: }.compact }
+
+    let_once(:developer_key) { tool_config.developer_key }
+    let_once(:registration) { developer_key.lti_registration }
+    let_once(:tool_config) { lti_tool_configuration_model(account:) }
+    let_once(:account_binding) { lti_registration_account_binding_model(registration:, account:) }
+    let_once(:overlay) { lti_overlay_model(account:, registration:, data: { "title" => "Test Title" }) }
+    let(:limit) { nil }
+
+    before do
+      tool_config
+      account.enable_feature!(:lti_registrations_next)
+      overlay
+    end
+
+    context "without user session" do
+      before { remove_user_session }
+
+      it "returns 401" do
+        subject
+        expect(response).to be_unauthorized
+      end
+    end
+
+    context "with non-admin user" do
+      let(:student) { student_in_course(account:).user }
+
+      before { user_session(student) }
+
+      it "returns 403" do
+        subject
+        expect(response).to be_forbidden
+      end
+    end
+
+    context "with flag disabled" do
+      before { account.disable_feature!(:lti_registrations_page) }
+
+      it "returns 404" do
+        subject
+        expect(response).to be_not_found
+      end
+    end
+
+    context "with lti_registrations_next flag disabled" do
+      before { account.disable_feature!(:lti_registrations_next) }
+
+      it "returns 404" do
+        subject
+        expect(response).to be_not_found
+      end
+    end
+
+    context "for nonexistent registration" do
+      it "returns 404" do
+        get "/api/v1/accounts/#{account.id}/lti_registrations/#{registration.id + 1000}/overlay_history"
+        expect(response).to be_not_found
+      end
+    end
+
+    context "with no overlay" do
+      before { overlay.destroy }
+
+      it "returns empty array" do
+        subject
+        expect(response).to be_successful
+        expect(response_json).to eq([])
+      end
+    end
+
+    context "with overlay history" do
+      before do
+        # Create some overlay versions
+        3.times do |i|
+          overlay.update!(data: { "title" => "Title #{i}" }, updated_by: admin)
+        end
+      end
+
+      it "is successful" do
+        subject
+        expect(response).to be_successful
+      end
+
+      it "returns the overlay history" do
+        subject
+        expect(response_json).to be_an(Array)
+        expect(response_json.length).to eq(3)
+      end
+
+      it "includes version details" do
+        subject
+        version = response_json.first
+        expect(version).to include(
+          "created_at" => an_instance_of(String),
+          "updated_at" => an_instance_of(String),
+          "caused_by_reset" => be_in([true, false]),
+          "diff" => an_instance_of(Array)
+        )
+      end
+
+      context "with limit parameter" do
+        let(:limit) { 2 }
+
+        it "respects the limit" do
+          subject
+          expect(response_json.length).to eq(2)
+        end
+      end
+
+      context "with limit of 0" do
+        let(:limit) { 0 }
+
+        it "returns 422" do
+          subject
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(response_json["errors"].first["message"]).to include("limit must be a positive integer")
+        end
+      end
+
+      context "with limit exceeding maximum" do
+        let(:limit) { 102 }
+
+        it "returns 422" do
+          subject
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(response_json["errors"].first["message"]).to include("limit cannot exceed 101")
+        end
+      end
+
+      context "with invalid limit" do
+        let(:limit) { "invalid" }
+
+        it "returns 422" do
+          subject
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(response_json["errors"].first["message"]).to include("limit must be a positive integer")
+        end
       end
     end
   end

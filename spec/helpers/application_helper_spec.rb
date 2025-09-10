@@ -19,8 +19,10 @@
 #
 
 require "nokogiri"
+require "feature_flag_helper"
 
 describe ApplicationHelper do
+  include FeatureFlagHelper
   include ERB::Util
 
   alias_method :content_tag_without_nil_return, :content_tag
@@ -919,7 +921,7 @@ describe ApplicationHelper do
 
       it "returns token's developer_key with @access_token set" do
         user = user_model
-        developer_key = DeveloperKey.create!
+        developer_key = DeveloperKey.create!(name: "Test Developer Key")
         @access_token = user.access_tokens.where(developer_key_id: developer_key).create!
         expect(file_access_developer_key).to eql developer_key
       end
@@ -1036,7 +1038,7 @@ describe ApplicationHelper do
       end
 
       it "creates an authenticator aware of the access token if present" do
-        @access_token = logged_in_user.access_tokens.create!
+        @access_token = logged_in_user.access_tokens.create!(purpose: "Test Access Token")
         expect(file_authenticator.access_token).to eql @access_token
       end
 
@@ -1445,7 +1447,7 @@ describe ApplicationHelper do
 
     context "when improved_outcomes_management FF is disabled" do
       it "sets improved_outcomes_management key in js_env to false" do
-        @course.root_account.disable_feature! :improved_outcomes_management
+        mock_feature_flag_on_account(:improved_outcomes_management, false)
         helper.improved_outcomes_management_js_env
         expect(js_env).to have_key :IMPROVED_OUTCOMES_MANAGEMENT
         expect(js_env[:IMPROVED_OUTCOMES_MANAGEMENT]).to be(false)
@@ -1502,6 +1504,34 @@ describe ApplicationHelper do
           expect(readable_size_mib).to eq(readable_size)
         end
       end
+    end
+  end
+
+  describe "#thumbnail_image_url" do
+    let(:root_account) { double("Account") }
+    let(:attachment) { double("Attachment", root_account:, uuid: "abc123") }
+
+    context "when :file_association_access feature is enabled" do
+      before do
+        allow(root_account).to receive(:feature_enabled?).with(:file_association_access).and_return(true)
+      end
+
+      it "calls thumbnail_image_plain_url with the correct arguments" do
+        expect(helper).to receive(:thumbnail_image_plain_url).with(attachment, {}).and_return("plain_url")
+        expect(helper.thumbnail_image_url(attachment)).to eq("plain_url")
+      end
+
+      it "passes url_options to thumbnail_image_plain_url" do
+        expect(helper).to receive(:thumbnail_image_plain_url).with(attachment, { foo: "bar" }).and_return("plain_url")
+        expect(helper.thumbnail_image_url(attachment, nil, { foo: "bar" })).to eq("plain_url")
+      end
+    end
+  end
+
+  describe "include_masquerade_stylesheets" do
+    it "returns a stylesheet link tag for user_masquerade" do
+      expect(include_masquerade_stylesheets).to include("user_masquerade")
+      expect(include_masquerade_stylesheets).to include("stylesheet")
     end
   end
 end

@@ -23,6 +23,7 @@ require_relative "../file_uploads_spec_helper"
 
 class TestCourseApi
   include Api::V1::Course
+
   def feeds_calendar_url(feed_code)
     "feed_calendar_url(#{feed_code.inspect})"
   end
@@ -1198,7 +1199,8 @@ describe CoursesController, type: :request do
               "public_description" => "Nature is lethal but it doesn't hold a candle to man.",
               "course_format" => "online",
               "time_zone" => "America/Juneau",
-              "license" => "cc_by_sa"
+              "license" => "cc_by_sa",
+              "template" => false
             }
           }
           course_response = post_params["course"].merge({
@@ -1282,7 +1284,8 @@ describe CoursesController, type: :request do
               "sis_import_id" => nil,
               "public_description" => "Nature is lethal but it doesn't hold a candle to man.",
               "time_zone" => "America/Chicago",
-              "license" => "cc_by_sa"
+              "license" => "cc_by_sa",
+              "template" => false
             }
           }
           course_response = post_params["course"].merge({
@@ -1471,7 +1474,6 @@ describe CoursesController, type: :request do
           )
           template.assignments.create!(title: "my assignment")
 
-          @account.root_account.enable_feature!(:course_templates)
           @account.root_account.enable_feature!(:filter_speed_grader_by_student_group)
           @account.update!(course_template: template)
 
@@ -1822,8 +1824,6 @@ describe CoursesController, type: :request do
         end
 
         context "with course templates" do
-          before { @course.root_account.enable_feature!(:course_templates) }
-
           it "allows setting a template" do
             # can't do it if anyone is enrolled
             @course.enrollments.each(&:destroy)
@@ -1983,6 +1983,14 @@ describe CoursesController, type: :request do
           raw_api_call(:put, @path, @params, @new_values.merge(sis_course_id: "NEW123"))
           @course.reload
           expect(@course.sis_source_id).to eql original_sis
+        end
+
+        it "is not able to update the grading scheme when restricted to admins" do
+          @course.root_account.settings[:restrict_grading_scheme_editing_to_admins] = true
+          expect do
+            api_call(:put, @path, @params, course: { grading_standard_id: 123 })
+            @course.reload
+          end.to_not change { @course.grading_standard_id }
         end
 
         context "when an assignment is due in a closed grading period" do
@@ -2496,6 +2504,101 @@ describe CoursesController, type: :request do
     it "includes subaccount_name if requested for backwards compatibility" do
       json = api_call(:get, "/api/v1/courses.json", { controller: "courses", action: "index", format: "json" }, { include: ["subaccount"] })
       expect(json.first["subaccount_name"]).to eq "Default Account"
+    end
+
+    describe "active_teachers include" do
+      before :once do
+        @active_teacher = user_factory(name: "Active Teacher")
+        @inactive_teacher = user_factory(name: "Inactive Teacher")
+        @rejected_teacher = user_factory(name: "Rejected Teacher")
+        @deleted_teacher = user_factory(name: "Deleted Teacher")
+        @user = @me
+
+        @active_enrollment = @course1.enroll_teacher(@active_teacher)
+
+        @inactive_enrollment = @course1.enroll_teacher(@inactive_teacher)
+        @inactive_enrollment.update!(workflow_state: "inactive")
+
+        @rejected_enrollment = @course1.enroll_teacher(@rejected_teacher)
+        @rejected_enrollment.update!(workflow_state: "rejected")
+
+        @deleted_enrollment = @course1.enroll_teacher(@deleted_teacher)
+        @deleted_enrollment.update!(workflow_state: "deleted")
+      end
+
+      it "includes only active teachers when active_teachers is requested" do
+        json = api_call(:get,
+                        "/api/v1/courses.json",
+                        { controller: "courses", action: "index", format: "json" },
+                        { include: ["active_teachers"] })
+
+        course_json = json.find { |c| c["id"] == @course1.id }
+        expect(course_json).not_to be_nil
+        expect(course_json).to have_key("teachers")
+
+        teacher_names = course_json["teachers"].pluck("display_name")
+        expect(teacher_names).to include("Active Teacher")
+        expect(teacher_names).not_to include("Inactive Teacher")
+        expect(teacher_names).not_to include("Rejected Teacher")
+        expect(teacher_names).not_to include("Deleted Teacher")
+      end
+
+      it "includes unique active teachers when active_teachers is requested" do
+        @course1.enroll_teacher(@active_teacher, section: @course1.course_sections.create!(name: "Section 2"))
+
+        json = api_call(:get,
+                        "/api/v1/courses.json",
+                        { controller: "courses", action: "index", format: "json" },
+                        { include: ["active_teachers"] })
+
+        course_json = json.find { |c| c["id"] == @course1.id }
+        expect(course_json).not_to be_nil
+        expect(course_json).to have_key("teachers")
+
+        active_teacher_entries = course_json["teachers"].select { |t| t["display_name"] == "Active Teacher" }
+        expect(active_teacher_entries.length).to eq(1)
+      end
+
+      it "includes active_teachers for individual course show" do
+        json = api_call_as_user(@me,
+                                :get,
+                                "/api/v1/courses/#{@course1.id}",
+                                { controller: "courses", action: "show", id: @course1.to_param, format: "json" },
+                                { include: ["active_teachers"] })
+
+        expect(json).to have_key("teachers")
+        teacher_names = json["teachers"].pluck("display_name")
+        expect(teacher_names).to include("Active Teacher")
+        expect(teacher_names).not_to include("Inactive Teacher")
+        expect(teacher_names).not_to include("Rejected Teacher")
+        expect(teacher_names).not_to include("Deleted Teacher")
+      end
+
+      it "returns empty teachers array when no active teachers exist" do
+        @course1.teacher_enrollments.update_all(workflow_state: "inactive")
+        @course1.enroll_student(@me, enrollment_state: "active")
+        @me.account_users.create!(account: @course1.account, role: admin_role)
+
+        json = api_call(:get,
+                        "/api/v1/courses.json",
+                        { controller: "courses", action: "index", format: "json" },
+                        { include: ["active_teachers"] })
+
+        course_json = json.find { |c| c["id"] == @course1.id }
+        expect(course_json).not_to be_nil
+        expect(course_json).to have_key("teachers")
+        expect(course_json["teachers"]).to be_empty
+      end
+
+      it "does not include teachers key when active_teachers is not requested" do
+        json = api_call(:get,
+                        "/api/v1/courses.json",
+                        { controller: "courses", action: "index", format: "json" })
+
+        course_json = json.find { |c| c["id"] == @course1.id }
+        expect(course_json).not_to be_nil
+        expect(course_json).not_to have_key("teachers")
+      end
     end
 
     it "includes term name in course list if requested" do
@@ -4073,13 +4176,13 @@ describe CoursesController, type: :request do
           expect(json.first).to have_key "custom_links"
         end
 
-        context "analytics 2" do
+        context "admin analytics" do
           before :once do
-            @tool = analytics_2_tool_factory
-            Account.default.enable_feature!(:analytics_2)
+            @tool = admin_analytics_tool_factory
+            @course1.enable_feature!(:analytics_2)
           end
 
-          it "puts analytics 2 in custom links if installed" do
+          it "puts admin analytics in custom links if installed" do
             json = api_call_as_user(@ta,
                                     :get,
                                     "/api/v1/courses/#{@course1.id}/users.json?include[]=custom_links",
@@ -4090,26 +4193,13 @@ describe CoursesController, type: :request do
                                       include: %w[custom_links] })
             student1_json = json.find { |u| u["id"] == @student1.id }
             expect(student1_json["custom_links"]).to include({
-                                                               "text" => "Analytics 2",
+                                                               "text" => "Admin Analytics",
                                                                "url" => "http://www.example.com/courses/#{@course1.id}/external_tools/#{@tool.id}?launch_type=student_context_card&student_id=#{@student1.id}",
                                                                "icon_class" => "icon-analytics",
-                                                               "tool_id" => ContextExternalTool::ANALYTICS_2
+                                                               "tool_id" => ContextExternalTool::ADMIN_ANALYTICS
                                                              })
             ta_json = json.find { |u| u["id"] == @ta.id }
-            expect(ta_json["custom_links"].pluck("tool_id")).not_to include ContextExternalTool::ANALYTICS_2
-          end
-
-          it "respects tool permissions" do
-            json = api_call_as_user(@student1,
-                                    :get,
-                                    "/api/v1/courses/#{@course1.id}/users.json?include[]=custom_links",
-                                    { controller: "courses",
-                                      action: "users",
-                                      course_id: @course1.id.to_s,
-                                      format: "json",
-                                      include: %w[custom_links] })
-            student2_json = json.find { |u| u["id"] == @student2.id }
-            expect(student2_json["custom_links"].pluck("tool_id")).not_to include ContextExternalTool::ANALYTICS_2
+            expect(ta_json["custom_links"].pluck("tool_id")).not_to include ContextExternalTool::ADMIN_ANALYTICS
           end
         end
       end
@@ -4189,6 +4279,7 @@ describe CoursesController, type: :request do
     it "returns the course syllabus" do
       should_translate_user_content(@course1) do |content|
         @course1.syllabus_body = content
+        @course1.saving_user = @me
         @course1.save!
         json = api_call(:get,
                         "/api/v1/courses.json?enrollment_type=teacher&include[]=syllabus_body",
@@ -4200,6 +4291,7 @@ describe CoursesController, type: :request do
     it "returns the course syllabus without verifiers" do
       should_translate_user_content(@course1, false) do |content|
         @course1.syllabus_body = content
+        @course1.saving_user = @me
         @course1.save!
         json = api_call(:get,
                         "/api/v1/courses.json?enrollment_type=teacher&include[]=syllabus_body",
@@ -4252,7 +4344,8 @@ describe CoursesController, type: :request do
                              "friendly_name" => nil,
                              "uuid" => @course1.uuid,
                              "blueprint" => false,
-                             "license" => nil
+                             "license" => nil,
+                             "template" => false
                            })
       end
 
@@ -4357,8 +4450,7 @@ describe CoursesController, type: :request do
         expect(json["tabs"].pluck("id")).to match_array(expected_tabs)
       end
 
-      it "includes template when feature enabled" do
-        @course1.root_account.enable_feature!(:course_templates)
+      it "includes template" do
         json = api_call(:get,
                         "/api/v1/courses/#{@course1.id}.json",
                         { controller: "courses", action: "show", id: @course1.to_param, format: "json" })

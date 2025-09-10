@@ -43,6 +43,20 @@ csrf_oauth2_fix:
       state: allowed_on
     ci:
       state: allowed_on
+custom_variables_booleans_as_strings:
+  state: hidden
+  shadow: true
+  applies_to: RootAccount
+  display_name: Custom variables returns booleans as strings
+  description: |-
+    If enabled, custom variables that are booleans will be returned as strings.
+    This is to ensure we are conforming to the LTI 1.3 specification.
+    If disabled, boolean results will not be converted to strings.
+  environments:
+    development:
+      state: allowed_on
+    ci:
+      state: allowed_on
 disable_graphql_authentication:
   state: hidden
   display_name: Disable authentication for GraphQL
@@ -66,6 +80,17 @@ disallow_null_custom_variables:
   description: |-
     When enabled, any custom variables that have previously been returning NULL
     will now return the name of the custom variable.
+  environments:
+    development:
+      state: allowed_on
+    ci:
+      state: allowed_on
+exclude_deleted_lti2_tools_on_assignment_export:
+  state: hidden
+  applies_to: SiteAdmin
+  display_name: Exclude deleted LTI 2.0 similarity check tools on assignment export
+  description: |-
+    If enabled, deleted LTI 2.0 similarity check tools will be excluded from the assignment export.
   environments:
     development:
       state: allowed_on
@@ -96,6 +121,17 @@ import_numeric_lti_custom_params_as_string:
       state: allowed_on
     ci:
       state: allowed_on
+increased_top_nav_pane_size:
+  state: hidden
+  shadow: true
+  applies_to: RootAccount
+  display_name: Increased Top Navigation Pane Size
+  description: When enabled, the default size of the Top Navigation pane is larger, and tools can optionally set a parameter to enable expanding the pane to full size.
+  environments:
+    development:
+      state: allowed_on
+    ci:
+      state: allowed_on
 lti_target_link_uri_for_assignment_edit_view:
   state: hidden
   shadow: true
@@ -109,6 +145,17 @@ lti_target_link_uri_for_assignment_edit_view:
     development:
       state: allowed_on
     test:
+      state: allowed_on
+    ci:
+      state: allowed_on
+lti_apps_page_ai_translation:
+  state: hidden
+  shadow: true
+  applies_to: RootAccount
+  display_name: AI Translation for LTI Apps Discover Page
+  description: When enabled, the LTI Apps Discover (and Tool Details) page will be translated to the user's language.
+  environments:
+    development:
       state: allowed_on
     ci:
       state: allowed_on
@@ -129,6 +176,29 @@ lti_asset_processor:
   description: |-
     This feature enables LTI tools to create Asset Processors and use services and placements associated
     with the 1EdTech Asset Processor specifications.
+  environments:
+    development:
+      state: allowed_on
+    test:
+      state: allowed_on
+    ci:
+      state: allowed_on
+lti_asset_processor_eap:
+  state: hidden
+  shadow: true
+  applies_to: RootAccount
+  display_name: Automatically set up Lti Asset Processor tools in Beta after refresh.
+  description: |-
+    When enabled, the TII beta tool will be automatically installed in a customer's 
+    beta instance on a regular basis, so they don't have to reinstall it after every beta refresh. 
+    This helps customers more easily test Asset Processor in beta.
+lti_asset_processor_discussions:
+  state: hidden
+  shadow: true
+  applies_to: RootAccount
+  display_name: Document Processing in Discussions
+  description: |-
+    This enables support for document processing using the LTI Asset Processor specification within graded Discussions.
   environments:
     development:
       state: allowed_on
@@ -208,6 +278,20 @@ lti_find_external_tool_prefer_original_client_id:
     When possible, the LTI tool finding logic will prefer tools installed from the same
     developer key as the original tool. This prevents the edge case where multiple developer
     keys share the same domain, and a tool from the wrong developer key would be matched first.
+lti_link_to_apps_from_developer_keys:
+  state: hidden
+  shadow: true
+  applies_to: RootAccount
+  display_name: Show links to Canvas Apps page for each LTI key on the Developer Keys page
+  description: |-
+    Link directly to the app's configuration page in Canvas Apps from the Developer Keys page.
+    Replaces the Show Key button, which does nothing for LTI keys since they cannot be used
+    for Canvas API calls via the OAuth flow.
+  environments:
+    development:
+      state: allowed_on
+    ci:
+      state: allowed_on
 lti_oidc_missing_cookie_retry:
   state: hidden
   shadow: true
@@ -263,6 +347,17 @@ lti_registrations_usage_data:
   applies_to: RootAccount
   display_name: LTI Apps - Monitor
   description: When enabled, the Monitor tab will appear in Canvas Apps.
+  environments:
+    development:
+      state: allowed_on
+    ci:
+      state: allowed_on
+lti_registrations_usage_tab:
+  state: hidden
+  shadow: false
+  applies_to: RootAccount
+  display_name: LTI Apps - Manage Usage
+  description: When enabled, the Usage tab will appear on an app's details page in Canvas Apps.
   environments:
     development:
       state: allowed_on
@@ -339,7 +434,6 @@ lti_variable_expansions_use_group_course_as_course:
       state: allowed_on
     ci:
       state: allowed_on
-
 microsoft_group_enrollments_syncing:
   state: hidden
   display_name: Microsoft Group enrollment syncing
@@ -347,6 +441,18 @@ microsoft_group_enrollments_syncing:
     If enabled, syncing course enrollments to Microsoft Groups will be
     available. Account admins may enable this in account settings.
   applies_to: RootAccount
+open_tools_in_new_tab:
+  state: hidden
+  shadow: true
+  applies_to: RootAccount
+  display_name: "Open LTI tools in a new tab"
+  description: >-
+    If enabled, the tool launch will open a new tab and will default to the 'borderless' display type showing no Canvas UI elements.
+  environments:
+    development:
+      state: allowed_on
+    ci:
+      state: allowed_on
 refactor_custom_variables:
   state: hidden
   shadow: true
@@ -355,7 +461,7 @@ refactor_custom_variables:
   description: |-
     Some of the custom variables used a controller instance for substitution.
     That is not available in background jobs, so in PNS notices and content migration.
-    This feature flag will refactor the custom variables to make most if the variable substitutions controllerless.
+    This feature flag will refactor the custom variables to make most of the variable substitutions controllerless.
   environments:
     development:
       state: allowed_on
@@ -397,14 +503,3 @@ tune_lti_context_id_history_query:
     improve performance. Caution: for some accounts where this query
     doesn't already time out, enabling this may cause the query to take
     much longer and even time out.
-lti_apps_page_ai_translation:
-  state: hidden
-  shadow: true
-  applies_to: RootAccount
-  display_name: AI Translation for LTI Apps Discover Page
-  description: When enabled, the LTI Apps Discover (and Tool Details) page will be translated to the user's language.
-  environments:
-    development:
-      state: allowed_on
-    ci:
-      state: allowed_on

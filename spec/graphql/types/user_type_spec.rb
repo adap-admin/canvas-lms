@@ -48,6 +48,15 @@ describe Types::UserType do
     )
   end
 
+  let(:student_user_type) do
+    GraphQLTypeTester.new(
+      @student,
+      current_user: @student,
+      domain_root_account: @course.account.root_account,
+      request: ActionDispatch::TestRequest.create
+    )
+  end
+
   context "node" do
     it "works" do
       expect(user_type.resolve("_id")).to eq @student.id.to_s
@@ -78,10 +87,63 @@ describe Types::UserType do
     end
   end
 
+  context "login_id" do
+    before(:once) do
+      @student.pseudonyms.create!(
+        account: @course.account,
+        unique_id: "alex@columbia.edu",
+        workflow_state: "active"
+      )
+    end
+
+    let(:admin) { account_admin_user }
+    let(:user_type_as_admin) do
+      GraphQLTypeTester.new(@student,
+                            current_user: admin,
+                            domain_root_account: @course.account.root_account,
+                            request: ActionDispatch::TestRequest.create)
+    end
+
+    context "returns login_id" do
+      it "if there is no pseudonym" do
+        expect(user_type_as_admin.resolve("loginId")).to be_nil
+      end
+    end
+
+    context "returns nil" do
+      it "when there is no course in context" do
+        expect(user_type_as_admin.resolve("loginId")).to be_nil
+      end
+
+      it "when requesting user has no permission :view_user_logins" do
+        account_admin_user_with_role_changes(role_changes: { view_user_logins: false })
+        expect(user_type_as_admin.resolve("loginId")).to be_nil
+      end
+
+      it "when there is no pseudonym created" do
+        expect(user_type_as_admin.resolve("loginId", current_user: @other_student)).to be_nil
+      end
+    end
+  end
+
   context "name" do
     it "encodes html entities" do
       @student.update! name: "<script>alert(1)</script>"
       expect(user_type.resolve("name")).to eq "&lt;script&gt;alert(1)&lt;/script&gt;"
+    end
+  end
+
+  context "firstName" do
+    it "encodes html entities" do
+      @student.update! sortable_name: "<script>alert(1)</script>"
+      expect(user_type.resolve("firstName")).to eq "&lt;script&gt;alert(1)&lt;/script&gt;"
+    end
+  end
+
+  context "lastName" do
+    it "encodes html entities" do
+      @student.update! sortable_name: "<script>alert(1)</script>,<script>alert(1)</script>"
+      expect(user_type.resolve("lastName")).to eq "&lt;script&gt;alert(1)&lt;/script&gt;"
     end
   end
 
@@ -328,8 +390,7 @@ describe Types::UserType do
         }')
       end
 
-      separator = (RUBY_VERSION >= "3.4.0") ? " => " : "=>"
-      expect(error.message).to eq(%([{"message"#{separator}"orderBy is not included in the list", "locations"#{separator}[{"line"#{separator}4, "column"#{separator}7}], "path"#{separator}["node", "enrollments"]}]))
+      expect(error.message).to eq(%([{"message" => "orderBy is not included in the list", "locations" => [{"line" => 4, "column" => 7}], "path" => ["node", "enrollments"]}]))
     end
 
     context "sort" do
@@ -554,6 +615,149 @@ describe Types::UserType do
     end
   end
 
+  context "enrollments_connection" do
+    before(:once) do
+      @course1 = @course
+      @course2 = course_factory
+      @course2.enroll_student(@student, enrollment_state: "active")
+      @course3 = course_factory
+      @course3.enroll_student(@student, enrollment_state: "active")
+      @course4 = course_factory
+      @course4.enroll_student(@student, enrollment_state: "active")
+    end
+
+    it "returns paginated enrollments with default limit" do
+      user_type.extract_result = false
+      result = user_type.resolve("enrollmentsConnection { nodes { _id } pageInfo { hasNextPage hasPreviousPage } }")
+      enrollments_result = result["enrollmentsConnection"]
+
+      expect(enrollments_result["nodes"]).to be_an(Array)
+      expect(enrollments_result["pageInfo"]).to include("hasNextPage", "hasPreviousPage")
+    end
+
+    it "returns enrollments with specified limit" do
+      user_type.extract_result = false
+      result = user_type.resolve("enrollmentsConnection(first: 2) { nodes { _id } pageInfo { hasNextPage hasPreviousPage endCursor startCursor } }")
+      enrollments_result = result["enrollmentsConnection"]
+      expect(enrollments_result["nodes"].length).to be <= 2
+      expect(enrollments_result["pageInfo"]).to include("hasNextPage", "hasPreviousPage", "endCursor", "startCursor")
+    end
+
+    it "supports cursor-based pagination" do
+      user_type.extract_result = false
+      # Get first page
+      first_page_result = user_type.resolve("enrollmentsConnection(first: 2) { nodes { _id } pageInfo { endCursor hasNextPage } }")
+      first_page = first_page_result["enrollmentsConnection"]
+
+      if first_page["pageInfo"]["hasNextPage"]
+        cursor = first_page["pageInfo"]["endCursor"]
+        # Get second page
+        second_page_result = user_type.resolve(%|enrollmentsConnection(first: 2, after: "#{cursor}") { nodes { _id } pageInfo { hasPreviousPage } }|)
+        second_page = second_page_result["enrollmentsConnection"]
+        expect(second_page["pageInfo"]["hasPreviousPage"]).to be true
+
+        # Ensure different results
+        first_ids = first_page["nodes"].pluck("_id")
+        second_ids = second_page["nodes"].pluck("_id")
+        expect(first_ids & second_ids).to be_empty
+      end
+    end
+
+    it "returns enrollments for a given course with pagination" do
+      user_type.extract_result = false
+      result = user_type.resolve(%|enrollmentsConnection(courseId: "#{@course1.id}", first: 1) { nodes { _id } }|)
+      enrollments_result = result["enrollmentsConnection"]
+      expect(enrollments_result["nodes"].length).to eq 1
+      expect(enrollments_result["nodes"].first["_id"]).to eq @student.enrollments.where(course: @course1).first.to_param
+    end
+
+    it "excludes unavailable courses when currentOnly is true" do
+      @course1.complete
+      user_type.extract_result = false
+      result = user_type.resolve("enrollmentsConnection(currentOnly: true) { nodes { _id } }")
+      enrollments_result = result["enrollmentsConnection"]
+      course1_enrollment_id = @student.enrollments.where(course: @course1).first.to_param
+      node_ids = enrollments_result["nodes"].pluck("_id")
+      expect(node_ids).not_to include(course1_enrollment_id)
+    end
+
+    it "excludes concluded enrollments when excludeConcluded is true" do
+      @student.enrollments.where(course: @course1).update_all(workflow_state: "completed")
+      user_type.extract_result = false
+      result = user_type.resolve("enrollmentsConnection(excludeConcluded: true) { nodes { _id } }")
+      enrollments_result = result["enrollmentsConnection"]
+      course1_enrollment_id = @student.enrollments.where(course: @course1).first.to_param
+      node_ids = enrollments_result["nodes"].pluck("_id")
+      expect(node_ids).not_to include(course1_enrollment_id)
+    end
+
+    it "applies same permission checks as regular enrollments field" do
+      # Test that user can't see enrollments for courses they don't have permission for
+      user_type.extract_result = false
+      result = user_type.resolve(%|enrollmentsConnection(courseId: "#{@course2.id}") { nodes { _id } }|)
+      enrollments_result = result["enrollmentsConnection"]
+      expect(enrollments_result["nodes"]).to eq []
+    end
+
+    it "supports sorting with orderBy parameter" do
+      @course2.start_at = 1.week.ago
+      @course2.save!
+
+      user_type.extract_result = false
+      result = user_type.resolve('enrollmentsConnection(orderBy: ["courses.start_at"]) {
+                                   nodes {
+                                     _id
+                                     course { _id }
+                                   }
+                                 }',
+                                 current_user: @student)
+      enrollments_result = result["enrollmentsConnection"]
+
+      course_ids = enrollments_result["nodes"].map { |n| n["course"]["_id"].to_i }
+      expect(course_ids).to include(@course2.id, @course1.id)
+    end
+
+    context "with many enrollments" do
+      before(:once) do
+        # Create additional courses to test pagination behavior
+        5.times do |i|
+          course = course_factory(course_name: "Test Course #{i + 5}")
+          course.enroll_student(@student, enrollment_state: "active")
+        end
+      end
+
+      it "properly paginates through all enrollments" do
+        user_type.extract_result = false
+        all_enrollment_ids = []
+        has_next = true
+        cursor = nil
+
+        while has_next
+          query = if cursor
+                    %|enrollmentsConnection(first: 3, after: "#{cursor}") { nodes { _id } pageInfo { hasNextPage endCursor } }|
+                  else
+                    "enrollmentsConnection(first: 3) { nodes { _id } pageInfo { hasNextPage endCursor } }"
+                  end
+
+          result = user_type.resolve(query, current_user: @student)
+          enrollments_result = result["enrollmentsConnection"]
+          page_ids = enrollments_result["nodes"].pluck("_id")
+          all_enrollment_ids.concat(page_ids)
+
+          has_next = enrollments_result["pageInfo"]["hasNextPage"]
+          cursor = enrollments_result["pageInfo"]["endCursor"]
+
+          # Safety break to prevent infinite loops in tests
+          break if all_enrollment_ids.length > 20
+        end
+
+        # Verify we got all enrollments and no duplicates
+        expect(all_enrollment_ids.uniq.length).to eq all_enrollment_ids.length
+        expect(all_enrollment_ids.length).to eq @student.enrollments.count
+      end
+    end
+  end
+
   context "email" do
     let!(:read_email_override) do
       RoleOverride.create!(
@@ -632,6 +836,24 @@ describe Types::UserType do
     end
   end
 
+  context "groupMemberships" do
+    before(:once) do
+      @group_category_a = @course.group_categories.create!(name: "Test Category A", non_collaborative: true)
+      @group_category_b = @course.group_categories.create!(name: "Test Category B", non_collaborative: false)
+      @group_a = @course.groups.create!(name: "Group A", group_category: @group_category_a)
+      @group_b = @course.groups.create!(name: "Group B", group_category: @group_category_b)
+
+      @gm1 = @group_a.add_user(@student)
+      @gm2 = @group_b.add_user(@student)
+    end
+
+    it "returns group memberships for the user" do
+      expect(
+        user_type.resolve("groupMemberships { group { _id } }")
+      ).to match_array [@gm1.group.id.to_s, @gm2.group.id.to_s]
+    end
+  end
+
   context "notificationPreferences" do
     it "returns the users notification preferences" do
       Notification.delete_all
@@ -674,6 +896,33 @@ describe Types::UserType do
           user_type.resolve("notificationPreferences { channels { notificationPolicies(contextType: Course) { notification { name } } } }")
         ).to be_nil
       end
+    end
+  end
+
+  context "differentiation_tags_connection" do
+    def resolve_user_type(course_id = @course.id)
+      user_type.resolve(%|differentiationTagsConnection(courseId: "#{course_id}") { edges { node { group { _id name } } } }|)
+    end
+
+    it "calls the DifferentiationTagsLoader" do
+      loader_instance = instance_double(GraphQL::Schema::Loader)
+      expect(loader_instance).to receive(:load).with(@student.id).and_return([])
+      expect(Loaders::UserLoaders::DifferentiationTagsLoader)
+        .to receive(:for)
+        .and_return(loader_instance)
+
+      resolve_user_type
+    end
+
+    it "passes correct parameters to the the DifferentiationTagsLoader" do
+      loader_instance = instance_double(GraphQL::Schema::Loader)
+      expect(loader_instance).to receive(:load).with(@student.id).and_return([])
+      expect(Loaders::UserLoaders::DifferentiationTagsLoader)
+        .to receive(:for)
+        .with(@teacher, @course.id.to_s)
+        .and_return(loader_instance)
+
+      resolve_user_type
     end
   end
 
@@ -976,10 +1225,21 @@ describe Types::UserType do
       expect(result).to be_nil
     end
 
-    it "returns known users" do
-      known_users = @student.address_book.search_users.paginate(per_page: 4)
-      result = type.resolve("recipients { usersConnection { nodes { _id } } }")
-      expect(result).to match_array(known_users.pluck(:id).map(&:to_s))
+    context "when feature is disabled" do
+      it "returns known users including students" do
+        known_users = @student.address_book.search_users.paginate(per_page: 4)
+        result = type.resolve("recipients { usersConnection { nodes { _id } } }")
+        expect(result).to match_array(known_users.pluck(:id).map(&:to_s))
+      end
+    end
+
+    context "when feature is enabled" do
+      before { @student.account.root_account.enable_feature!(:restrict_student_access) }
+
+      it "returns known users without students" do
+        result = type.resolve("recipients { usersConnection { nodes { _id } } }")
+        expect(result).to match_array([@teacher.id.to_s])
+      end
     end
 
     it "returns contexts" do
@@ -1529,6 +1789,31 @@ describe Types::UserType do
     end
   end
 
+  context "commentBankItemsCount" do
+    before do
+      @comment_bank_item_one = comment_bank_item_model(user: @teacher, context: @course, comment: "great comment!")
+      @comment_bank_item_two = comment_bank_item_model(user: @teacher, context: @course, comment: "another comment!")
+    end
+
+    let(:type) do
+      GraphQLTypeTester.new(
+        @teacher,
+        current_user: @teacher,
+        domain_root_account: @course.account.root_account,
+        request: ActionDispatch::TestRequest.create
+      )
+    end
+
+    it "returns the count of comment bank items" do
+      expect(type.resolve("commentBankItemsCount")).to eq 2
+    end
+
+    it "ignores deleted comment bank items" do
+      @comment_bank_item_one.destroy
+      expect(type.resolve("commentBankItemsCount")).to eq 1
+    end
+  end
+
   context "courseBuiltInRoles" do
     before do
       @teacher_with_multiple_roles = user_factory(name: "blah")
@@ -1633,7 +1918,7 @@ describe Types::UserType do
 
   describe "course_progression" do
     let(:progress_helper) do
-      progress_helper = double(CourseProgress.name)
+      progress_helper = instance_double(CourseProgress)
       allow(progress_helper).to receive_messages(can_evaluate_progression?: true, normalized_requirement_count: 1)
       progress_helper
     end
@@ -1920,6 +2205,296 @@ describe Types::UserType do
       expect(cur_resolver.resolve("activityStream(onlyActiveCourses: true) { summary { count } } ")).to match_array [1]
       expect(cur_resolver.resolve("activityStream(onlyActiveCourses: true) { summary { unreadCount } } ")).to match_array [1]
       expect(cur_resolver.resolve("activityStream(onlyActiveCourses: true) { summary { notificationCategory } } ")).to match_array [nil]
+    end
+  end
+
+  context "discussion_participants_connection" do
+    before do
+      @course1 = course_factory(active_all: true)
+      @course2 = course_factory(active_all: true)
+      @student_user = user_factory(active_all: true)
+
+      # Enroll user in both courses
+      @course1.enroll_user(@student_user, "StudentEnrollment", enrollment_state: "active")
+      @course2.enroll_user(@student_user, "StudentEnrollment", enrollment_state: "active")
+
+      # Create announcements and discussions
+      @announcement1 = @course1.announcements.create!(title: "Course 1 Announcement", message: "Test announcement 1")
+      @announcement2 = @course2.announcements.create!(title: "Course 2 Announcement", message: "Test announcement 2")
+      @discussion1 = @course1.discussion_topics.create!(title: "Course 1 Discussion", message: "Test discussion 1")
+      @discussion2 = @course2.discussion_topics.create!(title: "Course 2 Discussion", message: "Test discussion 2")
+
+      # Get participant records (announcements auto-create them, discussions need manual creation)
+      @participant1 = @student_user.discussion_topic_participants.find_by(discussion_topic: @announcement1)
+      @participant1.update!(workflow_state: "read") # Update to desired test state
+
+      @participant2 = @student_user.discussion_topic_participants.find_by(discussion_topic: @announcement2)
+      # @participant2 is already "unread" from auto-creation
+
+      @participant3 = @student_user.discussion_topic_participants.create!(
+        discussion_topic: @discussion1,
+        workflow_state: "read"
+      )
+      @participant4 = @student_user.discussion_topic_participants.create!(
+        discussion_topic: @discussion2,
+        workflow_state: "unread"
+      )
+
+      @user_type_tester = GraphQLTypeTester.new(
+        @student_user,
+        current_user: @student_user,
+        domain_root_account: @course1.account.root_account,
+        request: ActionDispatch::TestRequest.create
+      )
+    end
+
+    def resolve_participants_connection(filter: nil, first: nil)
+      filter_str = filter ? build_filter_string(filter) : ""
+      first_str = first ? %(first: #{first}) : ""
+      args = [filter_str, first_str].reject(&:empty?).join(", ")
+      query = %(discussionParticipantsConnection#{"(#{args})" unless args.empty?} { nodes { id } })
+      @user_type_tester.resolve(query)
+    end
+
+    def resolve_participants_with_topics(filter: nil)
+      filter_str = filter ? build_filter_string(filter) : ""
+      query = %(discussionParticipantsConnection#{"(#{filter_str})" unless filter_str.empty?} {
+        nodes {
+          discussionTopic {
+            title
+          }
+        }
+      })
+      @user_type_tester.resolve(query)
+    end
+
+    def build_filter_string(filter)
+      filter_parts = []
+      filter_parts << "isAnnouncement: #{filter[:isAnnouncement]}" if filter.key?(:isAnnouncement)
+      filter_parts << "courseId: \"#{filter[:courseId]}\"" if filter.key?(:courseId)
+      filter_parts << "readState: \"#{filter[:readState]}\"" if filter.key?(:readState)
+      "filter: { #{filter_parts.join(", ")} }"
+    end
+
+    it "returns all discussion participants for the user" do
+      result = resolve_participants_connection
+
+      expect(result.length).to eq(4)
+      # GraphQL returns Global IDs (Base64 encoded), so we just check we get 4 unique IDs
+      expect(result.flatten.uniq.length).to eq(4)
+    end
+
+    it "filters by announcements only when isAnnouncement is true" do
+      result = resolve_participants_with_topics(filter: { isAnnouncement: true })
+
+      expect(result.length).to eq(2)
+      titles = result.flatten
+      expect(titles).to match_array(["Course 1 Announcement", "Course 2 Announcement"])
+    end
+
+    it "filters by discussions only when isAnnouncement is false" do
+      result = resolve_participants_with_topics(filter: { isAnnouncement: false })
+
+      expect(result.length).to eq(2)
+      titles = result.flatten
+      expect(titles).to match_array(["Course 1 Discussion", "Course 2 Discussion"])
+    end
+
+    it "filters by course when courseId is provided" do
+      result = resolve_participants_with_topics(filter: { courseId: @course1.id })
+
+      expect(result.length).to eq(2)
+      titles = result.flatten
+      expect(titles).to match_array(["Course 1 Announcement", "Course 1 Discussion"])
+    end
+
+    it "respects pagination with first parameter" do
+      result = resolve_participants_connection(first: 2)
+
+      expect(result.length).to eq(2)
+    end
+
+    it "returns null for non-current user" do
+      other_user = user_factory
+      other_user_tester = GraphQLTypeTester.new(
+        other_user,
+        current_user: @student_user,
+        domain_root_account: @course1.account.root_account,
+        request: ActionDispatch::TestRequest.create
+      )
+
+      result = other_user_tester.resolve("discussionParticipantsConnection { nodes { id } }")
+      expect(result).to be_nil
+    end
+
+    context "with read state filtering" do
+      it "filters by read status when readState is 'read'" do
+        result = resolve_participants_with_topics(filter: { readState: "read" })
+
+        expect(result.length).to eq(2)
+        titles = result.flatten
+        expect(titles).to match_array(["Course 1 Announcement", "Course 1 Discussion"])
+      end
+
+      it "filters by unread status when readState is 'unread'" do
+        result = resolve_participants_with_topics(filter: { readState: "unread" })
+
+        expect(result.length).to eq(2)
+        titles = result.flatten
+        expect(titles).to match_array(["Course 2 Announcement", "Course 2 Discussion"])
+      end
+
+      it "returns all participants when readState is 'all'" do
+        result = resolve_participants_with_topics(filter: { readState: "all" })
+
+        expect(result.length).to eq(4)
+        titles = result.flatten
+        expect(titles).to match_array([
+                                        "Course 1 Announcement",
+                                        "Course 2 Announcement",
+                                        "Course 1 Discussion",
+                                        "Course 2 Discussion"
+                                      ])
+      end
+
+      it "combines readState with isAnnouncement filter" do
+        result = resolve_participants_with_topics(filter: { readState: "read", isAnnouncement: true })
+
+        expect(result.length).to eq(1)
+        titles = result.flatten
+        expect(titles).to eq(["Course 1 Announcement"])
+      end
+    end
+
+    context "with time-based filtering for announcements" do
+      it "excludes locked announcements" do
+        @announcement1.update!(lock_at: 1.day.ago)
+
+        result = resolve_participants_with_topics(filter: { isAnnouncement: true })
+        titles = result.flatten
+
+        expect(result.length).to eq(1)
+        expect(titles).to eq(["Course 2 Announcement"])
+      end
+    end
+
+    context "with enrollment filtering" do
+      it "excludes participants from courses where user has no active enrollment" do
+        # Deactivate enrollment in course2
+        @course2.enrollments.where(user: @student_user).first.deactivate
+
+        result = resolve_participants_connection
+
+        # Should only return participants from course1
+        expect(result.length).to eq(2)
+      end
+    end
+  end
+
+  context "course_work_submissions_connection" do
+    before(:once) do
+      @frozen_time = Time.zone.parse("2024-01-15 12:00:00")
+
+      Timecop.freeze(@frozen_time) do
+        @assignment = @course.assignments.create!(
+          title: "Test Assignment",
+          due_at: (@frozen_time + 1.day).end_of_day, # Due tomorrow
+          workflow_state: "published",
+          submission_types: "online_text_entry"
+        )
+        # Create unsubmitted submission (actionable) - use find_or_create pattern
+        @submission = @assignment.submissions.find_or_create_by(user: @student) do |s|
+          s.submitted_at = nil
+          s.workflow_state = "unsubmitted"
+        end
+      end
+    end
+
+    it "returns the connection field" do
+      Timecop.freeze(@frozen_time) do
+        result = student_user_type.resolve("courseWorkSubmissionsConnection { edges { node { _id } } }")
+        expect(result).to be_an(Array)
+      end
+    end
+
+    it "returns actual submissions data" do
+      Timecop.freeze(@frozen_time) do
+        expect(@submission).not_to be_nil
+        expect(@submission.submitted_at).to be_nil # Should be unsubmitted
+        expect(@submission.excused).to be_falsey # Should not be excused
+        expect(@assignment.workflow_state).to eq("published")
+        expect(@course.workflow_state).to eq("available")
+
+        enrollment = @student.enrollments.where(course: @course).first
+        expect(enrollment).not_to be_nil
+        expect(enrollment.workflow_state).to eq("active")
+
+        # Test with date range parameters (next 7 days from frozen time)
+        start_date = @frozen_time.beginning_of_day
+        end_date = (@frozen_time + 7.days).end_of_day
+
+        result = student_user_type.resolve("courseWorkSubmissionsConnection(startDate: \"#{start_date.iso8601}\", endDate: \"#{end_date.iso8601}\") { edges { node { assignment { title } } } }")
+        expect(result).not_to be_empty, "Expected to find submissions with date range filter"
+        expect(result.first).to eq("Test Assignment")
+      end
+    end
+
+    it "only returns data for current user" do
+      Timecop.freeze(@frozen_time) do
+        result = user_type.resolve("courseWorkSubmissionsConnection { edges { node { _id } } }")
+        expect(result).to eq([])
+      end
+    end
+
+    it "filters by includeOverdue parameter" do
+      Timecop.freeze(@frozen_time) do
+        # Create an overdue assignment (due 2 days ago from frozen time)
+        overdue_assignment = @course.assignments.create!(
+          title: "Overdue Assignment",
+          due_at: (@frozen_time - 2.days).end_of_day,
+          workflow_state: "published",
+          submission_types: "online_text_entry"
+        )
+        overdue_assignment.submissions.find_or_create_by(user: @student) do |s|
+          s.submitted_at = nil
+          s.workflow_state = "unsubmitted"
+        end
+
+        result = student_user_type.resolve("courseWorkSubmissionsConnection(includeOverdue: true) { edges { node { assignment { title } } } }")
+        expect(result).to include("Overdue Assignment")
+      end
+    end
+
+    it "filters by onlySubmitted parameter" do
+      Timecop.freeze(@frozen_time) do
+        # Create a submitted assignment (due tomorrow from frozen time)
+        submitted_assignment = @course.assignments.create!(
+          title: "Submitted Assignment",
+          due_at: (@frozen_time + 1.day).end_of_day,
+          workflow_state: "published",
+          submission_types: "online_text_entry"
+        )
+        submitted_submission = submitted_assignment.submissions.find_or_create_by(user: @student)
+        submitted_submission.update!(
+          submitted_at: @frozen_time - 1.hour,
+          workflow_state: "submitted"
+        )
+
+        result = student_user_type.resolve("courseWorkSubmissionsConnection(onlySubmitted: true) { edges { node { assignment { title } } } }")
+        expect(result).to include("Submitted Assignment")
+        expect(result).not_to include("Test Assignment") # Should not include unsubmitted
+      end
+    end
+
+    it "handles NULL excused values correctly" do
+      Timecop.freeze(@frozen_time) do
+        # Explicitly set excused to nil to test our NULL handling
+        @submission.update_column(:excused, nil)
+
+        result = student_user_type.resolve("courseWorkSubmissionsConnection { edges { node { assignment { title } } } }")
+        expect(result).not_to be_empty, "Should include submissions with NULL excused values"
+        expect(result.first).to eq("Test Assignment")
+      end
     end
   end
 end

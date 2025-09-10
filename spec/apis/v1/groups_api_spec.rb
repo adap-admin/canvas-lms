@@ -89,8 +89,8 @@ describe "Groups API", type: :request do
     json
   end
 
-  def users_json(users, **opts)
-    users.map { |user| user_json(user, **opts) }
+  def users_json(users, **)
+    users.map { |user| user_json(user, **) }
   end
 
   def user_json(user, **)
@@ -1063,6 +1063,34 @@ describe "Groups API", type: :request do
       expect(user2.differentiation_tag_memberships.pluck(:group_id)).to include @group.id
     end
 
+    it "calls SLM when assignmnets are assigned to the non-collaborative group" do
+      course_with_teacher(active_all: true)
+      @course.account.enable_feature! :assign_to_differentiation_tags
+      @course.account.settings[:allow_assign_to_differentiation_tags] = { value: true }
+      @course.account.save!
+      @course.account.reload
+      category = @course.group_categories.create(name: "category", non_collaborative: true)
+      @group = @course.groups.create!(name: "G1", group_category: category, non_collaborative: true)
+      da = assignment_model(course: @course)
+      diff_tag_override = assignment_override_model(assignment: da)
+      diff_tag_override.set_type = "Group"
+      diff_tag_override.set_id = @group.id
+      diff_tag_override.save!
+      da.update!(only_visible_to_overrides: true)
+      user = student_in_course(active_all: true).user
+      user2 = student_in_course(active_all: true).user
+      user_session(@teacher)
+
+      expect(SubmissionLifecycleManager).not_to receive(:recompute)
+      expect(SubmissionLifecycleManager).to receive(:recompute_users_for_course).with(
+        [user.id, user2.id],
+        @course.id,
+        match_array([da.id])
+      )
+      post "/api/v1/groups/#{@group.id}/memberships", params: { group_id: @group.id, members: [user.id, user2.id] }
+      expect(response).to be_successful
+    end
+
     describe "POST /api/v1/groups/:group_id/memberships (Differentiation Tag Membership)" do
       before do
         course_with_teacher(active_all: true)
@@ -1106,9 +1134,15 @@ describe "Groups API", type: :request do
       context "when valid users are provided and processing succeeds" do
         it "adds the memberships and returns ok" do
           student = student_in_course(active_all: true).user
-          post "/api/v1/groups/#{@group.id}/memberships", params: { group_id: @group.id, members: [student.id] }
+          student2 = student_in_course(active_all: true).user
+          # add student2 to another section (it should also succeed when added to a tag)
+          sec2 = @course.course_sections.create!(name: "section2")
+          @course.enroll_student(student2, section: sec2, allow_multiple_enrollments: true)
+
+          post "/api/v1/groups/#{@group.id}/memberships", params: { group_id: @group.id, members: [student.id, student2.id] }
           expect(response).to have_http_status :ok
           expect(student.differentiation_tag_memberships.pluck(:group_id)).to include(@group.id)
+          expect(student2.differentiation_tag_memberships.pluck(:group_id)).to include(@group.id)
         end
 
         it "processes all enrollments excluding specified users when using params[:all_in_group_course] and params[:exclude]" do

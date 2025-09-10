@@ -23,30 +23,68 @@ module Accessibility
       self.id = "table-header"
       self.link = "https://www.w3.org/TR/WCAG20-TECHS/H51.html"
 
-      def self.test(elem)
-        return true if elem.tag_name != "table"
+      # Accessibility::Rule methods
 
-        !elem.query_selector("th").nil?
+      def test(elem)
+        return nil if elem.tag_name != "table"
+
+        I18n.t("Table shall have a header.") if elem.query_selector("th").nil?
       end
 
-      def self.message
-        "Tables should include header cells."
+      def form(_elem)
+        Accessibility::Forms::RadioInputGroupField.new(
+          label: I18n.t("Which part of the table should contain the headings?"),
+          undo_text: I18n.t("Table headings are now set up"),
+          value: I18n.t("The top row"),
+          options: [
+            I18n.t("The top row"),
+            I18n.t("The left column"),
+            I18n.t("Both")
+          ]
+        )
       end
 
-      def self.why
-        "Tables without headers are difficult for screen reader users to navigate and understand. " \
-          "Headers provide context for the data and allow screen readers to associate data cells with their headers."
+      def fix!(elem, value)
+        elem.query_selector_all("th").each do |th|
+          th.name = "td"
+        end
+
+        if [I18n.t("The top row"), I18n.t("Both")].include?(value)
+          first_row = elem.query_selector("tr")
+          first_row&.query_selector_all("td")&.each do |td|
+            td.name = "th"
+            td["scope"] = "col"
+          end
+        end
+
+        if [I18n.t("The left column"), I18n.t("Both")].include?(value)
+          elem.query_selector_all("tr").each_with_index do |row, index|
+            next if index == 0 # Skip the first row
+
+            first_cell = row.query_selector("td")
+            if first_cell
+              first_cell.name = "th"
+              first_cell["scope"] = "row"
+            end
+          end
+        end
+
+        elem
       end
 
-      def self.link_text
-        "Learn more about table headers"
+      def display_name
+        I18n.t("Table headers aren’t set up")
       end
 
-      def self.form(_elem)
-        Accessibility::Forms::DropdownField.new(
-          label: "Set table header",
-          value: "No headers",
-          options: ["None", "Header row", "Header column", "Header row and column"]
+      def message
+        I18n.t("Table headers aren't set up correctly for screen readers to know which headers apply to which cells.")
+      end
+
+      def why
+        I18n.t(
+          "Screen readers use table headers to help students understand what each cell means. " \
+          "Without headers, the data can be confusing or meaningless to someone who can’t see the full layout. " \
+          "Setting row and column headers makes your table clear and accessible for all learners." \
         )
       end
     end

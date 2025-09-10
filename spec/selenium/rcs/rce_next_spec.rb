@@ -54,7 +54,8 @@ describe "RCE next tests", :ignore_js_errors do
       @image.save!
       @course.wiki_pages.create!(
         title: page_title,
-        body: "<p><img src=\"/courses/#{@course.id}/files/#{@image.id}\"></p>"
+        body: "<p><img src=\"/courses/#{@course.id}/files/#{@image.id}\"></p>",
+        saving_user: @teacher
       )
     end
 
@@ -91,7 +92,7 @@ describe "RCE next tests", :ignore_js_errors do
           target="_blank" rel="noopener noreferrer">a.html</a>
         </p>
       HTML
-      @course.wiki_pages.create!(title: page_title, body: content)
+      @course.wiki_pages.create!(title: page_title, body: content, saving_user: @teacher)
     end
 
     it "clicks on sidebar wiki page to create link in body", :ignore_js_errors do
@@ -1058,7 +1059,7 @@ describe "RCE next tests", :ignore_js_errors do
 
     describe "kaltura interaction" do
       it "includes media upload option if kaltura is enabled" do
-        double("CanvasKaltura::ClientV3")
+        instance_double(CanvasKaltura::ClientV3)
         allow(CanvasKaltura::ClientV3).to receive(:config).and_return({})
         visit_front_page_edit(@course)
         media_button = media_toolbar_menubutton
@@ -1072,7 +1073,7 @@ describe "RCE next tests", :ignore_js_errors do
       end
 
       it "does not include media upload option if kaltura is disabled" do
-        double("CanvasKaltura::ClientV3")
+        instance_double(CanvasKaltura::ClientV3)
         allow(CanvasKaltura::ClientV3).to receive(:config).and_return(nil)
         visit_front_page_edit(@course)
         media_button = media_toolbar_menubutton
@@ -1085,7 +1086,7 @@ describe "RCE next tests", :ignore_js_errors do
       end
 
       it "does not include media upload option if button is disabled" do
-        double("CanvasKaltura::ClientV3")
+        instance_double(CanvasKaltura::ClientV3)
         allow(CanvasKaltura::ClientV3).to receive(:config).and_return({ "hide_rte_button" => true })
         visit_front_page_edit(@course)
         media_button = media_toolbar_menubutton
@@ -1098,7 +1099,7 @@ describe "RCE next tests", :ignore_js_errors do
       end
 
       it "opens upload document modal when clicking upload option" do
-        double("CanvasKaltura::ClientV3")
+        instance_double(CanvasKaltura::ClientV3)
         allow(CanvasKaltura::ClientV3).to receive(:config).and_return({})
         visit_front_page_edit(@course)
 
@@ -1108,7 +1109,7 @@ describe "RCE next tests", :ignore_js_errors do
       end
 
       it "opens upload media modal when clicking upload option" do
-        double("CanvasKaltura::ClientV3")
+        instance_double(CanvasKaltura::ClientV3)
         allow(CanvasKaltura::ClientV3).to receive(:config).and_return({})
         visit_front_page_edit(@course)
 
@@ -1137,21 +1138,21 @@ describe "RCE next tests", :ignore_js_errors do
 
     it "adds a title attribute to an inserted iframe" do
       # as typically happens when embedding media, like a youtube video
-      double("CanvasKaltura::ClientV3")
+      instance_double(CanvasKaltura::ClientV3)
       allow(CanvasKaltura::ClientV3).to receive(:config).and_return({})
       visit_front_page_edit(@course)
 
       click_embed_toolbar_button
       code_box = embed_code_textarea
       code_box.click
-      code_box.send_keys('<iframe src="https://example.com/"></iframe>')
+      code_box.send_keys('<iframe src="https://localhost:3000/"></iframe>')
       click_embed_submit_button
       wait_for_animations
 
       fj('button:contains("Save")').click
       wait_for_ajaximations
 
-      expect(f('iframe[title="embedded content"][src="https://example.com/"]')).to be_displayed # save the page
+      expect(f('iframe[title="embedded content"][src="https://localhost:3000/"]')).to be_displayed # save the page
     end
 
     it "does not load duplicate data when opening sidebar tray multiple times" do
@@ -1370,12 +1371,12 @@ describe "RCE next tests", :ignore_js_errors do
 
         it "shows MRU tools in the Tools > Apps submenu", :ignore_js_errors do
           rce_wysiwyg_state_setup(@course)
-          driver.local_storage["ltimru"] = "[#{@tool.id}]"
+          set_local_storage(["ltimru"], "[#{@tool.id}]")
 
           click_menubar_submenu_item("Tools", "Apps")
           expect(menubar_menu_item("View All")).to be_displayed
           expect(f("body")).to contain_css(menubar_menu_item_css("Commons Favorites"))
-          driver.local_storage.clear
+          clear_local_storage
         end
       end
     end
@@ -1426,7 +1427,7 @@ describe "RCE next tests", :ignore_js_errors do
 
     describe "Insert menubar menu" do
       it "shows content insertion menu items" do
-        double("CanvasKaltura::ClientV3")
+        instance_double(CanvasKaltura::ClientV3)
         allow(CanvasKaltura::ClientV3).to receive(:config).and_return({})
         rce_wysiwyg_state_setup(@course)
         menubar_open_menu("Insert")
@@ -1457,11 +1458,11 @@ describe "RCE next tests", :ignore_js_errors do
     end
 
     describe "the content tray" do
-      after { driver.local_storage.clear }
+      after { clear_local_storage }
 
       it "shows course links after user files" do
         get "/"
-        driver.session_storage["canvas_rce_links_accordion_index"] = "assignments"
+        set_session_storage("canvas_rce_links_accordion_index", "assignments")
 
         title = "Assignment-Title"
         @assignment = @course.assignments.create!(name: title)

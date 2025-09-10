@@ -52,7 +52,7 @@ module Api::V1::Submission
       hash["has_sub_assignment_submissions"] = assignment.has_sub_assignments
       hash["sub_assignment_submissions"] = (assignment.has_sub_assignments &&
                                            assignment.sub_assignments&.map do |sub_assignment|
-                                             sub_assignment_submission = sub_assignment.find_or_create_submission(submission.user)
+                                             sub_assignment_submission = sub_assignment.submissions.active.find_by(user_id: submission.user_id)
                                              sub_assignnment_submission_json(sub_assignment_submission, sub_assignment_submission.assignment, current_user, session, context, includes, params, avatars)
                                            end) || []
     end
@@ -151,7 +151,7 @@ module Api::V1::Submission
             anonymous_id: submission.anonymous_id
           )
         else
-          course_assignment_submission_url(submission.context.id, assignment.id, submission.user.id)
+          course_assignment_submission_url(submission.context.id, assignment.id, submission.user_id)
         end
     end
 
@@ -272,14 +272,15 @@ module Api::V1::Submission
       preview_args["version"] =
         quiz_submission_version || attempt.quiz_submission_version || attempt.version_number
       hash["preview_url"] =
-        course_assignment_submission_url(context, assignment, attempt[:user_id], preview_args)
+        course_assignment_submission_url(context, assignment, attempt.user_id, preview_args)
     end
 
     unless attempt.media_comment_id.blank?
       hash["media_comment"] =
         media_comment_json(
-          media_id: attempt.media_comment_id,
-          media_type: attempt.media_comment_type
+          { media_id: attempt.media_comment_id,
+            media_type: attempt.media_comment_type },
+          location: attempt.asset_string
         )
     end
 
@@ -324,7 +325,7 @@ module Api::V1::Submission
               submission_id: attempt.id
             }
 
-            attachment_json(attachment, user, {}, options)
+            attachment_json(attachment, user, { location: attempt.asset_string }, options)
           end
       end
     end

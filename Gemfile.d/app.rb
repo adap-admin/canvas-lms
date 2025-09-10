@@ -20,7 +20,7 @@
 # NOTE: Indented gems are meant to indicate optional dependencies of parent gems
 
 gem "bootsnap", "~> 1.16", require: false
-gem "rails", "~> 7.2.0"
+gem "rails", ($canvas_rails == "7.2") ? "~> 7.2.0" : "~> 8.0.0"
 gem "rack", "~> 3.1"
 gem "sqlite3", "~> 2.6"
 
@@ -78,7 +78,6 @@ gem "json_schemer", "~> 2.0"
 gem "json-jwt", "~> 1.13", require: false
 gem "link_header", "0.0.8"
 gem "logger", "~> 1.5"
-gem "marginalia", "1.11.1", require: false
 gem "method_source", "~> 1.1"
 gem "mime-types", "~> 3.5"
 gem "mimemagic", "~> 0.4.3"
@@ -108,11 +107,12 @@ gem "rotp", "~> 6.2", require: false
 gem "rss", "~> 0.3", require: false
 gem "ruby-duration", "3.2.3", require: false
 gem "rubycas-client", "2.3.9", require: false
+  gem "pstore", "~> 0.2", require: false
 gem "ruby-rtf", "0.0.5"
 gem "rubyzip", "~> 2.3", require: "zip"
 gem "saml2", "~> 3.1"
 gem "sanitize", "~> 7.0", require: false
-gem "stackprof", "~> 0.2" # must be loaded before Sentry
+gem "stackprof", github: "instructure/stackprof", branch: "switch-d3-data-to-iterative"
 gem "sentry-rails", "~> 5.10"
 gem "sentry-inst_jobs", "~> 5.10"
 gem "soap4r-ng", github: "instructure/soap4r", require: false # dependency of respondus_soap_endpoint, but we need to use an unreleased fork

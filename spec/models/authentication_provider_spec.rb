@@ -499,6 +499,32 @@ describe AuthenticationProvider do
       expect(@pseudonym.integration_id).to eq "testfrd"
     end
 
+    it "ignores conflicting sis_user_id value" do
+      @pseudonym.update sis_user_id: "A"
+      new_ps = user_with_pseudonym(active_all: true).pseudonym
+      aac.apply_federated_attributes(new_ps,
+                                     { "sis_id" => "A" },
+                                     purpose: :provisioning)
+      expect(new_ps.sis_user_id).to be_nil
+    end
+
+    it "ignores conflicting integration_id value" do
+      @pseudonym.update integration_id: "A"
+      new_ps = user_with_pseudonym(active_all: true).pseudonym
+      aac.apply_federated_attributes(new_ps,
+                                     { "internal_id" => "A" },
+                                     purpose: :provisioning)
+      expect(new_ps.integration_id).to be_nil
+    end
+
+    it "updates the integration_id to match the sis_user_id if requested" do
+      @pseudonym.update sis_user_id: "A"
+      aac.apply_federated_attributes(@pseudonym,
+                                     { "internal_id" => "A" },
+                                     purpose: :provisioning)
+      expect(@pseudonym.integration_id).to eq "A"
+    end
+
     it "supports multiple emails" do
       aac.apply_federated_attributes(@pseudonym, { "email" => %w[cody@school.edu student@school.edu] })
       @user.reload
@@ -610,14 +636,12 @@ describe AuthenticationProvider do
     it "works" do
       p = auth_provider.provision_user("unique_id")
       expect(p.unique_id).to eq "unique_id"
-      expect(p.login_attribute).to eq "sub"
       expect(p.unique_ids).to eq({})
     end
 
     it "handles a hash of unique ids" do
       p = auth_provider.provision_user("sub" => "unique_id", "tid" => "abc")
       expect(p.unique_id).to eq "unique_id"
-      expect(p.login_attribute).to eq "sub"
       expect(p.unique_ids).to eq({ "sub" => "unique_id", "tid" => "abc" })
     end
   end

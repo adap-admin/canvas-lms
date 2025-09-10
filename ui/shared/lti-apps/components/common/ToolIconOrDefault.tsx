@@ -16,6 +16,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// This file is used in SG2, if making changes, consider updating the code
+// there too by re-copying the contents of this file.
+
 type ToolIconUrlOrDefaultProps = {
   iconUrl: string | null | undefined
   toolId: number | string
@@ -27,6 +30,7 @@ type ToolIconUrlOrDefaultProps = {
   // the same as marginRight=12
   margin?: string | number
   marginRight?: string | number
+  hideFromScreenReader?: boolean
 }
 
 export const ToolIconOrDefault = ({
@@ -36,12 +40,14 @@ export const ToolIconOrDefault = ({
   size,
   margin,
   marginRight,
+  hideFromScreenReader,
 }: ToolIconUrlOrDefaultProps) => {
   const defaultIconUrl = `/lti/tool_default_icon?id=${toolId}&name=${encodeURIComponent(toolName)}`
+  const alt = hideFromScreenReader ? '' : toolName
   if (iconUrl) {
     return (
       <img
-        alt={toolName}
+        alt={alt}
         style={{
           height: size,
           width: size,
@@ -56,13 +62,9 @@ export const ToolIconOrDefault = ({
         }}
       />
     )
-  } else {
-    return (
-      <img
-        alt={toolName}
-        style={{height: size, width: size, margin, marginRight}}
-        src={defaultIconUrl}
-      />
-    )
   }
+
+  return (
+    <img alt={alt} style={{height: size, width: size, margin, marginRight}} src={defaultIconUrl} />
+  )
 }

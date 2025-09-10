@@ -20,6 +20,7 @@
 
 class GradebooksController < ApplicationController
   include ActionView::Helpers::NumberHelper
+  include AssetProcessorStudentHelper
   include GradebooksHelper
   include SubmissionCommentsHelper
   include KalturaHelper
@@ -36,6 +37,7 @@ class GradebooksController < ApplicationController
   before_action :require_user, only: %i[speed_grader speed_grader_settings grade_summary grading_rubrics update_final_grade_overrides]
 
   include HorizonMode
+
   before_action :load_canvas_career, only: [:show, :grade_summary]
 
   include K5Mode
@@ -121,6 +123,7 @@ class GradebooksController < ApplicationController
     end
 
     ActiveRecord::Associations.preload(@presenter.submissions, :visible_submission_comments)
+    Submission.preload_auto_grade_result_present(@presenter.submissions)
     custom_gradebook_statuses_enabled = Account.site_admin.feature_enabled?(:custom_gradebook_statuses)
     submissions_json = @presenter.submissions.map do |submission|
       json = {
@@ -131,6 +134,10 @@ class GradebooksController < ApplicationController
                       excused: submission.excused?,
                       score: submission.score,
                       workflow_state: submission.workflow_state,
+                      asset_processors: asset_processors(assignment: submission.assignment),
+                      asset_reports: @presenter.user_has_elevated_permissions? ? nil : asset_reports(submission:),
+                      submission_type: submission.submission_type,
+                      auto_grade_result_present: submission.auto_grade_result_present?
                     })
         json[:custom_grade_status_id] = submission.custom_grade_status_id if custom_gradebook_statuses_enabled
       end
@@ -552,7 +559,7 @@ class GradebooksController < ApplicationController
       late_policy: @context.late_policy.as_json(include_root: false),
       login_handle_name: root_account.settings[:login_handle_name],
       message_attachment_upload_folder_id: @current_user.conversation_attachments_folder.id.to_s,
-      multiselect_gradebook_filters_enabled: Account.site_admin.feature_enabled?(:multiselect_gradebook_filters),
+      multiselect_gradebook_filters_enabled: multiselect_filters_enabled?,
       outcome_gradebook_enabled: outcome_gradebook_enabled?,
       performance_controls: gradebook_performance_controls,
       post_grades_feature: post_grades_feature?,
@@ -583,6 +590,8 @@ class GradebooksController < ApplicationController
       stickers_enabled: @context.feature_enabled?(:submission_stickers),
       teacher_notes: teacher_notes && custom_gradebook_column_json(teacher_notes, @current_user, session),
       user_asset_string: @current_user&.asset_string,
+      performance_improvements_for_gradebook: @context.feature_enabled?(:performance_improvements_for_gradebook) &&
+                                              Services::PlatformServiceGradebook.use_graphql?(@context.account.global_id, @context.global_id),
       version: params.fetch(:version, nil),
       assignment_missing_shortcut: Account.site_admin.feature_enabled?(:assignment_missing_shortcut),
       grading_periods_filter_dates_enabled: Account.site_admin.feature_enabled?(:grading_periods_filter_dates),
@@ -988,7 +997,7 @@ class GradebooksController < ApplicationController
           submission_json[:has_sub_assignment_submissions] = assignment.has_sub_assignments
           submission_json[:sub_assignment_submissions] = (assignment.has_sub_assignments &&
             assignment.sub_assignments&.map do |sub_assignment|
-              sub_assignment_submission = sub_assignment.find_or_create_submission(submission.user)
+              sub_assignment_submission = sub_assignment.submissions.active.find_by(user_id: submission.user_id)
               sub_assignnment_submission_json(sub_assignment_submission, sub_assignment_submission.assignment, @current_user, @session, @context)
             end) || []
         end
@@ -1058,6 +1067,9 @@ class GradebooksController < ApplicationController
     track_speedgrader_metrics(platform_speedgrader_param_enabled, platform_speedgrader_feature_enabled)
     platform_service_speedgrader_enabled = platform_speedgrader_param_enabled && platform_speedgrader_feature_enabled
 
+    if @assignment.moderated_grading? && !@assignment.user_is_moderation_grader?(@current_user)
+      @assignment.create_moderation_grader(@current_user, occupy_slot: false)
+    end
     if platform_service_speedgrader_enabled
       InstStatsd::Statsd.distributed_increment("speedgrader.platform_service.load")
       @page_title = t("SpeedGrader")
@@ -1073,6 +1085,7 @@ class GradebooksController < ApplicationController
         EMOJI_DENY_LIST: @context.root_account.settings[:emoji_deny_list],
         ENHANCED_RUBRICS_ENABLED: @context.feature_enabled?(:enhanced_rubrics),
         PLATFORM_SERVICE_SPEEDGRADER_ENABLED: platform_service_speedgrader_enabled,
+        MANAGE_GRADES: @context.grants_right?(@current_user, session, :manage_grades),
         RESTRICT_QUANTITATIVE_DATA_ENABLED: @context.restrict_quantitative_data?(@current_user),
         GRADE_BY_STUDENT_ENABLED: @context.root_account.feature_enabled?(:speedgrader_grade_by_student),
         STICKERS_ENABLED_FOR_ASSIGNMENT: @assignment.present? && @assignment.stickers_enabled?(@current_user),
@@ -1081,7 +1094,12 @@ class GradebooksController < ApplicationController
         late_policy: @context.late_policy&.as_json(include_root: false),
         gradebook_group_filter_id: @current_user.get_latest_preference_setting_by_key(:gradebook_settings, @context.global_id, "filter_rows_by", "student_group_ids"),
         can_view_audit_trail: @assignment.present? && @assignment.can_view_audit_trail?(@current_user),
-        PROJECT_LHOTSE_ENABLED: @context.feature_enabled?(:project_lhotse)
+        PROJECT_LHOTSE_ENABLED: @context.feature_enabled?(:project_lhotse),
+        GRADING_ASSISTANCE_FILE_UPLOADS_ENABLED: Account.site_admin.feature_enabled?(:grading_assistance_file_uploads),
+        DISCUSSION_INSIGHTS_ENABLED: @context.feature_enabled?(:discussion_insights),
+        MULTISELECT_FILTERS_ENABLED: multiselect_filters_enabled?,
+        gradebook_section_filter_id: filtered_sections,
+        COMMENT_BANK_PER_ASSIGNMENT_ENABLED: Account.site_admin.feature_enabled?(:comment_bank_per_assignment),
       }
       js_env(env)
 
@@ -1098,10 +1116,6 @@ class GradebooksController < ApplicationController
                          "SpeedGrader is enabled only for published content.")
       redirect_to polymorphic_url([@context, @assignment])
       return
-    end
-
-    if @assignment.moderated_grading? && !@assignment.user_is_moderation_grader?(@current_user)
-      @assignment.create_moderation_grader(@current_user, occupy_slot: false)
     end
 
     @can_comment_on_submission = !@context.completed? && !@context_enrollment.try(:completed?)
@@ -1156,7 +1170,8 @@ class GradebooksController < ApplicationController
           late_policy: @context.late_policy&.as_json(include_root: false),
           assignment_missing_shortcut: Account.site_admin.feature_enabled?(:assignment_missing_shortcut),
           enhanced_rubrics_enabled:,
-          rubric_outcome_data: enhanced_rubrics_enabled ? rubric&.outcome_data : []
+          rubric_outcome_data: enhanced_rubrics_enabled ? rubric&.outcome_data : [],
+          multiselect_filters_enabled: multiselect_filters_enabled?,
         }
         if grading_role_for_user == :moderator
           env[:provisional_select_url] = api_v1_select_provisional_grade_path(@context.id, @assignment.id, "{{provisional_grade_id}}")
@@ -1167,6 +1182,7 @@ class GradebooksController < ApplicationController
         end
 
         env[:selected_section_id] = gradebook_settings(@context.global_id)&.dig("filter_rows_by", "section_id")
+        env[:selected_section_ids] = gradebook_settings(@context.global_id)&.dig("filter_rows_by", "section_ids")
         if @context.root_account.feature_enabled?(:new_gradebook_plagiarism_indicator)
           env[:new_gradebook_plagiarism_icons_enabled] = true
         end
@@ -1262,6 +1278,43 @@ class GradebooksController < ApplicationController
                                    })
       # Showing a specific section should always display the "Sections" filter
       ensure_section_view_filter_enabled(context_settings) if section_to_show.present?
+      @current_user.set_preference(:gradebook_settings, @context.global_id, context_settings)
+    end
+
+    if params[:selected_section_ids]
+      context_settings = gradebook_settings(@context.global_id)
+      current_sections = context_settings.dig("filter_rows_by", "section_ids") || []
+
+      if params[:selected_section_ids] == "all"
+        sections_to_show = nil
+      else
+        selected_ids = Array(params[:selected_section_ids])
+
+        valid_ids = @context.active_course_sections.where(id: selected_ids).pluck(:id).map(&:to_s)
+
+        # Toggle each selected ID: remove if already present, add if not
+        sections_to_show = current_sections.map(&:to_s)
+
+        valid_ids.each do |id|
+          if sections_to_show.include?(id)
+            sections_to_show.delete(id)
+          else
+            sections_to_show << id
+          end
+        end
+      end
+
+      sections_to_show&.uniq!
+
+      context_settings.deep_merge!({
+                                     "filter_rows_by" => {
+                                       "section_ids" => sections_to_show
+                                     }
+                                   })
+
+      # Showing a specific section should always display the "Sections" filter
+      ensure_section_view_filter_enabled(context_settings) if sections_to_show.present?
+
       @current_user.set_preference(:gradebook_settings, @context.global_id, context_settings)
     end
 
@@ -1458,6 +1511,21 @@ class GradebooksController < ApplicationController
 
   private
 
+  def multiselect_filters_enabled?
+    return @multiselect_filters_enabled if defined?(@multiselect_filters_enabled)
+
+    @multiselect_filters_enabled = Account.site_admin.feature_enabled?(:multiselect_gradebook_filters)
+  end
+
+  def filtered_sections
+    if multiselect_filters_enabled?
+      section_ids = gradebook_settings(@context.global_id)&.dig("filter_rows_by", "section_ids")
+      section_ids.blank? ? section_ids : @context.course_sections.active.where(id: section_ids).pluck(:id).map(&:to_s)
+    else
+      gradebook_settings(@context.global_id)&.dig("filter_rows_by", "section_id")
+    end
+  end
+
   def platform_service_speedgrader_enabled?
     return false unless @context.feature_enabled?(:platform_service_speedgrader)
 
@@ -1493,10 +1561,10 @@ class GradebooksController < ApplicationController
     categories
       .joins("LEFT JOIN #{Group.quoted_table_name} ON groups.group_category_id=group_categories.id AND groups.workflow_state <> 'deleted'")
       .group("group_categories.id", "group_categories.name")
-      .pluck("group_categories.id", "group_categories.name", Arel.sql("json_agg(json_build_object('id', groups.id, 'name', groups.name))"))
-      .map do |category_id, category_name, original_groups|
+      .pluck("group_categories.id", "group_categories.name", "group_categories.non_collaborative", Arel.sql("json_agg(json_build_object('id', groups.id, 'name', groups.name, 'non_collaborative',groups.non_collaborative))"))
+      .map do |category_id, category_name, category_non_collaborative, original_groups|
         groups = original_groups.select { |g| g["id"] }.map(&:with_indifferent_access)
-        { id: category_id, name: category_name, groups: }.with_indifferent_access
+        { id: category_id, name: category_name, non_collaborative: category_non_collaborative, groups: }.with_indifferent_access
       end
   end
 

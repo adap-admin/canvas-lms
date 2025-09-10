@@ -34,40 +34,91 @@ describe AccountNotification do
     expect(AccountNotification.for_user_and_account(@user, Account.default)).to eq [@announcement]
   end
 
-  it "finds announcements only if user has a role in the list of roles to which the announcement is restricted" do
-    @announcement.destroy
-    role_ids = [teacher_role, admin_role].map(&:id)
-    account_notification(role_ids:, message: "Announcement 1")
-    @a1 = @announcement
-    account_notification(account: @account, role_ids: [nil], message: "Announcement 2") # students not currently taking a course
-    @a2 = @announcement
-    account_notification(account: @account, message: "Announcement 3") # no roles, should go to all
-    @a3 = @announcement
+  describe "#clear_cache" do
+    subject { announcement.clear_cache }
 
-    @unenrolled = @user
-    course_with_teacher(account: @account)
-    @teacher = @user
-    account_admin_user(account: @account)
-    @admin = @user
-    course_with_student(course: @course).accept(true)
-    @student = @user
+    let(:announcement) { @announcement }
 
-    expect(AccountNotification.for_user_and_account(@teacher, @account).map(&:id).sort).to eq [@a1.id, @a3.id]
-    expect(AccountNotification.for_user_and_account(@admin, @account).map(&:id).sort).to eq [@a1.id, @a2.id, @a3.id]
-    expect(AccountNotification.for_user_and_account(@student, @account).map(&:id).sort).to eq [@a3.id]
-    expect(AccountNotification.for_user_and_account(@unenrolled, @account).map(&:id).sort).to eq [@a2.id, @a3.id]
+    it "clears the cache for the root account" do
+      enable_cache do
+        expect(MultiCache.fetch(AccountNotification.cache_key_for_root_account(@account.id, Time.zone.now))).to be_nil
+        AccountNotification.for_account(@account, include_all: true)
+        AccountNotification.for_account(@account, include_all: false)
+        expect(MultiCache.fetch(AccountNotification.cache_key_for_root_account(@account.id, Time.zone.now, include_all: true))).not_to be_nil
+        expect(MultiCache.fetch(AccountNotification.cache_key_for_root_account(@account.id, Time.zone.now, include_all: false))).not_to be_nil
 
-    account_notification(account: Account.site_admin, role_ids:, message: "Announcement 1")
-    @a4 = @announcement
-    account_notification(account: Account.site_admin, role_ids: [nil], message: "Announcement 2") # students not currently taking a course
-    @a5 = @announcement
-    account_notification(account: Account.site_admin, message: "Announcement 3") # no roles, should go to all
-    @a6 = @announcement
+        subject
+        expect(MultiCache.fetch(AccountNotification.cache_key_for_root_account(@account.id, Time.zone.now, include_all: true))).to be_nil
+        expect(MultiCache.fetch(AccountNotification.cache_key_for_root_account(@account.id, Time.zone.now, include_all: false))).to be_nil
+      end
+    end
+  end
 
-    expect(AccountNotification.for_user_and_account(@teacher, Account.site_admin).map(&:id).sort).to eq [@a4.id, @a6.id]
-    expect(AccountNotification.for_user_and_account(@admin, Account.site_admin).map(&:id).sort).to eq [@a4.id, @a5.id, @a6.id]
-    expect(AccountNotification.for_user_and_account(@student, Account.site_admin).map(&:id).sort).to eq [@a6.id]
-    expect(AccountNotification.for_user_and_account(@unenrolled, Account.site_admin).map(&:id).sort).to eq [@a5.id, @a6.id]
+  context "for announcement access" do
+    before do
+      @announcement.destroy
+      @role_ids = [teacher_role, admin_role].map(&:id)
+      account_notification(role_ids: @role_ids, message: "Announcement 1")
+      @a1 = @announcement
+      account_notification(account: @account, role_ids: [nil], message: "Announcement 2") # students not currently taking a course
+      @a2 = @announcement
+      account_notification(account: @account, message: "Announcement 3") # no roles, should go to all
+      @a3 = @announcement
+
+      @unenrolled = @user
+      course_with_teacher(account: @account)
+      @teacher = @user
+      account_admin_user(account: @account)
+      @admin = @user
+      course_with_student(course: @course).accept(true)
+      @student = @user
+    end
+
+    it "finds announcements only if user has a role in the list of roles to which the announcement is restricted" do
+      expect(AccountNotification.for_user_and_account(@teacher, @account).map(&:id).sort).to eq [@a1.id, @a3.id]
+      expect(AccountNotification.for_user_and_account(@admin, @account).map(&:id).sort).to eq [@a1.id, @a2.id, @a3.id]
+      expect(AccountNotification.for_user_and_account(@student, @account).map(&:id).sort).to eq [@a3.id]
+      expect(AccountNotification.for_user_and_account(@unenrolled, @account).map(&:id).sort).to eq [@a2.id, @a3.id]
+
+      account_notification(account: Account.site_admin, role_ids: @role_ids, message: "Announcement 1")
+      @a4 = @announcement
+      account_notification(account: Account.site_admin, role_ids: [nil], message: "Announcement 2") # students not currently taking a course
+      @a5 = @announcement
+      account_notification(account: Account.site_admin, message: "Announcement 3") # no roles, should go to all
+      @a6 = @announcement
+
+      expect(AccountNotification.for_user_and_account(@teacher, Account.site_admin).map(&:id).sort).to eq [@a4.id, @a6.id]
+      expect(AccountNotification.for_user_and_account(@admin, Account.site_admin).map(&:id).sort).to eq [@a4.id, @a5.id, @a6.id]
+      expect(AccountNotification.for_user_and_account(@student, Account.site_admin).map(&:id).sort).to eq [@a6.id]
+      expect(AccountNotification.for_user_and_account(@unenrolled, Account.site_admin).map(&:id).sort).to eq [@a5.id, @a6.id]
+    end
+
+    it "decides for attachment access" do
+      # this is a horrible hack but i like it... we just need attach_assoc
+      # to respond to .root_account which @account happily does for us
+      attach_assoc = @account
+
+      [
+        [@admin, @a1, true],
+        [@admin, @a2, true],
+        [@admin, @a3, true],
+        [@teacher, @a1, true],
+        [@teacher, @a2, false],
+        [@teacher, @a3, true],
+        [@student, @a1, false],
+        [@student, @a2, false],
+        [@student, @a3, true],
+        [@unenrolled, @a1, false],
+        [@unenrolled, @a2, true],
+        [@unenrolled, @a3, true]
+      ].each do |user, announcement, expected|
+        if expected
+          expect(announcement.access_for_attachment_association?(user, nil, attach_assoc, nil)).to be true
+        else
+          expect(announcement.access_for_attachment_association?(user, nil, attach_assoc, nil)).to be false
+        end
+      end
+    end
   end
 
   describe "current announcements" do
@@ -255,6 +306,56 @@ describe AccountNotification do
 
         root_account_only = AccountNotification.for_account(Account.default)
         expect(root_account_only.count).to eq 1
+      end
+    end
+
+    context "with account notification for the default account" do
+      subject {  ->(local_args, local_kwargs) { AccountNotification.for_account(*local_args, **local_kwargs) } }
+
+      let(:args) do
+        [
+          Account.default,
+        ]
+      end
+      let(:kwargs) do
+        {
+          include_all: true
+        }
+      end
+
+      let(:root_account) { Account.default }
+      let(:account_notification_args) do
+        {
+          subject: "sub account notification",
+          account: root_account,
+          start_at: 30.days.ago,
+          end_at: 29.days.ago
+        }
+      end
+      let!(:account_notification) { sub_account_notification(account_notification_args) }
+
+      context "when the first request ran with include all = 'false'" do
+        it "respects include_all when creating the account level cache" do
+          enable_cache do
+            second_request_result = subject.call(args, kwargs.merge(include_all: false))
+            expect(second_request_result.count).to eq 1
+
+            first_request_result = subject.call(args, kwargs)
+            expect(first_request_result.count).to eq 2
+          end
+        end
+      end
+
+      context "when the first request ran with include all = 'true'" do
+        it "respects include_all when creating the account level cache" do
+          enable_cache do
+            first_request_result = subject.call(args, kwargs)
+            expect(first_request_result.count).to eq 2
+
+            second_request_result = subject.call(args, kwargs.merge(include_all: false))
+            expect(second_request_result.count).to eq 1
+          end
+        end
       end
     end
 

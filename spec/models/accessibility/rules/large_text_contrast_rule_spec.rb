@@ -17,10 +17,9 @@
 # You should have received a copy of the GNU Affero General Public License along
 # with this program. If not, see <http://www.gnu.org/licenses/>.
 
-require "spec_helper"
 require_relative "rule_test_helper"
 
-RSpec.describe "LargeTextContrastRule", type: :feature do
+describe Accessibility::Rules::LargeTextContrastRule do
   include RuleTestHelper
 
   context "when testing large text contrast" do
@@ -63,6 +62,16 @@ RSpec.describe "LargeTextContrastRule", type: :feature do
         expect(assignment_issues.first[:data][:id]).to include("assignment-456")
         expect(file_issues.first[:data][:id]).to include("file-789")
       end
+    end
+  end
+
+  context "when fixing large text contrast" do
+    it "updates the text color to meet contrast requirements" do
+      input_html = '<h1 style="color: #BBBBBB; background-color: #FFFFFF; font-size: 24px;">Low contrast heading</h1>'
+      fixed_html = fix_issue(:large_text_contrast, input_html, "./*", "#000000")
+
+      expect(fixed_html).to include("color: #000000")
+      expect(fixed_html).to include("background-color: #FFFFFF")
     end
   end
 end

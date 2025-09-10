@@ -26,7 +26,7 @@ import {Button} from '@instructure/ui-buttons'
 import * as React from 'react'
 import {useNavigate} from 'react-router-dom'
 import {isSuccessful} from '../common/lib/apiResult/ApiResult'
-import {fetchThirdPartyToolConfiguration} from '../manage/api/registrations'
+import {fetchThirdPartyToolConfiguration, refreshRegistrations} from '../manage/api/registrations'
 import {openInheritedKeyWizard} from '../manage/inherited_key_registration_wizard/InheritedKeyRegistrationWizardState'
 import type {AccountId} from '../manage/model/AccountId'
 import {ZDeveloperKeyId} from '../manage/model/developer_key/DeveloperKeyId'
@@ -38,9 +38,7 @@ import {
   openJsonUrlRegistrationWizard,
   type JsonFetchStatus,
 } from '../manage/registration_wizard/RegistrationWizardModalState'
-import {refreshRegistrations} from '../manage/pages/manage/ManagePageLoadingState'
 import type {LtiRegistrationWithConfiguration} from '../manage/model/LtiRegistration'
-import {showFlashSuccess} from '@canvas/alerts/react/FlashAlert'
 
 export type ConfigureButtonProps = {
   buttonWidth: 'block' | 'inline-block'
@@ -118,8 +116,26 @@ export const ProductConfigureButton = ({buttonWidth, product, accountId}: Config
     }
   }, [integration, setJsonFetchStatus, accountId])
 
+  const openBlankRegistrationWizard = () =>
+    openRegistrationWizard({
+      jsonUrl: '',
+      jsonCode: '',
+      unifiedToolId: undefined,
+      dynamicRegistrationUrl: '',
+      lti_version: findLtiVersion(product.tool_integration_configurations),
+      isInstructureTool: product?.company?.name === 'Instructure',
+      showBlankConfigurationMessage: (product?.canvas_lti_configurations?.length || 0) === 0,
+      method: 'manual',
+      registering: false,
+      onSuccessfulInstallation: () => {
+        refreshRegistrations()
+      },
+      jsonFetch: {_tag: 'initial'},
+    })
+
   return (
     <Button
+      id="install-new-lti-app"
       display={buttonWidth}
       color="primary"
       interaction={buttonIsEnabled(integration, jsonFetchStatus) ? 'enabled' : 'disabled'}
@@ -146,6 +162,8 @@ export const ProductConfigureButton = ({buttonWidth, product, accountId}: Config
                 ZUnifiedToolId.parse(integration.unified_tool_id),
                 onSuccessfulInstall,
               )
+            } else if (jsonFetchStatus._tag === 'loaded') {
+              openBlankRegistrationWizard()
             }
             break
           case 'lti_13_configuration':
@@ -156,23 +174,12 @@ export const ProductConfigureButton = ({buttonWidth, product, accountId}: Config
                 ZUnifiedToolId.parse(integration.unified_tool_id),
                 onSuccessfulInstall,
               )
+            } else if (jsonFetchStatus._tag === 'loaded') {
+              openBlankRegistrationWizard()
             }
             break
           case undefined:
-            openRegistrationWizard({
-              jsonUrl: '',
-              jsonCode: '',
-              unifiedToolId: undefined,
-              dynamicRegistrationUrl: '',
-              lti_version: findLtiVersion(product.tool_integration_configurations),
-              method: 'manual',
-              registering: false,
-              exitOnCancel: false,
-              onSuccessfulInstallation: () => {
-                refreshRegistrations()
-              },
-              jsonFetch: {_tag: 'initial'},
-            })
+            openBlankRegistrationWizard()
             break
         }
       }}
@@ -198,6 +205,6 @@ const buttonIsEnabled = (
   ) {
     return window.ENV.FEATURES.lti_registrations_page
   } else {
-    return false
+    return true
   }
 }

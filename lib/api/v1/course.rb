@@ -141,12 +141,7 @@ module Api::V1::Course
       end
       # undocumented; used in AccountCourseUserSearch
       if includes.include?("active_teachers")
-        course.shard.activate do
-          scope =
-            TeacherEnrollment.where.not(workflow_state: %w[rejected completed deleted inactive]).where(course_id: course.id).distinct.select(:user_id)
-          hash["teachers"] =
-            User.where(id: scope).map { |teacher| user_display_json(teacher) }
-        end
+        hash["teachers"] = course.active_teachers.uniq(&:id).map { |teacher| user_display_json(teacher) }
       end
       hash["tabs"] = tabs_available_json(course, user, session, ["external"], precalculated_permissions:) if includes.include?("tabs")
       hash["locale"] = course.locale unless course.locale.nil?
@@ -161,11 +156,9 @@ module Api::V1::Course
       hash["banner_image_download_url"] = course.banner_image if includes.include?("banner_image")
       hash["concluded"] = course.concluded? if includes.include?("concluded")
       apply_master_course_settings(hash, course, user)
-      if course.root_account.feature_enabled?(:course_templates)
-        hash["template"] = course.template?
-        if course.template? && includes.include?("templated_accounts")
-          hash["templated_accounts"] = course.templated_accounts.map { |a| { id: a.id, name: a.name } }
-        end
+      hash["template"] = course.template?
+      if course.template? && includes.include?("templated_accounts")
+        hash["templated_accounts"] = course.templated_accounts.map { |a| { id: a.id, name: a.name } }
       end
 
       if includes.include?("grading_scheme")

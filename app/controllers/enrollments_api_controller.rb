@@ -337,10 +337,13 @@ class EnrollmentsApiController < ApplicationController
     inactive_role: "Cannot create an enrollment with this role because it is inactive.",
     base_type_mismatch: "The specified type must match the base type for the role",
     concluded_course: "Can't add an enrollment to a concluded course.",
-    insufficient_sis_permissions: "Insufficient permissions to filter by SIS fields"
+    insufficient_sis_permissions: "Insufficient permissions to filter by SIS fields",
+    no_open_section: "Course has no open sections"
   }
 
   include Api::V1::User
+  include Api::V1::Progress
+
   # @API List enrollments
   # Depending on the URL given, return a paginated list of either (1) all of
   # the enrollments in a course, (2) all of the enrollments in a section or (3)
@@ -577,7 +580,7 @@ class EnrollmentsApiController < ApplicationController
   #
   # @argument enrollment[type] [Required, String, "StudentEnrollment"|"TeacherEnrollment"|"TaEnrollment"|"ObserverEnrollment"|"DesignerEnrollment"]
   #   Enroll the user as a student, teacher, TA, observer, or designer. If no
-  #   value is given, the type will be inferred by enrollment[role] if supplied,
+  #   value is given, the type will be inferred by +enrollment[role]+ if supplied,
   #   otherwise 'StudentEnrollment' will be used.
   #
   # @argument enrollment[role] [Deprecated, String]
@@ -787,10 +790,25 @@ class EnrollmentsApiController < ApplicationController
     if MasterCourses::MasterTemplate.is_master_course?(@context)
       errors << "course is not open for self-enrollment"
     end
+
     return render_create_errors(errors) if errors.present?
+
+    section = nil
+    if params[:enrollment][:course_section_id].present?
+      section = @context.course_sections.active.find(params[:enrollment][:course_section_id])
+    end
+
+    if section.blank? && @context.default_section(no_create: true)&.concluded?
+      section = @context.course_sections.active.find { |course_section| !course_section.concluded? }
+
+      unless section.present?
+        return render_create_errors([@@errors[:no_open_section]])
+      end
+    end
 
     @current_user.validation_root_account = @domain_root_account
     @current_user.require_self_enrollment_code = true
+    @current_user.self_enrollment_section = section if section.present?
     @current_user.self_enrollment_code = code
 
     SubmissionLifecycleManager.with_executing_user(@current_user) do
@@ -800,6 +818,67 @@ class EnrollmentsApiController < ApplicationController
         render(json: { user: @current_user.errors }, status: :bad_request)
       end
     end
+  end
+
+  # @API Enroll multiple users to one or more courses
+  # Enrolls multiple users in one or more courses in a single operation.
+  # @argument user_ids[] [Required, Integer]
+  #  The user IDs to enroll in the courses.
+  #
+  # @argument course_ids[] [Required, Integer]
+  #  The course IDs to enroll each user in.
+  #
+  # @argument enrollment_type [String, "StudentEnrollment"|"TeacherEnrollment"|"TaEnrollment"|"ObserverEnrollment"|"DesignerEnrollment"]
+  #   Enroll each user as a student, teacher, TA, observer, or designer. If no
+  #   value is given, the type will be 'StudentEnrollment'.
+  #
+  # @example_request
+  #   curl https://<canvas>/api/v1/accounts/:account_id/bulk_enrollment \
+  #     -X POST \
+  #     -F 'user_ids[]=1' \
+  #     -F 'user_ids[]=2' \
+  #     -F 'course_ids[]=10' \
+  #     -F 'course_ids[]=11' \
+  #
+  # @example_request
+  #   curl https://<canvas>/api/v1/accounts/:account_id/bulk_enrollment \
+  #     -X POST \
+  #     -F 'user_ids[]=1' \
+  #     -F 'course_ids[]=10' \
+  #     -F 'course_ids[]=11' \
+  #     -F 'course_ids[]=12' \
+  #     -F 'enrollment_type=TeacherEnrollment' \
+  #
+  # @returns Progress
+  def bulk_enrollment
+    user_ids = params[:user_ids]
+    course_ids = params[:course_ids]
+    enrollment_type = params[:enrollment_type] || "StudentEnrollment"
+
+    unless Enrollment.valid_type?(enrollment_type)
+      return render json: { errors: "Invalid enrollment type." }, status: :bad_request
+    end
+
+    if !user_ids.empty? && !course_ids.empty? && (user_ids.size * course_ids.size) > 500
+      return render json: { errors: "Too many users to enroll at once." }, status: :bad_request
+    end
+
+    course_ids.each do |course_id|
+      unless @current_user.can_create_enrollment_for?(api_find(Course, course_id), session, enrollment_type)
+        render_unauthorized_action and return
+      end
+    end
+
+    progress = Progress.create!(context: @context, user: @current_user, tag: :bulk_enrollment)
+    process_params = {
+      user_ids:,
+      course_ids:,
+      enrollment_type:
+    }
+
+    progress.process_job(Enrollment::BulkUpdate.new(@context, @current_user), :bulk_enrollment, { run_at: Time.zone.now, priority: Delayed::NORMAL_PRIORITY }, **process_params)
+
+    render json: progress_json(progress, @current_user, session)
   end
 
   # @API Conclude, deactivate, or delete an enrollment

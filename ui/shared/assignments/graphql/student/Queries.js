@@ -60,6 +60,7 @@ export const RUBRIC_QUERY = gql`
     }
     submission(id: $submissionID) {
       id
+      autoGradeResultPresent
       rubricAssessmentsConnection(filter: {forAttempt: $submissionAttempt}) {
         nodes {
           ...RubricAssessment
@@ -100,6 +101,10 @@ export const STUDENT_VIEW_QUERY = gql`
       rubric {
         ...Rubric
       }
+      rubricAssociation {
+        _id
+        hidePoints
+      }
     }
     submission(id: $submissionID) {
       ...Submission
@@ -116,6 +121,10 @@ export const STUDENT_VIEW_QUERY_WITH_REVIEWER_SUBMISSION = gql`
       ...Assignment
       rubric {
         ...Rubric
+      }
+      rubricAssociation {
+        _id
+        hidePoints
       }
     }
     submission(id: $submissionID) {

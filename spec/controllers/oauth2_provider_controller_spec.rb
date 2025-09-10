@@ -139,12 +139,21 @@ describe OAuth2ProviderController do
       end
 
       context "if the user has no token" do
-        it "redirects to the confirm url if the user has no token" do
+        it "redirects to the confirm url" do
           get :auth,
               params: { client_id: key.id,
                         redirect_uri: Canvas::OAuth::Provider::OAUTH2_OOB_URI,
                         response_type: "code" }
           expect(response).to redirect_to(oauth2_auth_confirm_url)
+        end
+
+        it "redirects to login_url with ?force_login=1 if prompt is login" do
+          get :auth,
+              params: { client_id: key.id,
+                        redirect_uri: Canvas::OAuth::Provider::OAUTH2_OOB_URI,
+                        response_type: "code",
+                        prompt: "login" }
+          expect(response).to redirect_to(login_url(force_login: true))
         end
 
         it "shows a confirm page that allows being embedded (as an iframe) by trusted tools" do
@@ -170,6 +179,15 @@ describe OAuth2ProviderController do
         expect(response).to redirect_to(login_url(force_login: 1))
       end
 
+      it "redirects to login_url with ?force_login=1 if prompt is login" do
+        get :auth,
+            params: { client_id: key.id,
+                      redirect_uri: Canvas::OAuth::Provider::OAUTH2_OOB_URI,
+                      response_type: "code",
+                      prompt: "login" }
+        expect(response).to redirect_to(login_url(force_login: true))
+      end
+
       it "redirects to login_url when oauth2 session is nil" do
         get :confirm
         expect(flash[:error]).to eq "Must submit new OAuth2 request"
@@ -177,21 +195,23 @@ describe OAuth2ProviderController do
       end
 
       it "redirects to the redirect uri if the user already has remember-me token" do
-        @user.access_tokens.create!({ developer_key: key, remember_access: true, scopes: ["/auth/userinfo"], purpose: nil })
+        @user.access_tokens.create!({ developer_key: key, remember_access: true, scopes: ["/auth/userinfo"], purpose: "test" })
         get :auth,
             params: { client_id: key.id,
                       redirect_uri: "https://example.com",
                       response_type: "code",
-                      scope: "/auth/userinfo" }
+                      scope: "/auth/userinfo",
+                      purpose: "test" }
         expect(response).to be_redirect
         expect(response.location).to match(%r{https://example.com})
       end
 
       it "does not reuse userinfo tokens for other scopes" do
-        @user.access_tokens.create!({ developer_key: key, remember_access: true, scopes: ["/auth/userinfo"], purpose: nil })
+        @user.access_tokens.create!({ developer_key: key, remember_access: true, scopes: ["/auth/userinfo"], purpose: "test" })
         get :auth, params: { client_id: key.id,
                              redirect_uri: "https://example.com",
-                             response_type: "code" }
+                             response_type: "code",
+                             purpose: "test" }
         expect(response).to redirect_to(oauth2_auth_confirm_url)
       end
 
@@ -214,12 +234,13 @@ describe OAuth2ProviderController do
             response_type: "code",
             scope: "/auth/userinfo",
             prompt: "none",
-            state: "value"
+            state: "value",
+            purpose: "test"
           }
         end
 
         it "redirects to the redirect uri if the user already has remember-me token" do
-          @user.access_tokens.create!({ developer_key: key, remember_access: true, scopes: ["/auth/userinfo"], purpose: nil })
+          @user.access_tokens.create!({ developer_key: key, remember_access: true, scopes: ["/auth/userinfo"], purpose: "test" })
           get(:auth, params:)
           expect(response).to be_redirect
           expect(response.location).to match(%r{https://example.com})
@@ -367,9 +388,9 @@ describe OAuth2ProviderController do
   describe "POST token" do
     subject { response }
 
-    let_once(:key) { DeveloperKey.create! scopes: [TokenScopes::USER_INFO_SCOPE[:scope]] }
-    let_once(:other_key) { DeveloperKey.create! }
-    let_once(:inactive_key) { DeveloperKey.create! workflow_state: "inactive" }
+    let_once(:key) { DeveloperKey.create! name: "test", scopes: [TokenScopes::USER_INFO_SCOPE[:scope]] }
+    let_once(:other_key) { DeveloperKey.create! name: "other" }
+    let_once(:inactive_key) { DeveloperKey.create! name: "inactive", workflow_state: "inactive" }
     let_once(:user) { User.create!(locale: "zh-Hant") }
     let(:old_token) { user.access_tokens.create!(developer_key: key) }
     let(:client_id) { key.id }
@@ -1180,7 +1201,7 @@ describe OAuth2ProviderController do
       d
     end
     let_once(:user) { user_with_pseudonym(active_all: 1, password: "qwertyuiop") }
-    let(:token) { user.access_tokens.create!(developer_key: key) }
+    let(:token) { user.access_tokens.create!(developer_key: key, purpose: "test") }
 
     it "deletes the token" do
       delete :destroy, params: { access_token: token.full_token }

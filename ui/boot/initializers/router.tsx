@@ -33,15 +33,18 @@ import {AUPRoutes} from '../../features/acceptable_use_policy/routes/AUPRoutes'
 import {QueryClientProvider} from '@tanstack/react-query'
 import {queryClient} from '@canvas/query'
 import {getTheme} from '@canvas/instui-bindings'
-import {InstUISettingsProvider} from '@instructure/emotion'
+import {DynamicInstUISettingsProvider} from '@canvas/instui-bindings/react/DynamicInstUISettingProvider'
 
 const portalRouter = createBrowserRouter(
   createRoutesFromElements(
     <Route>
-      <Route path="/users/:userId/messages" lazy={() => import('../../features/messages/index')} />
+      <Route
+        path="/users/:userId/messages"
+        lazy={() => import('../../features/messages/react/MessagesRoute')}
+      />
       <Route
         path="/users/:userId/messages/:messageId"
-        lazy={() => import('../../features/messages/index')}
+        lazy={() => import('../../features/messages/react/MessagesRoute')}
       />
       <Route path="/login/otp" lazy={() => import('../../features/otp_login/index')} />
       <Route
@@ -59,22 +62,6 @@ const portalRouter = createBrowserRouter(
       <Route
         path="/users/:userId"
         lazy={() => import('../../features/page_views/react/PageViewsRoute')}
-      />
-      <Route
-        path="/courses/:courseId/wiki"
-        lazy={() => import('../../features/wiki_page_show/index')}
-      />
-      <Route
-        path="/courses/:courseId/pages/:pageId"
-        lazy={() => import('../../features/wiki_page_show/index')}
-      />
-      <Route
-        path="/groups/:groupId/wiki"
-        lazy={() => import('../../features/wiki_page_show/index')}
-      />
-      <Route
-        path="/groups/:groupId/pages/:pageId"
-        lazy={() => import('../../features/wiki_page_show/index')}
       />
       <Route
         path="/accounts/:accountId/grading_standards"
@@ -97,6 +84,12 @@ const portalRouter = createBrowserRouter(
         lazy={() => import('../../features/page_views/react/PageViewsRoute')}
       />
       <Route
+        path="/accounts/:accountId/authentication_providers"
+        lazy={() =>
+          import('../../features/authentication_providers/react/AuthenticationProviderRoute')
+        }
+      />
+      <Route
         path="/accounts"
         lazy={() => import('../../features/account_manage/react/AccountListRoute')}
       />
@@ -113,10 +106,31 @@ const portalRouter = createBrowserRouter(
         lazy={() => import('../../features/sub_accounts/react/SubaccountRoute')}
       />
       <Route
+        path="/accounts/:accountId/reports"
+        lazy={() => import('../../features/account_reports/react/AccountReportsRoute')}
+      />
+      <Route
         path="/profile/qr_mobile_login"
         lazy={() => import('../../features/qr_mobile_login/react/QRMobileLoginRoute')}
       />
-      <Route path="/ams/*" lazy={() => import('../../features/ams/react/AmsRoute')} />
+      <Route
+        path="/search/all_courses"
+        lazy={() => import('../../features/all_courses/react/AllCoursesRoute')}
+      />
+
+      {ENV.FEATURES.ams_service && (
+        <Route
+          path="/courses/:courseId/quizzes/*"
+          lazy={() => import('../../features/ams/react/AmsRoute')}
+        />
+      )}
+
+      {ENV.FEATURES.ams_service && (
+        <Route
+          path="/courses/:courseId/item_banks/*"
+          lazy={() => import('../../features/ams/react/AmsRoute')}
+        />
+      )}
 
       {accountGradingSettingsRoutes}
 
@@ -161,11 +175,11 @@ export function loadReactRouter() {
     const theme = getTheme()
     const root = ReactDOM.createRoot(mountNode)
     root.render(
-      <InstUISettingsProvider theme={theme}>
+      <DynamicInstUISettingsProvider theme={theme}>
         <QueryClientProvider client={queryClient}>
           <RouterProvider router={portalRouter} fallbackElement={<FallbackSpinner />} />
         </QueryClientProvider>
-      </InstUISettingsProvider>,
+      </DynamicInstUISettingsProvider>,
     )
   }
 }

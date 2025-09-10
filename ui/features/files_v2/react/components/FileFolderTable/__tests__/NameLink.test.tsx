@@ -28,6 +28,16 @@ import {showFlashError} from '@canvas/alerts/react/FlashAlert'
 
 jest.mock('@canvas/alerts/react/FlashAlert', () => ({
   showFlashError: jest.fn(() => jest.fn()),
+  showFlashAlert: jest.fn(),
+}))
+
+const mockNavigate = jest.fn()
+const mockUseLocation = jest.fn()
+
+jest.mock('react-router-dom', () => ({
+  ...jest.requireActual('react-router-dom'),
+  useNavigate: () => mockNavigate,
+  useLocation: () => mockUseLocation(),
 }))
 
 const defaultProps = {
@@ -47,6 +57,17 @@ const renderComponent = (props = {}) => {
 }
 
 describe('NameLink', () => {
+  const path = '/courses/1/files/subfolder/'
+  const queryParams = '?sort=name&order=asc&preview=123&search_term=example'
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockUseLocation.mockReturnValue({
+      pathname: path,
+      search: queryParams,
+    })
+  })
+
   it('renders folder with folder icon', () => {
     const folder = {...FAKE_FOLDERS[0]}
     renderComponent({item: folder})
@@ -100,6 +121,77 @@ describe('NameLink', () => {
       expect(showFlashError).toHaveBeenCalledWith(
         `${folder.name} is currently locked and unavailable to view.`,
       )
+    })
+  })
+
+  describe('file preview functionality', () => {
+    const mockOnPreviewFile = jest.fn()
+
+    beforeEach(() => {
+      mockOnPreviewFile.mockClear()
+    })
+
+    describe('when item is a file', () => {
+      it('calls onPreviewFile when file link is clicked', async () => {
+        const file = FAKE_FILES[0]
+        renderComponent({
+          item: file,
+          onPreviewFile: mockOnPreviewFile,
+        })
+
+        const link = screen.getByTestId(file.display_name)
+        await userEvent.click(link)
+        expect(mockOnPreviewFile).toHaveBeenCalledWith(file)
+      })
+
+      it('does not call onPreviewFile when onPreviewFile is not provided', async () => {
+        const file = FAKE_FILES[0]
+        renderComponent({
+          item: file,
+          onPreviewFile: undefined,
+        })
+
+        const link = screen.getByTestId(file.display_name)
+        await userEvent.click(link)
+        expect(mockOnPreviewFile).not.toHaveBeenCalled()
+      })
+
+      it('should call onPreviewFile when isStacked is true', async () => {
+        const file = FAKE_FILES[0]
+        renderComponent({
+          item: file,
+          isStacked: true,
+          onPreviewFile: mockOnPreviewFile,
+        })
+
+        const link = screen.getByTestId(file.display_name)
+        await userEvent.click(link)
+        expect(mockOnPreviewFile).toHaveBeenCalledWith(file)
+      })
+    })
+
+    describe('when item is a folder', () => {
+      it('does not call onPreviewFile for folders', async () => {
+        const folder = FAKE_FOLDERS[0]
+        renderComponent({
+          item: folder,
+          onPreviewFile: mockOnPreviewFile,
+        })
+
+        const link = screen.getByTestId(folder.name)
+        await userEvent.click(link)
+        expect(mockOnPreviewFile).not.toHaveBeenCalled()
+      })
+
+      it('navigates to folder URL when folder link is clicked', async () => {
+        const user = userEvent.setup()
+        const folder = FAKE_FOLDERS[1]
+        renderComponent({item: folder, onPreviewFile: mockOnPreviewFile})
+
+        const link = screen.getByTestId(folder.name)
+        await user.click(link)
+        expect(window.location.pathname).toBe(`/folder/${encodeURIComponent(folder.name)}`)
+      })
     })
   })
 })

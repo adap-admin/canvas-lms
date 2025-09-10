@@ -401,7 +401,7 @@ class SisImportsApiController < ApplicationController
   # @returns [SisImport]
   def index
     if authorized_action(@account, @current_user, [:import_sis, :manage_sis])
-      scope = @account.sis_batches.order("created_at DESC")
+      scope = @account.sis_batches.order(created_at: :desc)
       if (created_since = CanvasTime.try_parse(params[:created_since]))
         scope = scope.where("created_at > ?", created_since)
       end
@@ -529,7 +529,7 @@ class SisImportsApiController < ApplicationController
   #   This option is only processed if 'override_sis_stickiness' is also provided.
   #
   # @argument clear_sis_stickiness [Boolean]
-  #   This option, if present, will clear "stickiness" from all fields touched
+  #   This option, if present, will clear "stickiness" from all fields processed
   #   by this import. Requires that 'override_sis_stickiness' is also provided.
   #   If 'add_sis_stickiness' is also provided, 'clear_sis_stickiness' will
   #   overrule the behavior of 'add_sis_stickiness'
@@ -657,7 +657,7 @@ class SisImportsApiController < ApplicationController
         end
       end
 
-      batch = SisBatch.create_with_attachment(@account, params[:import_type], file_obj, @current_user) do |batch| # rubocop:disable Lint/ShadowingOuterLocalVariable
+      batch = SisBatch.create_with_attachment(@account, params[:import_type], file_obj, @current_user) do |batch|
         batch.change_threshold = params[:change_threshold]
 
         batch.options ||= {}

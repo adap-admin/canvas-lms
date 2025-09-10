@@ -62,21 +62,36 @@ module Lti
   #           "type": "string"
   #         },
   #         "display_path": {
-  #           "description": "A human-readable representation of the account hierarchy for the context that owns this object. Includes account and course names",
-  #           "example": ["Root Account", "Sub Account", "My Course"],
+  #           "description": "For UI display. Names of the accounts in the context's hierarchy. Excludes the root, and the current account if context is an account.",
+  #           "example": ["Sub Account", "Other Account"],
   #           "type": "array",
   #           "items": {
   #             "type": "string"
   #           }
   #         },
   #         "context_name": {
-  #           "description": "The name of the context this object is associated with",
+  #           "description": "For UI display. The name of the context this object is associated with",
   #           "example": "My Course",
   #           "type": "string"
   #         },
   #         "depth": {
-  #           "description": "The depth of ContextControls for this particular deployment account chain, which can be different from the number of accounts in the chain. Used for indentation in the Canvas UI.",
+  #           "description": "For UI display. The depth of ContextControls for this particular deployment account chain, which can be different from the number of accounts in the chain.",
   #           "example": 2,
+  #           "type": "integer"
+  #         },
+  #         "course_count": {
+  #           "description": "For UI display. The number of courses in this account and all nested subaccounts. 0 when context is a Course.",
+  #           "example": 402,
+  #           "type": "integer"
+  #         },
+  #         "child_control_count": {
+  #           "description": "For UI display. The number of controls for accounts below this one, including all nested subaccounts. 0 when context is a Course.",
+  #           "example": 42,
+  #           "type": "integer"
+  #         },
+  #         "subaccount_count": {
+  #           "description": "For UI display. The number of subaccounts for this account. Includes all nested subaccounts. 0 when context is a Course.",
+  #           "example": 42,
   #           "type": "integer"
   #         },
   #         "workflow_state": {
@@ -114,12 +129,44 @@ module Lti
     include Api::V1::Lti::Deployment
     include Api::V1::Lti::ContextControl
 
+    module ContextControlsBookmarker
+      def self.bookmark_for(context_controls)
+        [context_controls.deployment_id, context_controls.path]
+      end
+
+      def self.validate(bookmark)
+        return false unless bookmark.is_a?(Array) && bookmark.length == 2
+
+        bookmark.first.is_a?(Integer) && bookmark.second.is_a?(String)
+      end
+
+      def self.restrict_scope(scope, pager)
+        if pager.current_bookmark
+          comparison = (pager.include_bookmark ? ">=" : ">")
+          deployment_id, path = pager.current_bookmark
+          scope = scope.where(
+            "(deployment_id > ?) OR (deployment_id = ? AND path #{comparison} ?)",
+            deployment_id,
+            deployment_id,
+            path
+          )
+        end
+        scope.order(:deployment_id, :path)
+      end
+    end
+
+    before_action :require_account_context, except: [:create]
+    before_action :require_current_account_context, only: [:create]
+    before_action :require_root_account
     before_action :require_user
     before_action :require_feature_flag
     before_action :require_manage_lti_registrations
     before_action :validate_bulk_params, only: [:create_many]
 
     MAX_BULK_CREATE = 100
+
+    CONTROLS_DEFAULT_LIST_PAGE_SIZE = 20
+    CONTROLS_MAX_LIST_PAGE_SIZE = 100
 
     # @API List All Context Controls
     #
@@ -135,47 +182,41 @@ module Lti
     #
     # @example_request
     #
-    #   curl -X GET 'https://<canvas>/api/v1/lti_registrations/<registration_id>/controls' \
+    #   curl -X GET 'https://<canvas>/api/v1/accounts/<account_id>/lti_registrations/<registration_id>/controls' \
     #        -H "Authorization: Bearer <token>"
     def index
-      deployment_scope = registration.deployments.active
-      if deployment_scope.empty?
-        return render json: []
-      end
+      bookmarked = BookmarkedCollection.wrap(
+        ContextControlsBookmarker,
+        Lti::ContextControl
+               .eager_load(:deployment)
+               .active
+               .where(registration:)
+               .where.not(context_external_tools: { workflow_state: ["deleted", "disabled"] })
+               .order(:deployment_id, :path)
+      )
 
-      # sort contexts (and deployments) by account hierarchy, with root account first
-      # TODO: controls will be sorted by hierarchy as part of INTEROP-8992,
-      # and this can flip: deployments can be pulled from and sorted by controls
-      # and this sorting can be removed
-      contexts = deployment_scope.preload(:context).map(&:context).uniq.sort_by do |context|
-        if context.respond_to?(:parent_account_id)
-          # root account first
-          context.parent_account_id || 0
-        else
-          context.account_id
+      paginated = Api.paginate(bookmarked, self, api_v1_lti_context_controls_index_url, per_page: controls_page_size)
+
+      render json: (
+        paginated
+        .group_by(&:deployment)
+        .map do |deployment, context_controls|
+          context_controls_calculated_attrs = Lti::ContextControlService.preload_calculated_attrs(context_controls)
+          lti_deployment_json(deployment, @current_user, session, @account, context_controls:, context_controls_calculated_attrs:)
         end
-      end
-
-      deployments = deployment_scope.joins(Lti::ContextToolFinder.context_ordering_sql(contexts)).order("context_order.ordering")
-      controls_by_deployment = Lti::ContextControl.active.where(deployment: deployments).group_by(&:deployment_id)
-
-      json = deployments.map do |deployment|
-        context_controls = controls_by_deployment[deployment.id] || []
-
-        # for now, only get the "root" control, for the context in which the deployment is installed
-        # TODO: remove as part of INTEROP-8992
-        context_controls = context_controls.select do |cc|
-          (cc.account_id == deployment.context_id && deployment.context_type == "Account") ||
-            (cc.course_id == deployment.context_id && deployment.context_type == "Course")
-        end
-
-        lti_deployment_json(deployment, @current_user, session, context, context_controls:)
-      end
-
-      render json:
+      )
     rescue => e
       report_error(e)
       raise e
+    end
+
+    def controls_page_size
+      per_page = params[:per_page].to_i
+      if per_page <= 0
+        CONTROLS_DEFAULT_LIST_PAGE_SIZE
+      else
+        [per_page, CONTROLS_MAX_LIST_PAGE_SIZE].min
+      end
     end
 
     # @API Show LTI Context Control
@@ -186,10 +227,10 @@ module Lti
     #
     # @example_request
     #
-    #   curl -X GET 'https://<canvas>/api/v1/lti_registrations/<registration_id>/controls/<control_id>' \
+    #   curl -X GET 'https://<canvas>/api/v1/accounts/<account_id>/lti_registrations/<registration_id>/controls/<control_id>' \
     #        -H "Authorization: Bearer <token>"
     def show
-      render json: lti_context_control_json(control, @current_user, session, context, include_users: true)
+      render json: lti_context_control_json(control, @current_user, session, @account, include_users: true)
     rescue => e
       report_error(e)
       raise e
@@ -210,7 +251,7 @@ module Lti
     #
     # @example_request
     #
-    #   curl -X POST 'https://<canvas>/api/v1/lti_registrations/<registration_id>/controls' \
+    #   curl -X POST 'https://<canvas>/api/v1/accounts/<account_id>/lti_registrations/<registration_id>/controls' \
     #        -H "Authorization: Bearer <token>" \
     #        -d '{
     #               "account_id": 1,
@@ -236,7 +277,7 @@ module Lti
 
       control = Lti::ContextControlService.create_or_update(control_params)
 
-      render json: lti_context_control_json(control, @current_user, session, context, include_users: true), status: :created
+      render json: lti_context_control_json(control, @current_user, session, @account, include_users: true), status: :created
     rescue Lti::ContextControlErrors => e
       render_errors(e.errors.full_messages)
     rescue => e
@@ -262,7 +303,7 @@ module Lti
     #
     # @example_request
     #
-    #   curl -X POST 'https://<canvas>/api/v1/lti_registrations/<registration_id>/controls' \
+    #   curl -X POST 'https://<canvas>/api/v1/accounts/<account_id>/lti_registrations/<registration_id>/controls' \
     #        -H "Authorization: Bearer <token>" \
     #        --json '[ \
     #                  { "account_id": 1, "available": false }, \
@@ -300,9 +341,9 @@ module Lti
               end
         control_params.permit(:account_id, :course_id, :deployment_id, :available).to_h.tap do |p|
           # insert_all requires that all hashes have the same keys
-          p[:account_id] = nil unless p.key?(:account_id)
-          p[:course_id] = nil unless p.key?(:course_id)
-          p[:deployment_id] ||= root_account_deployment&.id
+          p[:account_id] = p.key?(:account_id) ? p[:account_id].to_i : nil
+          p[:course_id] = p.key?(:course_id) ? p[:course_id].to_i : nil
+          p[:deployment_id] = p.key?(:deployment_id) ? p[:deployment_id].to_i : root_account_deployment&.id
           p[:available] = true unless p.key?(:available)
           p[:registration_id] = registration.id
           p[:workflow_state] = :active
@@ -318,17 +359,61 @@ module Lti
         end
       end
 
+      deployments = controls.pluck(:deployment_id).uniq
+      deployment_course_ids = ContextExternalTool.where(id: deployments, context_type: "Course").pluck(:id, :context_id).to_h
+      course_account_ids = Course.where(id: controls.pluck(:course_id).uniq).pluck(:id, :account_id).to_h
+      deployment_account_ids = ContextExternalTool.where(id: deployments, context_type: "Account").pluck(:id, :context_id).to_h
+      deployment_account_chains = Account.partitioned_sub_account_ids_recursive(deployment_account_ids.values)
+
+      invalid_controls = controls.reject do |control_params|
+        deployment_id = control_params[:deployment_id]
+
+        if deployment_course_ids.key?(deployment_id)
+          deployment_course_ids[deployment_id] == control_params[:course_id]
+        else
+          account_id = control_params[:account_id] || course_account_ids[control_params[:course_id]]
+          deployment_account_ids[deployment_id] == account_id ||
+            deployment_account_chains[deployment_account_ids[deployment_id]]&.include?(account_id)
+        end
+      end
+
+      if invalid_controls.any?
+        return render_errors(
+          invalid_controls.map do |c|
+            {
+              message: "Context must belong to the deployment's context",
+              account_id: c[:account_id],
+              course_id: c[:course_id],
+              deployment_id: c[:deployment_id]
+            }.compact
+          end,
+          status: :unprocessable_entity
+        )
+      end
+
+      anchor_controls = Lti::ContextControlService.build_anchor_controls(
+        controls:,
+        account_chains: chains,
+        course_account_ids:,
+        deployments:,
+        deployment_account_ids:,
+        deployment_course_ids:,
+        cached_paths:
+      )
+      controls += anchor_controls
+
       ids = Lti::ContextControl.transaction do
-        # Postgres's ON CONFLICT <conflict_target> can only handle a single unique index at a time,
-        # hence the split
+        # Postgres's ON CONFLICT <conflict_target> can only handle a single unique index at a time, hence the split
+        # upsert needed here to restore any previously deleted controls
         control_ids = Lti::ContextControl.upsert_all(controls.filter { |c| c[:course_id].present? }, unique_by: [:course_id, :deployment_id], returning: :id).rows.flatten
         control_ids + Lti::ContextControl.upsert_all(controls.filter { |c| c[:account_id].present? }, unique_by: [:account_id, :deployment_id], returning: :id).rows.flatten
       end
 
       controls = Lti::ContextControl.where(id: ids).preload(:account, :course, :created_by, :updated_by).order(id: :asc)
+      calculated_attrs = Lti::ContextControlService.preload_calculated_attrs(controls)
 
       json = controls.map do |control|
-        lti_context_control_json(control, @current_user, session, context, include_users: true)
+        lti_context_control_json(control, @current_user, session, @account, include_users: true, calculated_attrs: calculated_attrs[control.id])
       end
 
       render json:, status: :created
@@ -349,7 +434,7 @@ module Lti
     #
     # @example_request
     #
-    #   curl "https://<canvas>/api/v1/lti_registrations/<registration_id>/controls/<id>" \
+    #   curl "https://<canvas>/api/v1/accounts/<account_id>/lti_registrations/<registration_id>/controls/<id>" \
     #        -X PUT \
     #        -F "available=true" \
     #        -H "Authorization: Bearer <token>"
@@ -357,7 +442,7 @@ module Lti
       available = value_to_boolean(params.require(:available))
       control.update!(available:)
 
-      render json: lti_context_control_json(control, @current_user, session, context, include_users: true)
+      render json: lti_context_control_json(control, @current_user, session, @account, include_users: true)
     rescue => e
       report_error(e)
       raise e
@@ -367,17 +452,23 @@ module Lti
     #
     # Deletes a context control. Returns the control that is now deleted.
     #
+    # Note: Deleting the "primary" control for a deployment (the control associated with the context
+    # where the deployment is installed) is not allowed and will return an error. This prevents
+    # situations where a deployment cannot be managed from the Apps page.
+    #
     # @returns Lti::ContextControl
     #
     # @example_request
     #
-    #   curl "https://<canvas>/api/v1/lti_registrations/<registration_id>/controls/<id>" \
+    #   curl "https://<canvas>/api/v1/accounts/<account_id>/lti_registrations/<registration_id>/controls/<id>" \
     #        -X DELETE \
     #        -H "Authorization: Bearer <token>"
     def delete
-      control.destroy
-
-      render json: lti_context_control_json(control, @current_user, session, context, include_users: true)
+      if control.destroy
+        render json: lti_context_control_json(control, @current_user, session, @account, include_users: true)
+      else
+        render_errors(control.errors.full_messages, status: :unprocessable_entity)
+      end
     rescue => e
       report_error(e)
       raise e
@@ -388,10 +479,6 @@ module Lti
     def render_errors(errors, status: :unprocessable_entity)
       errors = [errors] unless errors.is_a?(Array)
       render json: { errors: }, status:
-    end
-
-    def error_message_for_control(control, index)
-      { value: params[:_json][index].to_unsafe_h, errors: control.errors.full_messages }
     end
 
     def params_for_control(params)
@@ -406,22 +493,32 @@ module Lti
     end
 
     def root_account_deployment
-      @root_account_deployment ||= registration.deployments.active.find_by(context: registration.root_account)
+      @root_account_deployment ||= ContextExternalTool.active.find_by(context: @account, lti_registration: registration)
     end
 
     def control
-      @control ||= Lti::ContextControl.active.find_by(id: params[:id], registration:)
+      @control ||= Lti::ContextControl.active.find_by(id: params[:id], registration:, root_account_id: @account.id)
       raise ActiveRecord::RecordNotFound unless @control
 
       @control
     end
 
+    # can be cross-shard (at least for now),
+    # but all ContextControl operations are scoped to
+    # the root account and current shard
     def registration
       @registration ||= Lti::Registration.active.find(params[:registration_id])
     end
 
-    def context
-      registration.account
+    # using `:account_id` in the route for the create action conflicts with the
+    # `account_id` parameter in the request body
+    def require_current_account_context
+      @account = api_find(Account.active, params[:current_account_id]) if params[:current_account_id]
+      raise ActiveRecord::RecordNotFound unless @account
+    end
+
+    def require_root_account
+      raise ActiveRecord::RecordNotFound unless @account.root_account?
     end
 
     def report_error(exception, code = nil)
@@ -460,11 +557,11 @@ module Lti
     end
 
     def require_manage_lti_registrations
-      require_context_with_permission(context, :manage_lti_registrations)
+      require_context_with_permission(@account, :manage_lti_registrations)
     end
 
     def require_feature_flag
-      unless context.root_account.feature_enabled?(:lti_registrations_next)
+      unless @account.feature_enabled?(:lti_registrations_next)
         render json: { error: "The specified resource does not exist." }, status: :not_found
       end
     end

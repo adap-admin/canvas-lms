@@ -44,6 +44,7 @@ describe "SpeedGrader" do
 
   context "alerts" do
     it "alerts the teacher before leaving the page if comments are not saved", priority: "1" do
+      skip "QE Team will revisit due to chrome update TESTOPS-232"
       student_in_course(active_user: true).user
       Speedgrader.visit(@course.id, @assignment.id)
       replace_content(Speedgrader.new_comment_text_area, "oh no i forgot to save this comment!")
@@ -112,6 +113,7 @@ describe "SpeedGrader" do
 
       # immediately from javascript
       extend TextHelper
+
       expected_posted_at = datetime_string(@comment.created_at).gsub(/\s+/, " ")
       expect(Speedgrader.fetch_comment_posted_at_by_index(0)).to include_text(expected_posted_at)
       # after refresh
@@ -273,9 +275,9 @@ describe "SpeedGrader" do
       end
 
       it "when going back to the assignment", priority: "1" do
+        skip "QE Team will revisit due to chrome update TESTOPS-232"
         expect do
           Speedgrader.assignment_link.click
-          dismiss_alert
           wait_for_ajaximations
         end.to change {
           SubmissionComment.draft.count

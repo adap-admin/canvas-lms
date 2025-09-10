@@ -81,6 +81,10 @@ module FilesPage
     '[aria-label="Copy"]'
   end
 
+  def move_folder_form_selector_root(course)
+    fxpath("//button[.//span[contains(@class,'treeButton__textName') and text()='#{course}']]")
+  end
+
   def breadcrumb
     f('[aria-label="You are here:"]')
   end
@@ -145,6 +149,10 @@ module FilesPage
     driver.find_element(:css, "tbody tr[data-testid='table-row']:nth-of-type(#{row_index}) th:first-child")
   end
 
+  def get_table_row_item(row_index)
+    driver.find_element(:css, "tbody tr[data-testid='table-row']:nth-of-type(#{row_index})")
+  end
+
   def item_has_permissions_icon?(row_index, col_index, icon_type)
     element = driver.find_element(:css, "tbody tr[data-testid='table-row']:nth-of-type(#{row_index}) td:nth-of-type(#{col_index})")
     element.find_elements(:css, "[data-testid='#{icon_type}-icon']").any?
@@ -166,6 +174,10 @@ module FilesPage
     f("[data-testid='select-all-checkbox']")
   end
 
+  def select_all
+    driver.action.key_down(:control).send_keys("a").key_up(:control).perform
+  end
+
   # which button is next/current/previous depends on how many are being rendered
   def pagination_button_by_index(index)
     pagination_container.find_elements(:css, "button")[index]
@@ -185,6 +197,14 @@ module FilesPage
 
   def action_menu_button
     f("[data-testid='action-menu-button-large']")
+  end
+
+  def action_menu_modal
+    f('div[role="menu"]')
+  end
+
+  def bulk_action_menu_modal
+    f('span[class*="view--inlineBlock-contextView"] div[role="menu"]')
   end
 
   def action_menu_item_by_name_selector(name)
@@ -219,6 +239,16 @@ module FilesPage
     f("button[data-testid='restricted-button-icon']")
   end
 
+  def all_item_published?
+    expect(published_status_button).to be_present
+    expect(f(all_files_table_row)).not_to contain_css("[data-testid='unpublished-button-icon']")
+  end
+
+  def all_item_unpublished?
+    expect(unpublished_status_button).to be_present
+    expect(f(all_files_table_row)).not_to contain_css("[data-testid='published-button-icon']")
+  end
+
   def permission_availablability_selector_listbox
     f("input[role='combobox']:nth-of-type(1)")
   end
@@ -235,12 +265,28 @@ module FilesPage
     f("#link_only")
   end
 
+  def permission_selector_date_range
+    f("#date_range")
+  end
+
+  def date_input_available_from
+    ff("span[aria-label='Edit Permissions'] input[aria-haspopup='listbox']")[2]
+  end
+
+  def date_input_until
+    ff("span[aria-label='Edit Permissions'] input[aria-haspopup='listbox']")[4]
+  end
+
   def permission_save_button
     fxpath("//button[.//span[contains(text(), 'Save')]]")
   end
 
   def permissions_dialog_close_button
     fxpath("//button[.//span[text()='Close']]")
+  end
+
+  def permission_tooltip
+    f('span[role="tooltip"]')
   end
 
   def edit_item_permissions(availability)
@@ -252,6 +298,15 @@ module FilesPage
       permission_selector_unpublish.click
     when :available_with_link
       permission_selector_only_with_link.click
+    when :available_with_timeline
+      permission_selector_date_range.click
+      wait_for_ajaximations
+      date_input_available_from.click
+      date_input_available_from.send_keys("15")
+      date_input_available_from.send_keys(:enter)
+      date_input_until.click
+      date_input_until.send_keys("25")
+      date_input_until.send_keys(:enter)
     end
     permission_save_button.click
   end
@@ -357,6 +412,14 @@ module FilesPage
     f("#file-preview-modal-alert")
   end
 
+  def preview_modal
+    f("[data-testid='file-preview-modal']")
+  end
+
+  def file_not_found
+    f("#file-not-found")
+  end
+
   def usage_rights_manage_modal
     f("[aria-label='Manage Usage Rights']")
   end
@@ -403,6 +466,14 @@ module FilesPage
 
   def file_usage_rights_save_button
     f('[data-testid="usage-rights-save-button"]')
+  end
+
+  def session_expired_overlay
+    f("span[aria-label='Session expired']")
+  end
+
+  def redirect_to_login_button
+    fxpath("//button[.//span[contains(text(), 'Go to login')]]")
   end
 
   def set_usage_rights_in_modal(usage_rights = :own_copyright)

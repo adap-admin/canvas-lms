@@ -39,6 +39,7 @@ class ApplicationController < ActionController::Base
   include AuthenticationMethods
 
   include Canvas::RequestForgeryProtection
+
   protect_from_forgery with: :exception
 
   # Before/around actions run in order defined (even if interleaved)
@@ -46,18 +47,11 @@ class ApplicationController < ActionController::Base
   #   (which is common for 401, 404, 500 responses)
   # Around action yields return (in REVERSE order) after all after actions
 
+  # If both a flamegraph and n+1 detection are requested, the flamegraph will take precedence.
+  # This is because otherwise, the flamegraph would also capture the N+1 detection code, which results
+  # in a bad flamegraph and can often lead to stack overflows, as the report is simply too deeply nested.
   around_action :generate_flamegraph, if: :flamegraph_requested_and_permitted?
-
-  if Rails.env.development? && !Canvas::Plugin.value_to_boolean(ENV["DISABLE_N_PLUS_ONE_DETECTION"])
-    around_action :n_plus_one_detection
-
-    def n_plus_one_detection
-      Prosopite.scan
-      yield
-    ensure
-      Prosopite.finish
-    end
-  end
+  around_action :n_plus_one_detection, if: :enable_n_plus_one_detection?
 
   prepend_before_action :load_user, :load_account
   # make sure authlogic is before load_user
@@ -139,6 +133,35 @@ class ApplicationController < ActionController::Base
     flamegraph_requested && Account.site_admin.grants_right?(@current_user, :update)
   end
   private :flamegraph_requested_and_permitted?
+
+  def enable_n_plus_one_detection?
+    if flamegraph_requested_and_permitted? || @current_user.blank?
+      false
+    elsif Rails.env.local?
+      !Canvas::Plugin.value_to_boolean(ENV["DISABLE_N_PLUS_ONE_DETECTION"])
+    else
+      value_to_boolean(params.fetch(:n_plus_one_detection, false)) && Account.site_admin.grants_right?(@current_user, :update)
+    end
+  end
+  private :enable_n_plus_one_detection?
+
+  def n_plus_one_detection(&)
+    if Rails.env.local?
+      begin
+        Prosopite.scan
+        yield
+      ensure
+        Prosopite.finish
+      end
+    else
+      NPlusOneDetection::NPlusOneDetectionService.call(
+        user: @current_user,
+        source_name: "#{controller_name}##{action_name}",
+        custom_name: params[:n_plus_one_name],
+        &
+      )
+    end
+  end
 
   def generate_flamegraph(&)
     Flamegraphs::FlamegraphService.call(
@@ -262,7 +285,7 @@ class ApplicationController < ActionController::Base
           group_information:,
           DOMAIN_ROOT_ACCOUNT_ID: @domain_root_account&.global_id,
           DOMAIN_ROOT_ACCOUNT_UUID: @domain_root_account&.uuid,
-          HORIZON_DOMAIN: @domain_root_account&.horizon_domain,
+          CAREER_THEME_URL: CanvasCareer::ExperienceResolver.career_affiliated_institution?(@domain_root_account) ? CanvasCareer::Config.new(@domain_root_account).theme_url : nil,
           k12: k12?,
           help_link_name:,
           help_link_icon:,
@@ -278,11 +301,16 @@ class ApplicationController < ActionController::Base
             collapse_global_nav: @current_user&.collapse_global_nav?,
             release_notes_badge_disabled: @current_user&.release_notes_badge_disabled?,
             can_add_pronouns: @domain_root_account&.can_add_pronouns?,
-            show_sections_in_course_tray: @domain_root_account&.show_sections_in_course_tray?
+            show_sections_in_course_tray: @domain_root_account&.show_sections_in_course_tray?,
+            enable_content_a11y_checker: @domain_root_account&.enable_content_a11y_checker?,
+            suppress_assignments: @domain_root_account&.suppress_assignments?
           },
           RAILS_ENVIRONMENT: Canvas.environment
         }
-        @js_env[:use_dyslexic_font] = @current_user&.prefers_dyslexic_font? if @current_user&.can_see_dyslexic_font_feature_flag?(session)
+        @js_env[:use_dyslexic_font] = @current_user&.prefers_dyslexic_font? if @current_user&.can_see_dyslexic_font_feature_flag?(session) && !mobile_device?
+        if @domain_root_account&.feature_enabled?(:restrict_student_access)
+          @js_env[:current_user_has_teacher_enrollment] = @current_user&.teacher_enrollment?
+        end
         @js_env[:IN_PACED_COURSE] = @context.enable_course_paces? if @context.is_a?(Course)
         unless SentryExtensions::Settings.settings.blank?
           @js_env[:SENTRY_FRONTEND] = {
@@ -345,7 +373,7 @@ class ApplicationController < ActionController::Base
         @js_env[:USE_CLASSIC_FONT] = @context.is_a?(Course) ? @context.account.use_classic_font_in_k5? : use_classic_font?
         @js_env[:K5_HOMEROOM_COURSE] = @context.is_a?(Course) && @context.elementary_homeroom_course?
         @js_env[:K5_SUBJECT_COURSE] = @context.is_a?(Course) && @context.elementary_subject_course?
-        @js_env[:LOCALE_TRANSLATION_FILE] = ::Canvas::Cdn.registry.url_for("javascripts/translations/#{@js_env[:LOCALES].first}.json")
+        @js_env[:LOCALE_TRANSLATION_FILE] = helpers.path_to_asset("javascripts/translations/#{@js_env[:LOCALES].first}.json")
         @js_env[:ACCOUNT_ID] = effective_account_id(@context)
         @js_env[:user_cache_key] = CanvasSecurity.hmac_sha512(@current_user.uuid) if @current_user.present?
         @js_env[:top_navigation_tools] = external_tools_display_hashes(:top_navigation) if !!@domain_root_account&.feature_enabled?(:top_navigation_placement)
@@ -375,6 +403,24 @@ class ApplicationController < ActionController::Base
   end
   helper_method :js_env
 
+  # Determines whether the Canvas Career switch button should be displayed in the
+  # global navigation header.
+  def show_career_switch?
+    return false unless @current_user
+
+    return false unless @domain_root_account&.feature_enabled?(:horizon_learner_app) ||
+                        @domain_root_account&.feature_enabled?(:horizon_learning_provider_app_on_contextless_routes)
+
+    career_apps = [
+      CanvasCareer::Constants::App::CAREER_LEARNER,
+      CanvasCareer::Constants::App::CAREER_LEARNING_PROVIDER
+    ]
+
+    resolver = CanvasCareer::ExperienceResolver.new(@current_user, @context, @domain_root_account, session)
+    resolver.available_apps.intersect?(career_apps)
+  end
+  helper_method :show_career_switch?
+
   def group_information
     if @context.is_a?(Group) &&
        can_do(@context, @current_user, :manage) &&
@@ -389,80 +435,93 @@ class ApplicationController < ActionController::Base
   # so altogether we can get them faster the vast majority of the time
   JS_ENV_SITE_ADMIN_FEATURES = %i[
     account_level_blackout_dates
-    render_both_to_do_lists
+    assignment_edit_placement_not_on_announcements
+    accessibility_issues_in_full_page
     commons_new_quizzes
     consolidated_media_player
-    explicit_latex_typesetting
-    media_links_use_attachment_id
-    permanent_page_links
-    enhanced_course_creation_account_fetching
-    instui_for_import_page
-    multiselect_gradebook_filters
-    assignment_edit_placement_not_on_announcements
-    instui_header
-    rce_find_replace
     courses_popout_sisid
-    dashboard_graphql_integration
-    discussion_checkpoints
-    discussion_default_sort
-    discussion_default_expand
-    discussion_permalink
-    speedgrader_studio_media_capture
-    disallow_threaded_replies_fix_alert
-    horizon_course_setting
-    new_quizzes_media_type
-    validate_call_to_action
-    new_quizzes_navigation_updates
-    create_wiki_page_mastery_path_overrides
-    remove_rce_resize_button
     create_external_apps_side_tray_overrides
-    ams_service
-    files_a11y_rewrite_toggle
+    create_wiki_page_mastery_path_overrides
+    dashboard_graphql_integration
+    disallow_threaded_replies_fix_alert
+    disallow_threaded_replies_manage
+    discussion_ai_survey_link
+    discussion_checkpoints
+    discussion_permalink
+    enhanced_course_creation_account_fetching
+    explicit_latex_typesetting
     files_a11y_rewrite
+    files_a11y_rewrite_toggle
+    horizon_course_setting
+    instui_for_import_page
+    instui_header
+    media_links_use_attachment_id
+    multiselect_gradebook_filters
+    new_quizzes_media_type
+    new_quizzes_navigation_updates
+    permanent_page_links
+    rce_a11y_resize
+    rce_studio_embed_improvements
+    rce_find_replace
+    render_both_to_do_lists
+    scheduled_feedback_releases
+    speedgrader_studio_media_capture
+    validate_call_to_action
+    youtube_overlay
   ].freeze
   JS_ENV_ROOT_ACCOUNT_FEATURES = %i[
-    product_tours
+    account_level_mastery_scales
+    ams_service
+    buttons_and_icons_root_account
+    course_pace_allow_bulk_pace_assign
+    course_pace_download_document
+    course_pace_draft_state
+    course_pace_pacing_status_labels
+    course_pace_pacing_with_mastery_paths
+    course_pace_time_selection
+    course_pace_weighted_assignments
+    course_paces_skip_selected_days
     create_course_subaccount_picker
+    disable_iframe_sandbox_file_show
+    extended_submission_state
     file_verifiers_for_quiz_links
+    horizon_learner_app
+    horizon_learning_provider_app_on_contextless_routes
+    increased_top_nav_pane_size
+    instui_nav
+    login_registration_ui_identity
+    lti_apps_page_ai_translation
+    lti_apps_page_instructors
+    lti_asset_processor
+    lti_asset_processor_discussions
     lti_deep_linking_module_index_menu_modal
+    lti_link_to_apps_from_developer_keys
+    lti_registrations_discover_page
     lti_registrations_next
     lti_registrations_page
     lti_registrations_usage_data
-    lti_asset_processor
-    buttons_and_icons_root_account
-    extended_submission_state
+    lti_registrations_usage_tab
+    lti_toggle_placements
+    mobile_offline_mode
+    modules_requirements_allow_percentage
+    non_scoring_rubrics
+    open_tools_in_new_tab
+    product_tours
+    rce_lite_enabled_speedgrader_comments
+    rce_transform_loaded_content
+    react_discussions_post
+    restrict_student_access
+    rubric_criterion_range
     scheduled_page_publication
     send_usage_metrics
-    rce_transform_loaded_content
-    disable_iframe_sandbox_file_show
-    mobile_offline_mode
-    react_discussions_post
-    instui_nav
-    lti_registrations_discover_page
-    account_level_mastery_scales
-    non_scoring_rubrics
     top_navigation_placement
-    rubric_criterion_range
-    rce_lite_enabled_speedgrader_comments
-    lti_toggle_placements
-    login_registration_ui_identity
-    lti_apps_page_instructors
-    course_paces_skip_selected_days
-    course_pace_download_document
-    course_pace_draft_state
-    course_pace_time_selection
-    course_pace_pacing_status_labels
-    course_pace_pacing_with_mastery_paths
-    course_pace_weighted_assignments
-    modules_requirements_allow_percentage
-    course_pace_allow_bulk_pace_assign
-    lti_apps_page_ai_translation
+    youtube_migration
   ].freeze
   JS_ENV_ROOT_ACCOUNT_SERVICES = %i[account_survey_notifications].freeze
   JS_ENV_BRAND_ACCOUNT_FEATURES = %i[
-    embedded_release_notes
-    discussion_checkpoints
     assign_to_differentiation_tags
+    discussion_checkpoints
+    embedded_release_notes
   ].freeze
   JS_ENV_FEATURES_HASH = Digest::SHA256.hexdigest(
     [
@@ -659,6 +718,8 @@ class ApplicationController < ActionController::Base
 
     if type == :top_navigation
       hash[:pinned] = tool.top_nav_favorite_in_context?(context)
+      allow_fullscreen = tool.extension_setting(:top_navigation, "allow_fullscreen")
+      hash[:allow_fullscreen] = allow_fullscreen if allow_fullscreen.present?
     end
 
     # Add the tool's postmessage scopes to the JS environment, if present.
@@ -927,7 +988,7 @@ class ApplicationController < ActionController::Base
   ensure
     # this resets any locale set in set_locale_with_localizer (implicitly called
     # on any translation call)
-    I18n.locale = I18n.default_locale # rubocop:disable Rails/I18nLocaleAssignment
+    I18n.locale = I18n.default_locale
     I18n.localizer = nil
   end
 
@@ -1711,6 +1772,7 @@ class ApplicationController < ActionController::Base
             pseudonym_session.non_explicit_session = true
             pseudonym_session.save!
             session[:used_remember_me_token] = true if token.used_remember_me_token
+            @session_token = token
           end
           if pseudonym && token.current_user_id
             target_user = User.find(token.current_user_id)
@@ -1874,10 +1936,6 @@ class ApplicationController < ActionController::Base
     return unless (request.xhr? || request.put?) && params[:page_view_token] && !updated_fields.empty?
     return unless page_views_enabled?
 
-    RequestContext::Generator.store_interaction_seconds_update(
-      params[:page_view_token],
-      updated_fields[:interaction_seconds]
-    )
     page_view_info = CanvasSecurity::PageViewJwt.decode(params[:page_view_token])
     @page_view = PageView.find_for_update(page_view_info[:request_id])
     if @page_view
@@ -1888,6 +1946,11 @@ class ApplicationController < ActionController::Base
       end
       @page_view.do_update(updated_fields)
       @page_view_update = true
+
+      RequestContext::Generator.store_interaction_seconds_update(
+        @page_view,
+        updated_fields[:interaction_seconds]
+      )
     end
   end
 
@@ -2500,7 +2563,7 @@ class ApplicationController < ActionController::Base
       # i don't know if we really need this but in case these expired tokens are a client caching issue,
       # let's throw an extra param in the fallback so we hopefully don't infinite loop
       fallback_url += (query.present? ? "&" : "?") + "fallback_ts=#{Time.now.to_i}"
-
+      authorization ||= { attachment: }
       opts = generate_access_verifier(return_url:, fallback_url:, authorization:)
       opts[:verifier] = verifier if verifier.present?
 
@@ -2655,16 +2718,26 @@ class ApplicationController < ActionController::Base
   end
   helper_method :verified_file_download_url
 
-  def user_content(str)
+  # safe_html is used to indicate that the HTML is already safe and should not be escaped,
+  # please also note that if the html has any attachments, safe_html should be set to true!!!
+  # since we neet to process the attachments in the html.
+  def user_content(str, context: @context, user: @current_user, is_public: false, location: nil, safe_html: false)
     return nil unless str
-    return str.html_safe unless str.match?(/object|embed|equation_image/)
+    return AttachmentLocationTagger.tag_url(str, location).html_safe if safe_html && !location.nil?
+    return str.html_safe if safe_html
 
-    UserContent.escape(str, request.host_with_port, use_new_math_equation_handling?)
-  end
-  helper_method :user_content
+    file_association_access_ff_enabled = if context.instance_of?(::User)
+                                           context.associated_root_accounts.any? { |a| a.feature_enabled?(:file_association_access) }
+                                         else
+                                           context.root_account.feature_enabled?(:file_association_access)
+                                         end
 
-  def public_user_content(str, context: @context, user: @current_user, is_public: false, location: nil)
-    return nil unless str
+    is_course_syllabus = location&.include?("course_syllabus_") && context.root_account.feature_enabled?(:disable_file_verifiers_in_public_syllabus)
+    render_location_tag = if is_course_syllabus || (location && file_association_access_ff_enabled)
+                            location
+                          else
+                            nil
+                          end
 
     rewriter = UserContent::HtmlRewriter.new(context, user)
     file_handler = proc do |match|
@@ -2675,14 +2748,14 @@ class ApplicationController < ActionController::Base
         preloaded_attachments: {},
         in_app: in_app?,
         is_public:,
-        location:
+        location: render_location_tag
       ).processed_url
     end
     rewriter.set_handler("files", &file_handler)
     rewriter.set_handler("media_attachments_iframe", &file_handler)
     UserContent.escape(rewriter.translate_content(str), request.host_with_port, use_new_math_equation_handling?)
   end
-  helper_method :public_user_content
+  helper_method :user_content
 
   def find_bank(id, check_context_chain = true)
     bank = @context.assessment_question_banks.active.where(id:).first || @current_user.assessment_question_banks.active.where(id:).first
@@ -2891,22 +2964,52 @@ class ApplicationController < ActionController::Base
     render_unauthorized_action if limit_access
   end
 
-  def context_account
-    @context_account ||= if @context.is_a?(Account)
-                           @context
-                         elsif @context.is_a?(Course) || @context.is_a?(Group)
-                           @context.account
-                         elsif @context.is_a?(User)
-                           raise "Account can't be derived from a User context"
-                         elsif @context.is_a?(CourseSection)
-                           @context.course.account
-                         else
-                           a = @context.try(:account)
-                           raise ActiveRecord::RecordNotFound, "No account found for context" unless a.present?
+  def check_restricted_file_access_for_students
+    return if @context.blank? && @current_user.blank?
 
-                           a
-                         end
+    account = @context.blank? ? @current_user&.account : context_account_for_student
+
+    if account&.restricted_file_access_for_user?(@current_user)
+      render_unauthorized_action and return
+    end
   end
+
+  def check_restricted_file_access_and_return?
+    check_restricted_file_access_for_students
+    performed?
+  end
+
+  def context_account_for_student
+    @context_account_for_student ||= resolve_context_account(allow_user_root_account: true)
+  end
+
+  def context_account
+    @context_account ||= resolve_context_account(allow_user_root_account: false)
+  end
+
+  def resolve_context_account(allow_user_root_account: false)
+    case @context
+    when Account
+      @context
+    when Course, Group
+      @context.account
+    when User
+      if allow_user_root_account
+        @context.account.root_account
+      else
+        raise "Account can't be derived from a User context"
+      end
+    when CourseSection
+      @context.course.account
+    else
+      account = @context.try(:account)
+      raise ActiveRecord::RecordNotFound, "No account found for context" unless account.present?
+
+      account
+    end
+  end
+
+  private :resolve_context_account
 
   def set_site_admin_context
     @context = Account.site_admin
@@ -2957,6 +3060,12 @@ class ApplicationController < ActionController::Base
     session[:browser_supported]
   end
 
+  def native_app?
+    ios_agents = /iosTeacher|iosParent|iCanvas/i
+    android_agents = /candroid|androidParent|androidTeacher/i
+    request.user_agent.to_s =~ ios_agents || request.user_agent.to_s =~ android_agents
+  end
+
   def mobile_device?
     params[:mobile] || request.user_agent.to_s =~ /ipod|iphone|ipad|Android/i
   end
@@ -2988,6 +3097,7 @@ class ApplicationController < ActionController::Base
     extend Api::V1::UserProfile
     extend Api::V1::Course
     extend Api::V1::Group
+
     includes ||= []
     data = user_profile_json(profile, viewer, session, includes, profile)
     data[:can_edit] = viewer == profile.user && profile.user.user_can_edit_profile?
@@ -3082,7 +3192,7 @@ class ApplicationController < ActionController::Base
 
   ASSIGNMENT_GROUPS_TO_FETCH_PER_PAGE_ON_ASSIGNMENTS_INDEX = 50
   def set_js_assignment_data
-    rights = [*RoleOverride::GRANULAR_MANAGE_ASSIGNMENT_PERMISSIONS, :manage_grades, :read_grades, :manage]
+    rights = [*RoleOverride::GRANULAR_MANAGE_ASSIGNMENT_PERMISSIONS, :manage_grades, :read_grades, :manage, :moderate_forum]
     permissions = @context.rights_status(@current_user, *rights)
     permissions[:manage_course] = permissions[:manage]
     permissions[:manage] = permissions[:manage_assignments_edit]
@@ -3301,6 +3411,7 @@ class ApplicationController < ActionController::Base
     "wiki_pages#index" => Course::TAB_PAGES,
     "wiki_pages#show" => nil,
     "files#index" => Course::TAB_FILES,
+    "files#react_files" => Course::TAB_FILES,
     "files#show" => nil,
     "assignments#syllabus" => Course::TAB_SYLLABUS,
     "outcomes#index" => Course::TAB_OUTCOMES,
@@ -3351,11 +3462,6 @@ class ApplicationController < ActionController::Base
   end
   helper_method :should_show_migration_limitation_message
 
-  def show_migration_text_no_question_warning?
-    !Account.site_admin.feature_enabled?(:hide_quiz_migration_text_no_question_warning)
-  end
-  helper_method :show_migration_text_no_question_warning?
-
   def k5_disabled?
     K5::UserService.new(@current_user, @domain_root_account, @selected_observed_user).k5_disabled?
   end
@@ -3395,5 +3501,9 @@ class ApplicationController < ActionController::Base
     allowed = allowed_dirs.any? { |base_dir| full_path.ascend.include?(base_dir) }
     reject! "Invalid file path" unless allowed
     send_file(full_path.to_s, options)
+  end
+
+  def inject_ai_feedback_link
+    js_env(AI_FEEDBACK_LINK: Setting.get("ai_feedback_link", "https://inst.bid/ai/feedback"))
   end
 end

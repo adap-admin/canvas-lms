@@ -309,6 +309,10 @@ All of these settings are contained under "user_navigation"
 
   This specifies what types of users will see the link in the user navigation. "public" and "members" means anyone will see it, and "admins" means only account admins will see the link.
 
+- windowTarget: \_blank (optional)
+
+  When set to \_blank, the windowTarget property allows you to configure a launch to happen in a new tab instead of in an iframe. Omit this if you want to launch in frame.
+
 Top Navigation Placement <a name="top_navigation"></a>
 ==============
 
@@ -352,6 +356,10 @@ All of these settings are present for the **top_navigation** placement:
 - selection_height: &lt;pixels&gt; (optional)
 
   This currently has no effect as the Drawer height is fixed to the available space of the browser viewport minus the tool title header and close button.
+
+- allow_fullscreen: &lt;boolean&gt; (optional)
+
+  This setting controls whether the tool is allowed to enter fullscreen mode. If not set, the tool will not be able to enter fullscreen.
 
 ### Post Message API
 

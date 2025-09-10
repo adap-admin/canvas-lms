@@ -97,7 +97,7 @@
 #     }
 #
 class GroupCategoriesController < ApplicationController
-  before_action :require_context, only: [:create, :index]
+  before_action :require_context, only: %i[create index import_tags export_tags]
   before_action :get_category_context, only: %i[show update destroy groups users assign_unassigned_members import export]
 
   include Api::V1::Attachment
@@ -397,6 +397,13 @@ class GroupCategoriesController < ApplicationController
         @group_category.update!(name: gc_params[:name])
       end
 
+      delete_ops.each do |group_params|
+        permitted_attrs = group_params.permit(:id)
+        group = @group_category.groups.find(permitted_attrs[:id])
+        group.destroy!
+        results[:deleted] << group
+      end
+
       create_ops.each do |group_params|
         permitted_attrs = group_params.permit(:name)
         group = @group_category.groups.create!(permitted_attrs.merge(context: @group_category.context))
@@ -409,20 +416,75 @@ class GroupCategoriesController < ApplicationController
         group.update!(name: permitted_attrs[:name])
         results[:updated] << group
       end
-
-      delete_ops.each do |group_params|
-        permitted_attrs = group_params.permit(:id)
-        group = @group_category.groups.find(permitted_attrs[:id])
-        group.destroy!
-        results[:deleted] << group
-      end
     end
 
-    render json: results.merge(group_category: @group_category)
+    render json: results.merge(group_category: @group_category.attributes)
   rescue ActiveRecord::RecordInvalid => e
     render json: { errors: e.message }, status: :bad_request
   rescue ActiveRecord::RecordNotFound => e
     render json: { error: e.message }, status: :not_found
+  end
+
+  # @API Import differentiation tags
+  #
+  # Create Differentiation Tags through a CSV import
+  #
+  # For more information on the format that's expected here, please see the
+  # "Differentiation Tag CSV" section in the API docs.
+  #
+  # @argument attachment
+  #   There are two ways to post differentiation tag import data - either via a
+  #   multipart/form-data form-field-style attachment, or via a non-multipart
+  #   raw post request.
+  #
+  #   'attachment' is required for multipart/form-data style posts. Assumed to
+  #   be tag data from a file upload form field named 'attachment'.
+  #
+  #   Examples:
+  #     curl -F attachment=@<filename> -H "Authorization: Bearer <token>" \
+  #         'https://<canvas>/api/v1/group_categories/import_tags'
+  #
+  #   If you decide to do a raw post, you can skip the 'attachment' argument,
+  #   but you will then be required to provide a suitable Content-Type header.
+  #   You are encouraged to also provide the 'extension' argument.
+  #
+  #   Examples:
+  #     curl -H 'Content-Type: text/csv' --data-binary @<filename>.csv \
+  #         -H "Authorization: Bearer <token>" \
+  #         'https://<canvas>/api/v1/group_categories_tags'
+  #
+  # @example_response
+  #    # Progress (default)
+  #    {
+  #        "completion": 0,
+  #        "context_id": 20,
+  #        "context_type": "Course",
+  #        "created_at": "2013-07-05T10:57:48-06:00",
+  #        "id": 2,
+  #        "message": null,
+  #        "tag": "course_tag_import",
+  #        "updated_at": "2013-07-05T10:57:48-06:00",
+  #        "user_id": null,
+  #        "workflow_state": "running",
+  #        "url": "http://localhost:3000/api/v1/progress/2"
+  #    }
+  #
+  # @returns Progress
+  def import_tags
+    return unless check_group_authorization(context: @context, current_user: @current_user, action_category: :add, non_collaborative: true)
+
+    unless @context.account.feature_enabled?(:assign_to_differentiation_tags) && @context.account.allow_assign_to_differentiation_tags?
+      return render(json: { "status" => "unauthorized" }, status: :unauthorized)
+    end
+
+    file_obj = if params.key?(:attachment)
+                 params[:attachment]
+               else
+                 body_file
+               end
+
+    progress = GroupAndMembershipImporter.create_import_with_attachment(@context, file_obj)
+    render(json: progress_json(progress, @current_user, session))
   end
 
   # @API Import category groups
@@ -677,6 +739,54 @@ class GroupCategoriesController < ApplicationController
     end
   end
 
+  # @API export tags and users in course
+  # @beta
+  #
+  # Returns a csv file of users in format ready to import.
+  #
+  # @example_request
+  #     curl https://<canvas>/api/v1/group_categories/export_tags \
+  #          -H 'Authorization: Bearer <token>'
+  def export_tags
+    GuardRail.activate(:secondary) do
+      return unless check_group_authorization(context: @context, current_user: @current_user, action_category: :manage, non_collaborative: true)
+
+      unless @context.account.feature_enabled?(:assign_to_differentiation_tags) && @context.account.allow_assign_to_differentiation_tags?
+        return render(json: { "status" => "unauthorized" }, status: :unauthorized)
+      end
+
+      include_sis_id = @context.grants_any_right?(@current_user, session, :read_sis, :manage_sis)
+      csv_string = CSV.generate do |csv|
+        users = @context.participating_students
+                        .select(<<~SQL.squish)
+                          users.id, users.sortable_name,
+                          MAX (enrollments.sis_pseudonym_id) AS sis_pseudonym_id
+                        SQL
+                        .where("enrollments.type='StudentEnrollment'")
+                        .order("users.sortable_name").group(:id)
+        gms_by_user_id = GroupMembership.active.where(group_id: @context.differentiation_tags.select(:id))
+                                        .joins(group: :group_category)
+                                        .select(:user_id,
+                                                "groups.name",
+                                                "groups.sis_source_id",
+                                                "groups.id AS group_id",
+                                                "group_categories.name AS group_category_name",
+                                                "group_categories.sis_source_id AS group_category_sis_source_id",
+                                                "group_categories.id AS group_category_id")
+                                        .group_by(&:user_id)
+        csv << export_tags_headers(include_sis_id)
+        users.preload(:pseudonyms).find_each do |u|
+          rows = build_user_rows(u, gms_by_user_id, include_sis_id)
+          rows.each { |row| csv << row }
+        end
+      end
+
+      respond_to do |format|
+        format.csv { send_data csv_string, type: "text/csv", filename: "#{@context.name} Tags.csv", disposition: "attachment" }
+      end
+    end
+  end
+
   def build_row(user, section_names, gms_by_user_id, include_sis_id)
     row = []
     row << user.sortable_name
@@ -712,7 +822,58 @@ class GroupCategoriesController < ApplicationController
     headers
   end
 
+  def build_user_rows(user, gms_by_user_id, include_sis_id)
+    user_memberships = gms_by_user_id[user.id] || []
+    if user_memberships.count < 2
+      [build_tag_row(user, user_memberships.first, include_sis_id)]
+    else
+      user_memberships.map do |gm|
+        build_tag_row(user, gm, include_sis_id)
+      end
+    end
+  end
+
+  def build_tag_row(user, membership, include_sis_id)
+    row = []
+    row << user.sortable_name
+    row << user.id
+    e = Enrollment.new(user_id: user.id,
+                       root_account_id: @context.root_account_id,
+                       sis_pseudonym_id: user.sis_pseudonym_id,
+                       course_id: @context.id)
+    p = SisPseudonym.for(user, e, type: :trusted, require_sis: false, root_account: @context.root_account)
+    row << p&.sis_user_id if include_sis_id
+    row << p&.unique_id
+
+    if membership
+      row << membership.name
+      row << membership.group_id
+      row << membership.sis_source_id if include_sis_id
+      row << membership.group_category_name
+      row << membership.group_category_id
+      row << membership.group_category_sis_source_id if include_sis_id
+      row
+    end
+    row
+  end
+
+  def export_tags_headers(include_sis_id)
+    headers = []
+    headers << I18n.t("name")
+    headers << "canvas_user_id"
+    headers << "user_id" if include_sis_id
+    headers << "login_id"
+    headers << "tag_name"
+    headers << "canvas_tag_id"
+    headers << "tag_id" if include_sis_id
+    headers << "tag_set_name"
+    headers << "canvas_tag_set_id"
+    headers << "tag_set_id" if include_sis_id
+    headers
+  end
+
   include Api::V1::User
+
   # @API List users in group category
   #
   # Returns a paginated list of users in the group category.

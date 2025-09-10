@@ -106,6 +106,9 @@ module Importers
          allow_rating
          only_graders_can_rate
          sort_by_rating
+         sort_order_locked
+         expanded
+         expanded_locked
          anonymous_state
          is_anonymous_author].each do |attr|
         next if options[attr].nil? && item.class.columns_hash[attr.to_s].type == :boolean
@@ -156,6 +159,8 @@ module Importers
       if options[:attachment_ids].present?
         item.message += Attachment.attachment_list_from_migration(context, options[:attachment_ids])
       end
+
+      item.saving_user = migration.user
 
       if options[:has_group_category]
         if migration.context.feature_enabled?(:migrate_assignment_group_categories)

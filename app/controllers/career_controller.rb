@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 #
-# Copyright (C) 2011 - present Instructure, Inc.
+# Copyright (C) 2025 - present Instructure, Inc.
 #
 # This file is part of Canvas.
 #
@@ -21,17 +21,29 @@
 class CareerController < ApplicationController
   include HorizonMode
 
-  before_action :require_user
-  before_action :require_context
-  before_action :require_enabled_learning_provider_app
+  before_action :require_user, :get_context
 
-  def catch_all
+  def show
+    app = CanvasCareer::ExperienceResolver.new(@current_user, @context, @domain_root_account, session).resolve
+    return redirect_to(root_path) if app == CanvasCareer::Constants::App::ACADEMIC
+
     env = {
-      FEATURES: features_env
+      FEATURES: features_env,
     }
     js_env(CANVAS_CAREER: env)
-    remote_env(canvascareer: canvas_career_learning_provider_app_launch_url)
-    deferred_js_bundle :canvas_career
+    js_env(MAX_GROUP_CONVERSATION_SIZE: Conversation.max_group_conversation_size)
+
+    config = CanvasCareer::Config.new(@domain_root_account)
+    if app == CanvasCareer::Constants::App::CAREER_LEARNING_PROVIDER
+      remote_env(canvas_career_learning_provider: config.learning_provider_app_launch_url)
+    elsif app == CanvasCareer::Constants::App::CAREER_LEARNER
+      remote_env(canvas_career_learner: config.learner_app_launch_url)
+    end
+
+    remote_env(canvas_career_config: config.public_app_config(request)) if @domain_root_account.feature_enabled?(:horizon_injected_config)
+    deferred_js_bundle(:canvas_career)
+
+    @include_masquerade_layout = true
 
     respond_to do |format|
       format.html { render html: "", layout: "bare" }
@@ -40,23 +52,14 @@ class CareerController < ApplicationController
 
   private
 
-  def require_enabled_learning_provider_app
-    unless canvas_career_learning_provider_app_enabled?
-      redirect_to root_path and return
-    end
-  end
-
   def features_env
-    account = @context.is_a?(Account) ? @context : @context.account
     %i[
-      horizon_crm_integration
-      horizon_leader_dashboards
-      horizon_admin_dashboards
-      horizon_roles_and_permissions
-      horizon_agent
-      horizon_content_library
-      horizon_program_management
-      horizon_skill_management
-    ].index_with { |feature| account.feature_enabled?(feature) }
+      horizon_root_experience
+      horizon_dashboard_ai_widgets
+      horizon_hris_integrations
+      horizon_user_profile_page
+      horizon_bulk_metadata_import
+      horizon_manual_dashboard_builder
+    ].index_with { |feature| @domain_root_account.feature_enabled?(feature) }
   end
 end

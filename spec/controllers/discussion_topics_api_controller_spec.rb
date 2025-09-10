@@ -280,7 +280,6 @@ describe DiscussionTopicsApiController do
 
           it "returns an error message" do
             get "find_summary", params: { topic_id: @topic.id, course_id: @course.id, user_id: @teacher.id }, format: "json"
-            puts("response: #{response.body}")
             expect(response).to be_not_found
           end
         end
@@ -659,7 +658,7 @@ describe DiscussionTopicsApiController do
       get "insight", params: { topic_id: @topic.id, course_id: @course.id, user_id: @teacher.id }, format: "json"
 
       expect(response).to be_successful
-      expect(response.parsed_body).to eq({ "workflow_state" => "failed", "needs_processing" => true })
+      expect(response.parsed_body).to eq({ "workflow_state" => "failed", "needs_processing" => true, "student_ids_needs_processing" => [student.id.to_s] })
     end
 
     it "returns completed insight" do
@@ -670,7 +669,7 @@ describe DiscussionTopicsApiController do
       get "insight", params: { topic_id: @topic.id, course_id: @course.id, user_id: @teacher.id }, format: "json"
 
       expect(response).to be_successful
-      expect(response.parsed_body).to eq({ "workflow_state" => "completed", "needs_processing" => false })
+      expect(response.parsed_body).to eq({ "workflow_state" => "completed", "needs_processing" => false, "student_ids_needs_processing" => [] })
     end
   end
 
@@ -784,7 +783,7 @@ describe DiscussionTopicsApiController do
       expect(response).to be_successful
       expect(response.parsed_body.count).to eq(2)
       # TODO: assert better when we finalize the response format
-      expect(response.parsed_body.map { |entry| entry["id"] }).to match_array([insight_entry_1.id, insight_entry_2.id])
+      expect(response.parsed_body.pluck("id")).to match_array([insight_entry_1.id, insight_entry_2.id])
     end
   end
 
@@ -812,6 +811,7 @@ describe DiscussionTopicsApiController do
       )
 
       user_session(@teacher)
+      allow(InstStatsd::Statsd).to receive(:distributed_increment)
     end
 
     it "returns an error if the user can't access insights" do
@@ -835,8 +835,6 @@ describe DiscussionTopicsApiController do
 
       put "insight_entry_update", params: { topic_id: @topic.id, course_id: @course.id, user_id: @teacher.id, entry_id: @insight_entry.id, relevance_human_feedback_action: "invalid" }, format: "json"
 
-      puts response.body
-      puts response.status
       expect(response).to be_bad_request
     end
 
@@ -848,7 +846,7 @@ describe DiscussionTopicsApiController do
       expect(response).to be_bad_request
     end
 
-    it "updates the insight entry" do
+    it "dislike the insight entry" do
       expect_any_instance_of(DiscussionTopic).to receive(:user_can_access_insights?).and_return(true)
 
       put "insight_entry_update", params: { topic_id: @topic.id, course_id: @course.id, user_id: @teacher.id, entry_id: @insight_entry.id, relevance_human_feedback_action: "dislike", relevance_human_feedback_notes: "new notes" }, format: "json"
@@ -860,6 +858,22 @@ describe DiscussionTopicsApiController do
       expect(@insight_entry.ai_evaluation_human_feedback_liked).to be_falsey
       expect(@insight_entry.ai_evaluation_human_feedback_disliked).to be_truthy
       expect(@insight_entry.ai_evaluation_human_feedback_notes).to eq("new notes")
+      expect(InstStatsd::Statsd).to have_received(:distributed_increment).with("discussion_topic.insight.entry_disliked").at_least(:once)
+    end
+
+    it "like the insight entry" do
+      expect_any_instance_of(DiscussionTopic).to receive(:user_can_access_insights?).and_return(true)
+
+      put "insight_entry_update", params: { topic_id: @topic.id, course_id: @course.id, user_id: @teacher.id, entry_id: @insight_entry.id, relevance_human_feedback_action: "like", relevance_human_feedback_notes: "nice" }, format: "json"
+
+      expect(response).to be_successful
+
+      @insight_entry.reload
+      expect(@insight_entry.ai_evaluation_human_reviewer).to eq(@teacher)
+      expect(@insight_entry.ai_evaluation_human_feedback_liked).to be_truthy
+      expect(@insight_entry.ai_evaluation_human_feedback_disliked).to be_falsey
+      expect(@insight_entry.ai_evaluation_human_feedback_notes).to eq("nice")
+      expect(InstStatsd::Statsd).to have_received(:distributed_increment).with("discussion_topic.insight.entry_liked").at_least(:once)
     end
   end
 
@@ -955,6 +969,108 @@ describe DiscussionTopicsApiController do
 
       expect(response).to be_successful
       expect(announcement.reload.discussion_type).to eq("side_comment")
+    end
+  end
+
+  context "update_discussion_types" do
+    before do
+      course_with_teacher(active_all: true)
+      allow(InstStatsd::Statsd).to receive(:distributed_increment)
+      allow(InstStatsd::Statsd).to receive(:gauge)
+    end
+
+    it "should update the discussions types to 'threaded' and 'not_threaded' according to the parameters" do
+      allow(Account.site_admin).to receive(:feature_enabled?).and_return(true)
+      user_session(@teacher)
+      topic1 = @course.discussion_topics.create!(title: "discussion1", discussion_type: "side_comment")
+      topic2 = @course.discussion_topics.create!(title: "discussion2", discussion_type: "side_comment")
+
+      put "update_discussion_types", params: { course_id: @course.id, threaded: [topic1.id], not_threaded: [topic2.id] }, format: "json"
+
+      expect(response).to be_successful
+      expect(topic1.reload.discussion_type).to eq("threaded")
+      expect(topic2.reload.discussion_type).to eq("not_threaded")
+
+      expect(InstStatsd::Statsd).to have_received(:distributed_increment).with("discussion_topic.migrate_disallow_manage.count").exactly(:once)
+      expect(InstStatsd::Statsd)
+        .to have_received(:gauge)
+        .with(
+          "discussion_topic.migrate_disallow_manage.discussions_updated",
+          1,
+          tags: { type: DiscussionTopic::DiscussionTypes::THREADED }
+        )
+        .once
+
+      expect(InstStatsd::Statsd)
+        .to have_received(:gauge)
+        .with(
+          "discussion_topic.migrate_disallow_manage.discussions_updated",
+          1,
+          tags: { type: DiscussionTopic::DiscussionTypes::NOT_THREADED }
+        )
+        .once
+    end
+
+    it "should return an error if the discussion type is not side_comment" do
+      allow(Account.site_admin).to receive(:feature_enabled?).and_return(true)
+      user_session(@teacher)
+      topic1 = @course.discussion_topics.create!(title: "discussion1", discussion_type: "threaded")
+      topic2 = @course.discussion_topics.create!(title: "discussion2", discussion_type: "side_comment")
+
+      put "update_discussion_types", params: { course_id: @course.id, threaded: [topic1.id], not_threaded: [topic2.id] }, format: "json"
+
+      expect(response).to have_http_status(:bad_request)
+      expect(topic1.reload.discussion_type).to eq("threaded")
+      expect(topic2.reload.discussion_type).to eq("side_comment")
+    end
+
+    it "should throw an error if the user doesn't have the right to modify it" do
+      allow(Account.site_admin).to receive(:feature_enabled?).and_return(true)
+      student_in_course(active_all: true, course: @course)
+      user_session(@student)
+      topic1 = @course.discussion_topics.create!(title: "discussion1", discussion_type: "side_comment")
+      put "update_discussion_types", params: { course_id: @course.id, threaded: [topic1.id], not_threaded: [] }, format: "json"
+
+      expect(response).to have_http_status(:forbidden)
+      expect(topic1.reload.discussion_type).to eq("side_comment")
+    end
+
+    it "should throw a 404 if the feature is not enabled" do
+      user_session(@teacher)
+      topic1 = @course.discussion_topics.create!(title: "discussion1", discussion_type: "side_comment")
+      put "update_discussion_types", params: { course_id: @course.id, threaded: [topic1.id], not_threaded: [] }, format: "json"
+
+      expect(response).to be_not_found
+      expect(topic1.reload.discussion_type).to eq("side_comment")
+    end
+  end
+
+  context "LTI asset processor notifications" do
+    before :once do
+      course_with_student active_all: true
+      @graded_topic = DiscussionTopic.create_graded_topic!(course: @course, title: "Graded Discussion")
+      @entry = @graded_topic.discussion_entries.create!(message: "Original message", user: @student)
+    end
+
+    before do
+      user_session(@student)
+      allow(controller).to receive_messages(form_authenticity_token: "abc", form_authenticity_param: "abc")
+    end
+
+    describe "POST add_entry" do
+      it "calls notify_asset_processors_of_discussion for graded discussions" do
+        expect(Lti::AssetProcessorDiscussionNotifier).to receive(:notify_asset_processors_of_discussion)
+
+        post "add_entry", params: { topic_id: @graded_topic.id, course_id: @course.id, message: "test message" }, format: "json"
+      end
+    end
+
+    describe "POST add_reply" do
+      it "calls notify_asset_processors_of_discussion for graded discussion replies" do
+        expect(Lti::AssetProcessorDiscussionNotifier).to receive(:notify_asset_processors_of_discussion)
+
+        post "add_reply", params: { topic_id: @graded_topic.id, entry_id: @entry.id, course_id: @course.id, message: "reply message" }, format: "json"
+      end
     end
   end
 end

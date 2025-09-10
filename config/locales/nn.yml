@@ -2427,6 +2427,7 @@ nn:
   adds_an_account_course_setting_for_a_default_due_t_9903738a: "Legg til ein standard konto-/kursinnstilling for forfallstid for nye oppdrag"
   adds_an_emoji_picker_that_allows_students_and_teac_cf517b1b: "Legg til ein emojioversikt som lar elever og lærere legge til emojier i innsendingskommentarane sine."
   adds_analytics_link_on_the_user_settings_menu_3a048816: "Legg til analyselenke i meny for brukarinnstillingar."
+  adds_analytics_to_a_student_s_context_card_43560ed9: "Legg til analyse til eit studentkontekstkort"
   adds_analytics_to_a_student_s_context_card_d4c1e3a3: "Legg til analyse til eit studentkontekstkort"
   adds_granular_permissions_for_adding_and_removing__e1e484a3: "Legg til detaljerte løyve for å legge til og fjerne kvar rolle, og eit separat løyve for andre emneadministrasjonshandlingar"
   adds_menu_option_for_accessing_alignments_at_the_o_6d3bce6: "Legg til menyvalg for å vurdere justeringar på læringsmålnivå,  med forbetra læringsmål"
@@ -2755,6 +2756,7 @@ nn:
   allows_the_scheduling_of_recurring_calendar_events_aac71007: "Tillèt planlegging av regelmessige kalenderhendingar"
   allows_user_access_to_lti_sub_navigation_tool_sele_2bdf577: "Lar brukarar får tilgang til valg av LTI-undernavigasjonsverktøy for konfigurasjon av oppgåvepensum."
   allows_user_to_access_a_user_s_settings_menu_and_u_235d8fd8: "Gir brukaren tilgang til meny med brukarinnstillingar og brukardetaljar."
+  allows_user_to_access_a_user_s_settings_menu_and_u_37f4692e: "Gir brukaren tilgang til meny med brukarinnstillingar og brukardetaljar."
   allows_user_to_access_and_edit_the_admin_settings__b3390b66: "Gir ein brukar løyve til å endre admininnstillingar i Commons. Gir ein brukar løyve til å opprette og administrere grupper. Gi brukar løyve til å administrere delte ressursar i kontoen. "
   allows_user_to_access_and_edit_the_admin_settings__e45da9d7: "Tillet brukar å få tilgang til og redigere admin-innstillingane i Commons."
   allows_user_to_access_and_manage_canvas_data_servi_ee75e004: "Lar brukar få tilgang til og administrere Canvas datatenester"
@@ -2825,6 +2827,7 @@ nn:
       Gir ein brukar løyve til å legge til oppgåvegrupper i eit emne.
       Gir ein brukar løyve til å slå på og endre vektinga for oppgåvegrupper i eit emne.
   allows_user_to_add_events_to_calendar_list_view_da_1d15328d: "Lar brukaren legge til hendingar i Kalenderlistevisning-dashbordet via avkryssingsboksen Legg til studentens gjeremål"
+  allows_user_to_add_events_to_calendar_list_view_da_c78d0c41: "Lar brukaren legge til hendingar i Kalenderlistevisning-dashbordet via avkryssingsboksen Legg til studentens gjeremål"
   allows_user_to_add_events_to_list_view_dashboard_v_1339e29e: "Lar brukaren legge til hendingar i Listevisning dashbord via avkryssingsboksen Legg til studentoppgåve."
   allows_user_to_add_events_to_list_view_dashboard_v_2ad5de25: "Lar brukaren legge til hendingar i Listevisning dashbord via avkryssingsboksen Legg til studentoppgåve."
   allows_user_to_add_external_app_icons_to_the_rich__27174e71: "Tillet brukar å legge til eksterne app-ikon til teksteditoren si verktøylinje."
@@ -2951,6 +2954,7 @@ nn:
   allows_user_to_duplicate_assignments_in_a_course_a3bf4f54: "Lar brukaren duplisere oppgåver i eit emne."
   allows_user_to_duplicate_quizzes_in_a_course_1d3437f2: "Lar brukaren duplisere quizar i eit emne."
   allows_user_to_edit_a_list_of_assignment_blackout__9c734bf0: "Tillet brukaren å redigere ei liste over periodar med blokkerte datoar for oppgåver."
+  allows_user_to_edit_a_user_s_section_or_role_if_no_bc979122: "Lar brukar endre på ein brukar sin seksjon eller rolle (dersom den ikkje kjem frå SIS)"
   allows_user_to_edit_a_user_s_section_or_role_if_no_cf272262: "Lar brukar endre på ein brukar sin seksjon eller rolle (dersom den ikkje kjem frå SIS)"
   allows_user_to_edit_account_and_course_groups_259139c0: "Lar brukaren redigere konto- og emnegrupper."
   allows_user_to_edit_and_publish_a_course_pace_via__1ccb27ef: "Tillet brukar å redigere og publisere ei emneframdrift via Emneframdrift."
@@ -3047,6 +3051,7 @@ nn:
   allows_user_to_randomly_assign_users_to_a_course_g_e866fc4: "Lar brukaren tilfeldig tilordne brukarar til ei emnegruppe."
   allows_user_to_randomly_assign_users_to_an_account_f6f24e8b: "Lar brukaren tilfeldig tilordne brukarar til ein konto eller enmegruppe."
   allows_user_to_remove_a_course_as_a_course_templat_15e653d3: "Lar brukaren fjerne valet av eit emne som mal-emne i Emne Innstillingar"
+  allows_user_to_remove_a_student_s_section_enrollme_38018d99: "Lar brukaren fjerne ein student sitt seksjonsmedlemskap eller rolle"
   allows_user_to_remove_a_student_s_section_enrollme_78d1916e: "Lar brukaren fjerne ein student sitt seksjonsmedlemskap eller rolle"
   allows_user_to_remove_and_merge_users_in_an_accoun_b7e1aec7: "Lar brukaren fjerne og slå saman brukarar i ein konto."
   allows_user_to_remove_assignment_blackout_dates_804b1d6d: "Tillet brukaren å fjerne blokkerte datoar for oppgåver."
@@ -3090,7 +3095,9 @@ nn:
   allows_user_to_send_a_message_to_all_in_course_nam_697703a0: |-
       Gir ein brukar løyve til å sende ei melding til "Alle i [emnenamn]".
       Gir ein brukar løyve til å sende ei melding til "Alle i [emnegruppe]".
+  allows_user_to_send_a_message_to_all_in_course_nam_7340c066: "Gir ein brukar løyve til å sende melding til \"Alle i [emnenamn]\" eller til \"Alle i [emnegruppe]\"."
   allows_user_to_send_a_message_to_all_in_course_nam_992e425: "Gir ein brukar løyve til å sende melding til \"Alle i [emnenamn]\" eller til \"Alle i [emnegruppe]\"."
+  allows_user_to_send_a_message_to_all_in_course_nam_ab3f18d0: "Lar brukar sende ei melding til “Alle i [emnenamn]” eller “Alle i [emnegruppe]”."
   allows_user_to_send_messages_to_individual_course__9347e1e2: "Gir brukar løyve til å sende meldingar til individuelle emnemedlem."
   allows_user_to_set_a_template_for_an_account_34fe3695: "Lar brukar velje ein mal for ein konto."
   allows_user_to_set_an_account_to_not_use_a_templat_d34fe23c: "Lar brukar bestemme at ein konto ikkje skal bruke ein mal."
@@ -3104,10 +3111,12 @@ nn:
   allows_user_to_start_conferences_they_created_281b03ea: "Lar brukarar starte konferanser som dei har oppretta."
   allows_user_to_sync_blueprint_courses_db4fcc03: "Lar brukaren synkronisere blåkopi-emner."
   allows_user_to_update_a_student_s_section_enrollme_80420ac9: "Lar brukaren oppdatere ein student sitt seksjonsmedlemskap eller rolle"
+  allows_user_to_update_a_student_s_section_enrollme_be9a15e8: "Lar brukaren oppdatere ein student sitt seksjonsmedlemskap eller rolle"
   allows_user_to_update_modules_edit_module_settings_1f5cf0ae: "Lar brukar oppdatere modulane (redigere modulinnstillingar, publisere, avpublisere, endre fleire samtidig)."
   allows_user_to_update_modules_edit_module_settings_3a2636b: "Lar brukar oppdatere modular (redigere innstillingar, publisere, avpublisere, batch-redigere, tildele modular)."
   allows_user_to_view_a_content_migration_content_li_6906f889: "Lar brukar sjå ei migrasjonsliste etter type."
   allows_user_to_view_a_content_migration_notice_to__f4759b8a: "Lar brukar sjå ein merknad om migrering av innhald til ein \"pågåande import\"."
+  allows_user_to_view_a_course_s_sis_id_2a342763: "Gir ein brukar løyve til å sjå SIS-ID-ane til emna."
   allows_user_to_view_a_course_s_sis_id_5c4a4c50: "Gir ein brukar løyve til å sjå SIS-ID-ane til emna."
   allows_user_to_view_a_link_to_speedgrader_from_ass_8ed9b342: "Gir ein brukar løyve til å sjå lenke til SpeedGrader frå ei oppgåve."
   allows_user_to_view_a_link_to_the_faculty_journal__13b353a8: |-
@@ -3133,6 +3142,7 @@ nn:
       Gir ein brukar løyve til å sjå informasjon om siste aktivitet og total aktivitet frå personsida.
   allows_user_to_view_and_configure_reports_in_accou_d3cee49f: "Lar brukaren sjå og håndtera rapportar i Konto Innstillingar"
   allows_user_to_view_and_edit_the_sis_id_and_integr_af6dc3f3: "Lar brukaren sjå og endre SIS-ID og integrasjons-ID i innloggingsdetaljane til ein brukar. "
+  allows_user_to_view_and_edit_the_sis_id_and_integr_c68a90fb: "Lar brukaren sjå og endre SIS-ID og integrasjons-ID i innloggingsdetaljane til ein brukar. "
   allows_user_to_view_and_edit_the_sis_id_and_integr_f206fdcb: "Gir brukarar løyve til å sjå og endre SIS-ID og integrasjons-ID i innloggingsdetaljane til ein brukar. "
   allows_user_to_view_and_initiate_course_link_valid_982986c9: "Lar brukar sjå og starte validering av kurslenke."
   allows_user_to_view_and_insert_data_in_the_sis_id__921967c: "Gir ein brukar løyve til å sjå og legge inn data i SIS-ID-feltet."
@@ -3265,6 +3275,7 @@ nn:
   allows_user_to_view_the_reset_course_content_butto_75c8c410: "Lar brukar sjå knappen for Tilbakestill emneinnhald"
   allows_user_to_view_the_rubrics_link_in_course_nav_41052c80: "Lar brukar sjå elementet Rubrikkar i emnenavigasjonen"
   allows_user_to_view_the_sis_id_in_a_user_s_login_d_71e0922b: "Gir løyve til å sjå SIS-ID-en i innloggingsdetaljane til ein brukar."
+  allows_user_to_view_the_sis_id_in_a_user_s_login_d_ff770220: "Gir løyve til å sjå SIS-ID-en i innloggingsdetaljane til ein brukar."
   allows_user_to_view_the_user_sis_id_column_in_the__265cb234: "Gir ein brukar løyve til å sjå SIS-ID-kolonna for brukaridentifikator i CSV-fila for quizelement."
   allows_user_to_view_user_details_for_course_users_ec1b6218: "Lar brukar sjå brukerdetaljar for personar i emnet"
   allows_user_to_view_user_sis_ids_68a9d218: "Gir ein brukar løyve til å sjå SIS-ID-ar til brukarar."
@@ -3290,6 +3301,7 @@ nn:
   already_have_a_canvas_account_c4368ac9: "Har du allereie ein Canvas brukar?"
   also_note_that_microsoft_teams_is_unable_to_suppor_5b3c65e1: "Merk at Microsoft Teams ikkje støttar emner med meir enn %{max_enrollments} påmeldingar, eller meir enn %{max_owners} eigarar. Dersom emnet overstig grensene vil synkroniseringa verte avbroten."
   alt_text_611fb322: "Alternativ tekst"
+  alt_text_c12d1c1c: "Alternativ tekst"
   alumno_88c80e37: Alumn
   always_3a59e701: Alltid
   always_include_dates_1ae2935e: "Inkluder alltid datoar"
@@ -5822,6 +5834,7 @@ nn:
   cancel_rename_aa60a881: "Avbryt namneendring"
   cancel_submitting_comment_2666e98b: "Avbryt sending av kommentar"
   cancel_updating_comment_6816d855: "Avbryt oppdatering av kommentar"
+  canceled_5a6e0ec8: Avbrote
   canceling_this_attempt_will_permanently_delete_any_21ce850c: "Viss du angrar på dette forsøket, vil arbeidet som vart gjort under forsøket bli permanent sletta. Ønsker du å fortsetje og sletta arbeidet ditt?"
   cannot_access_group_in_concluded_course_90a8db52: "Får ikkje tilgang til gruppe i avslutta emne"
   cannot_add_role_name_name_already_in_use_a523639c: "Kan ikkje legge til rollenamnet %{name}: det er allereie i bruk"
@@ -5911,6 +5924,9 @@ nn:
   canvas_alert_submission_user_name_assignment_title_4503ccf: "Canvas-varsel – innlevering: %{user_name}, %{assignment_title}"
   canvas_attribute_eaa7e31a: Canvas-attributt
   canvas_by_instructure_1490381: "Canvas by Instructure"
+  canvas_can_t_bind_login_to_your_ldap_server_2642aef1: "Canvas kan ikkje logge på LDAP-tenaren"
+  canvas_can_t_connect_to_your_ldap_server_ca901b43: "Canvas kan ikkje kople deg til LDAP-tenaren"
+  canvas_can_t_search_your_ldap_instance_7f5f53c3: "Canvas kan ikkje søke i LDAP-førekomsten"
   canvas_cartridge_description: "Dette gjer at du kan konvertere Canvas-eksport til mellombels JSON-format som kan importerast"
   canvas_cartridge_display: "Canvas Common Cartridge"
   canvas_cartridge_file_description: "Canvas emneeksportpakke"
@@ -5947,6 +5963,7 @@ nn:
   canvas_id_f42f6ad: Canvas-ID
   canvas_instructor_guide_7cf106cb: "Canvas guide for undervisarar"
   canvas_introduction_video_2d81f3ad: "Canvas introduksjonsvideo"
+  canvas_is_connecting_to_ips_9af7da93: "Canvas koplar til %{ips}"
   canvas_is_not_configured_to_receive_logins_from_is_502a4491: "Canvas er ikkje sett opp til å ta imot innloggingar frå %{issuer}."
   canvas_lms_6ce68514: "Canvas læringsplattform (LMS)"
   canvas_login_failure_message_4c922f2f: "Feilmelding frå Canvas-pålogging"
@@ -6023,6 +6040,7 @@ nn:
   cell_number_is_required_2edcee60: "Mobiltelefonnummer er obligatorisk."
   certificate_fingerprint_b376df90: "Digitalt fingeravtrykk"
   certificate_is_not_a_ca_9ec5d574: "Sertifikat er ikkje eit CA"
+  change_alt_text_92654906: "Endre alternativ tekst"
   change_applied_89d1aa5a: "Endring utført"
   change_beginning_date_to_39dbd06e: "Endre startdato til"
   change_c5a551eb: Endre
@@ -6050,6 +6068,7 @@ nn:
       update_assignment_points: "Vil du endre oppgåvepoeng slik at dei samsvarer med vurderingsskjemaet?"
   change_section_to_sectionname_6e947e90: "Endre seksjon til %{sectionName}"
   change_sis_ids_3a47154d: "Endre SIS-ID-ar"
+  change_text_color_1aecb912: "Endre tekstfarge"
   change_to_b757d327: "endre til"
   change_visibility_of_account_calendars_fd03fbb8: "Endre synlegheit av kontokalendrar"
   changed_item_1d16a85f: "Endra element"
@@ -6063,12 +6082,14 @@ nn:
   chart_of_the_student_s_grades_on_each_assignment_a1fb1908: "Diagram som viser studenten sine vurderingar per oppgåve"
   chat_2153c6b7: Chat
   chcp_student_activity_report_5611dd39: "CHCP aktivitetsrapport for studentar"
+  check_accessibility_3c78211c: "Sjekk tilgjengeligheit"
   check_back_later_c4234dbc: "Kom tilbake seinare"
   check_services_to_enable_8877c451: "Sjekk tenester for å aktivere"
   check_submission_file_type_b3dbf3fd: "Sjekk innleveringsfiltype"
   check_to_add_a_user_for_loginid_6cd25597: "Merk av for å legge til ein brukar for %{loginid}"
   check_to_select_all_98e484f1: "Merk for å velje alt"
   check_to_skip_adding_a_user_for_loginid_5fa643da: "Merk av for å ikkje legge til ein brukar for %{loginid}"
+  check_your_firewall_settings_are_all_canvas_ip_add_cbd119c5: "Kontroller brannmurinnstillingane. Har alle IP-adressene i Canvas tilgang til tenaren din?"
   checked_883b93fd: "merka av"
   checking_for_translation_25f2b454: "Sjekkar for omsetjing"
   checkpoint_settings_30796b6b: Sjekkpunkt-innstillingar
@@ -6392,6 +6413,7 @@ nn:
   color_color_for_mastery_level_position_35079de: "Farge %{color} for ekspertisenivå %{position}"
   color_overlay_fb5ecce7: Fargelag
   column_e1ae5c64: kollonne
+  column_group_1c062368: kollonnegruppe
   columns_464bd055: Kolonnar
   come_back_later_5eab7dba: "Kom tilbake seinare"
   coming_soon_79d46687: "KJEM SNART"
@@ -6862,6 +6884,7 @@ nn:
       home_page: Startside
   content_item_title_96079d16: "Tittel på innhaldselement"
   content_items_with_errors_a9438fdb: "Innhaldselement med feil"
+  content_licensing_help_3d15e649: "Hjelp til lisensiering av innhald"
   content_link_error_assignment_name_course_name_b8be789a: "Feil ved innhaldslenke - %{assignment_name}, %{course_name}"
   content_locks: 
     buttons: 
@@ -7406,6 +7429,7 @@ nn:
       add: "Legg til modul"
       add_item: "Legg element til %{module}"
       add_prerequisite: "Legg føresetnad til %{module}"
+      course_modules: Emnemodular
       edit: "Rediger modulinnstillingar"
       edit_item: "Rediger elementdetaljar"
     tool_sequence_footer: 
@@ -7787,6 +7811,7 @@ nn:
     other: "%{count} timar sidan"
   count_images_found_for_term_a93635ed: "%{count} bilder funnet for %{term}"
   count_issues_baf25342: "%{count} feil"
+  count_issues_bd5e5674: "%{count} Feil"
   count_items_deleted_successfully_a287aa53: "%{count} element er sletta."
   count_items_found_224f86d3: 
     one: "Eit element funne"
@@ -7891,6 +7916,7 @@ nn:
   count_results_9926447c: 
     one: "Eit resultat"
     other: "*%{count}* resultat"
+    zero: "Utan resultat"
   count_results_displayed_ed39a0f0: 
     one: "Eit resultat viser"
     other: "%{count} resultat viser"
@@ -8423,6 +8449,7 @@ nn:
       headings: 
         confirm_unenroll: "Stadfest utmelding"
       links: 
+        course_check_accessibility: "Sjekk tilgjengeligheit"
         course_setup: "Sjekkliste for emneoppsett"
         drop_course: "Vel bort dette emnet"
         import: "Importer eksisterande innhald"
@@ -8509,6 +8536,8 @@ nn:
     link_validator: 
       link_validator: Emnekoplingsvalidator
       page_title: Emnekoplingsvalidator
+    links: 
+      student_progress: "Vis framdrift"
     master_course_restrictions: 
       labels: 
         availability_dates: "Tilgjengelege datoar"
@@ -8686,6 +8715,7 @@ nn:
         course_visibility: Synlegheit
         custom_course_visibility: Tilpass
         default_due_time: "Standard forfallstidspunkt"
+        disable_csp: "Slå av retningslinjer for innhaldstryggleik"
         enable_course_paces: "Skru på emnetempo"
         enrollment_term_id: Semester
         enrollments_from_homeroom: Påmeldingar
@@ -9087,6 +9117,7 @@ nn:
     grading_settings: Karaktersetjing
     grading_standards: Karaktersetjing
     groups: Grupper
+    item_banks: Spørsmålsbankar
     jobs: Jobbar
     jobs_v2: "Jobber v2"
     media: Media
@@ -9453,7 +9484,9 @@ nn:
   decaying_average_8bf6a0dd: "Minkande gjennomsnitt"
   decaying_average_recentint_remainderint_ab0636cc: "Synkande gjennomsnitt - %{recentInt}%/%{remainderInt}%"
   december_acc47508: Desember
+  decline_7eeb5ff4: Avslå
   decorative_image_3c28aa7d: "Dekorativt bilde"
+  decorative_image_fde98579: "Dekorativt bilde"
   decrease_indent_d9cf469d: "Reduser innrykk"
   decrease_indent_de6343ab: "Reduser innrykk"
   deduct_104e8866: Utrekne
@@ -10342,6 +10375,7 @@ nn:
   docviewer_strikeout_deleted_ddca34b0: "DocViewer-gjennomstrek er sletta"
   docviewer_strikeout_updated_f06aec74: "Docviewer-gjennomstreking er oppdatert"
   does_not_meet_expectations_b0736d20: "Innfrir ikkje forventningar"
+  does_the_username_require_more_scoping_information_40d51df: "Krev brukarnamnet meir avgrensa informasjon? (i.e. 'cn=Canvas,ou=people,dc=example,dc=com')."
   domain_3b54c511: Domene
   domain_69fe564b: "Domene:"
   domain_editing_is_disabled_when_security_settings__3feb6da0: "Redigering av domenet er slått av når sikkerhets-innstillingar er arva frå forelder-kontoen."
@@ -10839,6 +10873,10 @@ nn:
   english_united_kingdom_a613f831: "Engelsk (Storbritannia) "
   enhance_color_contrast_of_content_685ddd49: "Forbetre bildekontrast til innhald"
   enhance_password_options_efbf3e48: "Forbetre passordalternativ"
+  enhanced-rubrics-assignment-container: 
+    discussion_points_possible: 
+      one: "%{count} mogleg poeng"
+      other: "%{count} moglege poeng"
   enhanced_docviewer_url_security_72e9baa9: "Forbetra DocViewer URL-sikkerheit"
   enhanced_grade_change_auditing_2b155dfa: "Forbetra revisjon av vurderingsendring "
   enhanced_gradebook_filters_a3be5e7d: "Forbetra filter i Karakteroversikt"
@@ -11924,6 +11962,7 @@ nn:
   first_name_d5c12500: Fornamn
   first_reviewer_9ea05caa: "Fyrste korrekturlesar"
   first_reviewer_sortorder_e2184140: "Første fagfellevurderar %{sortOrder}"
+  fix_heading_hierarchy_f60884c4: "Fiks overskriftshierarkiet"
   fix_missing_policy_grade_change_records_c404507c: "Fiks manglande retningslinje for vurderingsendringsoversikt"
   flagged_as_possible_spam_ebbc4683: "Flagg som mogleg søppelpost"
   flags_ce30e8e3: Flagg
@@ -13943,6 +13982,7 @@ nn:
       Dersom eit LTI verktøy konfigurert med plasseringa er installert, vil vise ei ny oppføring i
       oppgåvetypemenyen for å raskt konfigurere oppgåva til verktøyet
   if_blueprint_courses_add_edit_associate_delete_and_9ebd192d: "Dersom Blueprint-emne - legg til / endre / slett og Emne - administrer er skrudd på, men Oppgåver og quizar - rediger ikkje er skrudd på, kan blueprint låseinnstillingar for ei oppgåve bli administrert frå oppgåvedetaljer sida."
+  if_blueprint_courses_add_edit_associate_delete_and_b1135b2: "Dersom Blueprint-emne - legg til / endre / slett og Emne - administrer er skrudd på, men Oppgåver og quizar - rediger ikkje er skrudd på, kan blueprint låseinnstillingar for ei oppgåve bli administrert frå oppgåvedetaljer sida."
   if_both_grades_edit_and_grades_view_all_grades_are_795578a5: "Dersom både 'Vurderingar - endre' og 'Vurderingar - sjå alle vurderingar' er slått av, vil vurderingsoversikta vere skjult i emnenavigasjonen."
   if_both_grades_edit_and_grades_view_all_grades_are_ed522d43: "Dersom både 'Vurderingar - endre' og 'Vurderingar - vis alle vurderingar' er slått av, vil vurderingsoversikta vere skjult i emnemenyen."
   if_commons_is_installed_allows_importing_favorited_eff368f: "Dersom Commons er installert vert favorisert innhald importert frå Canvas."
@@ -14825,6 +14865,7 @@ nn:
   last_pushed_update_last_export_at_9f634f7c: "Sist oppdatert: %{last_export_at}"
   last_reply_lastreplyatdisplay_7a4af30: "Siste svar %{lastReplyAtDisplay}"
   last_reply_lastreplyatdisplaytext_f3d8ee3a: "Siste svar %{lastReplyAtDisplayText}"
+  last_run_c6eedd69: "Siste køyring"
   last_submission_activity_64ada9d0: "Siste innleveringsaktivitet"
   last_sync_5aac1ff1: "Siste synkronisering:"
   last_synced_datetime_1c3e0295: "Sist synkronisert: %{datetime}"
@@ -14916,6 +14957,7 @@ nn:
   learn_how_to_use_microsoft_teams_in_canvas_8b79dde: "Lær korleis du kan bruke Microsoft Teams i Canvas"
   learn_more_about_collaborations_2978f66d: "Lær meir om samarbeid"
   learn_more_about_quiz_statistics_315a378: "Lær meir om quiz-statistikk"
+  learn_more_about_table_headers_5f5ee13: "Lær meir om tabelloverskrifter"
   learn_more_about_the_differences_a1217479: "Lær meir om skilnadene."
   learn_more_about_using_alt_text_for_images_5698df9a: "Lær meir om bruk av alternativ tekst til bilder"
   learn_more_about_using_captions_with_tables_36fe496f: "Lær meir om bruk av tabelltitlar"
@@ -15820,6 +15862,7 @@ nn:
   menu_for_group_title_fbf60567: "Meny for gruppe %{title}"
   menu_for_outcome_title_1d93378d: "Meny for læringsmål %{title}"
   menu_options_9b6b0b5c: Menyval
+  merge_links_2478df96: "Slå saman lenker"
   merge_user_accounts_a49e8fb1: "Slå saman brukarkontoar"
   mesa_public_course_syllabus_52282dd3: "Mesa offentleg emneoversikt"
   mesa_public_user_inactivity_report_a6792ccf: "Rapport over offentlege inaktive Mesa brukarar"
@@ -17582,6 +17625,7 @@ nn:
         subject: "Webkonferanseopptaket er klart: %{name}"
       twitter: 
         tweet: "Canvas-varsel – opptaket er klart: %{title}, %{name}"
+  messages_64e7435f: Meldingar
   messages_archived_58eb202f: 
     one: "Melding arkivert!"
     other: "Meldingar er arkiverte!"
@@ -17637,6 +17681,7 @@ nn:
     grading_standard_type: "Standard for karaktersetjing"
     group_type: Gruppe
     learning_outcome_type: Læringsmål
+    module_item_type: Modulelement
     module_type: Modul
     quiz_question_type: Quiz-spørsmål
     quiz_type: Quiz
@@ -18204,6 +18249,7 @@ nn:
   new_tab_ab7629d2: "Ny knapp"
   new_topic_for_course_3d98222a: "Nytt emne for %{course}"
   new_ui_487a624e: "Nytt brukargrensesnitt"
+  new_user_bd194843: "Ny brukar"
   new_user_s_name_909b6267: "Ny brukar sitt namn"
   new_user_tutorial_cdd3a446: "Ny brukarmanual"
   new_video_conference_17817456: "Ny videokonferanse"
@@ -18511,8 +18557,10 @@ nn:
   notice_the_grading_period_is_closed_for_this_stude_6c3ce0f9: "Merk: karaktersetjingsperioden er stengd for denne studenten"
   notification: 
     account_notification_description: "Globale kunngjeringar (også vist på dashbordet)"
+    account_notification_description_legend: "Globale kunngjeringar (også vist på dashbordet)"
     account_notification_display: "Globale kunngjeringar"
     added_to_conversation_description: "Du er lagt til i ein samtale"
+    added_to_conversation_description_legend: "Du er lagt til i ein samtale"
     added_to_conversation_display: "Lagt til i samtale"
     all_submissions_description: |-
         *Berre faglærar og administrator:*
@@ -18522,8 +18570,12 @@ nn:
     announcement_created_by_you_description: |-
         * Kunngjeringar oppretta av deg
         * Tilbakemeldingar på kunngjeringar du har oppretta
+    announcement_created_by_you_description_legend: |-
+        * Kunngjeringar oppretta av deg
+        * Tilbakemeldingar på kunngjeringar du har oppretta
     announcement_created_by_you_display: "Kunngjering oppretta av deg"
     announcement_description: "Nye kunngjeringar på emnet ditt"
+    announcement_description_legend: "Nye kunngjeringar på emnet ditt"
     announcement_display: Kunngjering
     appointment_availability_description: |-
         *Berre faglærar og administrator:*
@@ -18531,8 +18583,10 @@ nn:
         Endre til tidsluker for avtalar
     appointment_availability_display: "Tilgjengelege avtalar"
     appointment_cancelations_description: "Avlysing av avtale"
+    appointment_cancelations_description_legend: "Avlysing av avtale"
     appointment_cancelations_display: "Avlysing av avtalar"
     appointment_signups_description: "Ny avtale i kalenderen din"
+    appointment_signups_description_legend: "Ny avtale i kalenderen din"
     appointment_signups_display: "Påmelding til avtalar"
     blueprint_description: |-
         *Berre faglærar og administrator:*
@@ -18540,6 +18594,7 @@ nn:
         Innhald er synkronisert frå eit Blueprint-emne til tilknytta emne
     blueprint_display: "Synkronisering av Blueprint"
     calendar_description: "Nye og endra element i emnekalenderen din"
+    calendar_description_legend: "Nye og endra element i emnekalenderen din"
     calendar_display: Kalender
     categories: 
       account_notification: Kontovarsel
@@ -18575,6 +18630,7 @@ nn:
         Plassering og innhald til ei brutt lenke som studenten har handtert
     content_link_error_display: "Feil ved innhaldslenke"
     conversation_created_description: "Du oppretta ein samtale"
+    conversation_created_description_legend: "Du oppretta ein samtale"
     conversation_created_display: "Samtalar oppretta av meg"
     conversation_message_description: "Nye innboksmeldingar"
     conversation_message_display: Samtalemelding
@@ -18584,8 +18640,15 @@ nn:
         * Sideinnhald
         * Quizinnhald
         * Oppgåveinnhald
+    course_content_description_legend: |-
+        Endre emneinnhald:
+        
+        * Sideinnhald
+        * Quizinnhald
+        * Oppgåveinnhald
     course_content_display: Emneinnhald
     discussion_description: "Nytt diskusjonstema i ditt emne"
+    discussion_description_legend: "Nytt diskusjonstema i ditt emne"
     discussion_display: "Nytt tema"
     discussion_mention_description: |-
         Du vart nevnt i ein diskusjon
@@ -18595,20 +18658,36 @@ nn:
         funksjonaliteten med Diskusjonar/Kunngjeringar Redesign
         slått på.*
     discussion_post_description: "Nytt svar i eit tema som du abonnerar på"
+    discussion_post_description_legend: "Nytt svar i eit tema som du abonnerar på"
     discussion_post_display: "Nytt svar"
     due_date_description: "Endring av innleveringsfrist for oppgåve"
+    due_date_description_legend: "Endring av innleveringsfrist for oppgåve"
     due_date_display: Innleveringsfrist
     files_description: "Ny fil er lagd til emnet ditt"
+    files_description_legend: "Ny fil er lagd til emnet ditt"
     files_display: Filer
     grading_description: |-
         Inkluderer:
         
         * Vurderinga som er lagt inn/endra
         * Vekting av endra vurdering
+    grading_description_legend: |-
+        Inkluderer:
+        
+        * Vurderinga som er lagt inn/endra
+        * Vekting av endra vurdering
     grading_display: Karaktersetjing
     grading_policies_description: "Endring i retningslinjer for karaktersetjing på emnet"
+    grading_policies_description_legend: "Endring i retningslinjer for karaktersetjing på emnet"
     grading_policies_display: "Retningslinjer for karaktersetjing"
     invitation_description: |-
+        Invitasjon til:
+        
+        * Nettmøte
+        * Gruppe
+        * Samarbeid
+        * Fagfellevurdering & påminning
+    invitation_description_legend: |-
         Invitasjon til:
         
         * Nettmøte
@@ -18628,6 +18707,7 @@ nn:
         * godkjend/avslått
     membership_update_display: "Oppdatering av medlemskap"
     missing_description_description: "For %{category}-varsel"
+    missing_description_description_legend: "For %{category}-varsel"
     missing_display_display: "For %{category}-varsel"
     names: 
       account_notification: Kontovarsel
@@ -18722,14 +18802,17 @@ nn:
     recording_ready_display: "Opptaket er klart"
     reminder_display: Påminning
     reported_reply_description: "Nytt innlegg i ein diskusjon"
+    reported_reply_description_legend: "Nytt innlegg i ein diskusjon"
     student_appointment_description: |-
         *Berre faglærar og administrator:*
         
         Påmelding til studentavtale
     student_appointment_display: "Påmeldingar til studentavtalar"
     submission_comment_description: "Kommentar til oppgåveinnlevering"
+    submission_comment_description_legend: "Kommentar til oppgåveinnlevering"
     submission_comment_display: "Kommentar til innlevering"
     web_conference_recording_ready: "Eit webkonferanseopptak er klart"
+    web_conference_recording_ready_legend: "Eit webkonferanseopptak er klart"
   notification_policies_requires_the_communication_c_2e7ded08: "Varslingsretnignslinjer krev kommunikasjonskanal_id, varselkategori og oppdateringsfrekvens."
   notification_preferences: 
     communication: 
@@ -19377,6 +19460,7 @@ nn:
   page_not_found_2b0d05f5: "Finn ikkje side"
   page_page_59070cd8: "Side %{page}"
   page_pagenum_20dbfeb8: "Side %{pageNum}"
+  page_title_106304bb: Sidetittel
   page_title_ascending_b5df950c: "Sidetittel: Aukande"
   page_title_d1a22bbf: Sidetittel
   page_title_descending_70c1483d: "Sidetittel: sortert i fallande rekkefølge"
@@ -19676,6 +19760,7 @@ nn:
   plagiarism_review_tool_error_513f47ff: "Feil med plagiatkontrollverktøy"
   plagiarism_review_tool_is_missing_submission_event_75273069: "Plagiatkontrollverktøy manglar innleveringsaktivitetsteneste"
   plagiarism_review_tool_submission_event_service_is_b023b4c7: "Plagiatkontrollverktøyet sitt innleveringsaktivitetsteneste manglar sluttpunkt"
+  plain_text_43999c94: "Rein tekst"
   plain_text_e3ab33aa: "Rein tekst"
   plain_text_view_7640af4c: "Rein tekst-vising"
   planner_7fd46783: Planleggar
@@ -21876,6 +21961,7 @@ nn:
           score_for_quiz: "Resultat for denne quizen"
           score_for_survey: "Resultat for denne undersøkinga"
           survey_score: "Resultat for undersøking"
+          warning_icon: Åtvaring
         links: 
           click_to_view_results: "Klikk her for å vise resultata."
         questions_not_graded: "Nokre spørsmål er ikkje vurderte enno"
@@ -22529,6 +22615,7 @@ nn:
   remove_grading_scheme_title_d3942a08: "Fjern vurderingsskjema %{title}"
   remove_group_5d2f2f2d: "Fjern gruppe"
   remove_group_981d6a02: "Fjern gruppe?"
+  remove_heading_style_5fdc8855: "Fjern stil på overskrift"
   remove_icon_a4646413: "fjern ikon"
   remove_image_341340b3: "Fjern bilde"
   remove_label_11d96b8f: "Fjern %{label}"
@@ -22689,6 +22776,7 @@ nn:
   require_completion_by_end_date_was_turned_on_and_s_756fc89c: "Krev fullføring ved sluttdato vart slått på og satt til %{date}."
   require_completion_by_specified_end_date_ed742ecb: "Krev fullføring ved spesifikk sluttdato"
   require_group_members_to_be_in_the_same_section_7f6c36af: "Gruppemedlemmar må vere i same seksjon"
+  require_peer_reviews_9b5199d4: "Krev fagfellevurderingar"
   require_respondus_lockdown_browser_31425b3a: "Krev Respondus LockDown Browser"
   require_signed_token_for_oembed_64883303: "Krev signert token for oEmbed"
   require_usage_rights_for_uploaded_files_4507865b: "Krev bruksrettar for opplasta filer"
@@ -22990,6 +23078,7 @@ nn:
     filter_no_users_found: "Finn ikkje samsvarande brukarar."
     filter_one_user_found: "Funne 1 brukar."
   row_fc0944a7: Rad
+  row_group_979f5528: Radgruppe
   row_row_message_e369e49e: "Rad %{row}: %{message}"
   rsa_sha1_c457d751: RSA-SHA1
   rsa_sha256_3d41d605: RSA-SHA256
@@ -23776,6 +23865,7 @@ nn:
   send_a_message_to_student_b2e72576: "Send melding til %{student}"
   send_a_message_to_the_teacher_1ae115b6: "Send ei melding til faglærar"
   send_a_message_to_this_student_ec46b8dd: "Send ei melding til denne studenten"
+  send_a_reply_message_81d0600e: "Send eit svar"
   send_an_individual_message_to_each_recipient_e9ddaeb8: "Send ei individuell melding til kvar mottakar"
   send_assignment_name_to_another_user_e2ca494d: "Send oppgåve %{name} til ein annan brukar"
   send_automatic_replies_to_incoming_mail_c18da8eb: "Send automatiske svar til innkommende meldingar"
@@ -24038,6 +24128,7 @@ nn:
       nonfavorited_tooltip: "Klikk for å legge til emnemenyen."
       published_course: Ja
       published_course_tooltip: "Emnet er publisert."
+      unknown: Ukjent
       unpublished_course: Nei
       unpublished_course_tooltip: "Dette emnet er ikkje publisert. Studentane bør kontakte faglærar for tilgang."
     dashboard_invitation: 
@@ -24804,6 +24895,7 @@ nn:
   showing_all_announcements_36ff0cec: "Viser alle kunngjeringar"
   showing_all_discussions_7e09f4b7: "Viser alle diskusjonar"
   showing_all_sets_of_grading_periods_6c160874: "Viser alle sett med karaktersetjingsperiodar."
+  showing_cceab2d9: Viser
   showing_count_account_calendars_e8266ae6: 
     one: "Viser 1 kontokalender"
     other: "Viser %{count} kontokalendrar"
@@ -25819,6 +25911,7 @@ nn:
   summary_statistics_f74852a5: "Samandrag av statistikk"
   sun_298d7c8b: Sol
   sunday_50a31adb: Søndag
+  supply_a_valid_ldap_username_password_to_test_logi_5685760b: "Tilby eit gyldig LDAP-brukarnamn/-passord for å teste pålogging:"
   support: 
     array: 
       last_word_connector: ", og "
@@ -26156,6 +26249,9 @@ nn:
   terms_of_service_f183ff7f: "Vilkår for bruk"
   test_cluster_only_70e61c19: "Kun for test"
   test_feature_flag_980151e0: "Test funksjonsflagg"
+  test_ldap_authentication_446cce4f: "Test LDAP-godkjenning"
+  test_ldap_settings_c387f136: "Test LDAP-innstillingar"
+  test_login_3dc3c119: Påloggingstest
   testing_state_effd4a82: "Testar status"
   text_7b9bd49c: "%{text}"
   text_7f4593da: Tekst
@@ -26228,6 +26324,7 @@ nn:
   the_chat_tool_must_be_enabled_by_your_canvas_admin_e3b26123: "Chatverktøyet må slåast på av Canvas-admin."
   the_chosen_date_and_time_is_invalid_a7c96651: "Den valgte datoen og tiden er ugyldig."
   the_client_id_clientid_is_disabled_b4a02cb1: "Klient-ID %{clientId} er deaktivert"
+  the_connection_either_timed_out_or_was_refused_thi_570177f7: "Tilkoplinga blei anten avbroten eller ikkje godkjend. Dette kan du gjere:"
   the_content_security_policy_allows_you_to_restrict_197ca4ff: |-
       Retningslinjene for innhaldstryggleik tillet å vere restriktiv med eigendefinerte
       JavaScript som kjørar i din Canvas-installasjon. Du kan manuelt legge til
@@ -26427,6 +26524,7 @@ nn:
   the_roles_held_by_the_reporting_user_student_teach_8fa5a269: "rollene til rapporteringsbrukaren (student, faglærar, administrator osv.)"
   the_salesforce_account_id_if_it_exists_e7949706: "Salesforce-konto-ID-en (om den finst)"
   the_scheduler_tool_lets_you_set_up_time_slots_that_233345b1: "Planleggingsverktøyet gjer at du kan opprette tidsluker som studentane (eller studentgruppene) kan melde seg på. Når du skal starte, klikkar du på knappen nedanfor."
+  the_search_either_failed_or_returned_0_results_thi_b3a0e261: "Søket mislukkast eller returnerte 0 resultat. Dette kan du gjere:"
   the_search_returned_no_results_c2e4d13c: "Søket ga ingen treff."
   the_section_to_report_on_11e3757b: "Seksjonen som rapporten gjeld for"
   the_selected_calculation_method_is_no_longer_avail_e42ee80d: "Den valgte beregningsmetoden er ikkje lenger tilgjengeleg."
@@ -26610,6 +26708,7 @@ nn:
   there_was_an_error_saving_your_blackout_dates_1efee334: "Det oppstod ein feil ved lagring av dine blokkerte datoar."
   there_was_an_error_saving_your_changes_bfaf3d79: "Det opptstod ein feil då endringane dine skulle lagrast."
   there_was_an_error_sending_the_message_791127d9: "Det oppstod ein feil ved sending av meldingen."
+  there_was_an_error_sending_your_email_please_reloa_44a5b0db: "Det oppstod ein feil under sending av e-posten. Last opp sida på nytt og prøv ein gong til."
   there_was_an_error_setting_usage_rights_53739e1d: "Det oppstod ein feil under fastsetjinga av bruksrettar."
   there_was_an_error_starting_the_save_assignment_da_22ffb6a8: "Det oppsto ein feil under oppstart av lagre oppgåvedatoar-jobben"
   there_was_an_error_submitting_to_the_similarity_de_eb6a261: "Det oppstod ein feil under avlevering til tekstsamanlikningstenesta. Prøv å levere fila på nytt før du kontaktar brukarstøtte."
@@ -26888,6 +26987,7 @@ nn:
   this_permission_does_not_affect_ability_to_manage__64b0f272: "Dette løyvet påverker ikkje moglegheita til å administrere spørsmålsbankar på emnenivå. Istadenfor er funksjonen administrer spørsmålsbankar avhengig av løyvet 'Oppgåver og Quizar - legg til / endre / slett'."
   this_permission_is_available_for_all_canvas_accoun_25cd5444: "Dette løyvet er tilgjengeleg for alle Canvaskontoer, men kun til bruk for institusjonar som brukar Canvas Catalog. Løyvet gir førebels ingen val i brukargrensesnittet, men det er anbefalt at løyvet er slått på for administratorar. Andre roller kan ha det slått av."
   this_permission_only_affects_course_announcements__6bc2b0a5: "Dette løyvet påverkar berre kunngjeringar på emnenivå; for å administrere globale kunngjeringar må 'Globale kunngjeringar - legg til / endre / slette' vere slått på. "
+  this_permission_only_affects_course_announcements__897b8de8: "Dette løyvet påverkar berre kunngjeringar på emnenivå; for å administrere globale kunngjeringar må 'Globale kunngjeringar - legg til / endre / slette' vere slått på. "
   this_permission_only_controls_adding_users_at_the__5a2463b1: "Dette løyvet kontrollerer kun det å legge til brukarar på kontonivå. For å legge til brukarar i emner må «Brukarar - legg til / fjern studenter frå emner» eller «Brukarar - legg til / fjern lærere, emnedesignere eller LA-er frå emner» være aktivert."
   this_permission_only_controls_adding_users_at_the__f33e8ae8: |-
       Dette løyvet styrer kun oppretting av brukarar på kontonivå. For å legge til brukarar
@@ -26968,6 +27068,7 @@ nn:
   this_user_is_currently_not_able_to_access_the_cour_b17d5df1: "\"Brukaren har ikkje tilgang til emnet\""
   this_user_s_last_activity_in_the_course_was_dateti_74d3ac3b: "Denne brukarens siste aktivitet i emnet var %{datetime}"
   this_user_will_be_created_in_3b2a2b52: "Denne brukaren vil bli oppretta i:"
+  this_was_only_a_connection_test_ssl_certificates_w_79ec9c54: "Dette var berre ein tilkoplingstest. SSL-sertifikat er ikkje validert."
   this_will_affect_every_customer_are_you_sure_a1e0cac6: "Dette vil påverke alle kundar. Er du sikker?"
   this_will_allow_you_to_authenticate_canvas_for_pos_fdfca40: "Dette gjer at du kan autentisere Canvas for posting av vurderingar til SIS"
   this_will_apply_this_theme_to_your_entire_account__4cfabbe5: "Temaet vil bli brukt for heile kontoen. Vil du halde fram?"
@@ -27394,6 +27495,7 @@ nn:
   to_do_time_a7e17623: "Tid for gjeremål"
   to_edit_a_discussion_discussions_moderate_must_als_bd4c60f7: "For å kunne endre ein diskusjon må \"Diskusjonar - moderer\" vere slått på"
   to_edit_a_student_s_section_conversations_send_to__12a2623f: "Fo å endre ein student sin seksjon må Meldingar - send til individuelle emnemedlemmar vere slått på."
+  to_edit_a_student_s_section_conversations_send_to__c8c81493: "Fo å endre ein student sin seksjon må Meldingar - send til individuelle emnemedlemmar vere slått på."
   to_edit_a_student_s_section_users_add_remove_stude_1f188d80: |-
       For å endre seksjonen til ein student, må 'Brukarar- legg til / fjern studentar i emne' og 'Brukarar - vis liste' begge vere aktiverte.
       For å endre seksjonen til ein faglærar, kursdesigner eller undervisingsassistent må 'Brukarar - legg til / fjern faglærarar, kursdesignere eller undervisingsassistentar i emne' og 'Brukarar - vis liste' begge vere aktiverte.
@@ -27408,10 +27510,13 @@ nn:
   to_edit_a_student_s_section_users_add_remove_stude_f974cf: |-
       For å endre seksjonen til ein student, må 'Brukarar - legg til / fjern studentar frå emne' og 'Samtalar - send meldingar til individuelle emnemedlem' òg vere slått på.
       For å endre seksjonen til ein faglærar, undervisingsassistent eller ein designar, må 'Brukarar - legg til / fjern faglærarar, designarar eller undervisingsassistentar frå andre emne til dette emnet' og 'Samtalar - send meldingar til individuelle emnemedlem' òg vere slått på.
+  to_edit_a_user_s_section_conversations_send_to_ind_3f9df116: "Fo å endre ein brukar sin seksjon må Meldingar - send til individuelle emnemedlemmar vere slått på."
   to_edit_a_user_s_section_conversations_send_to_ind_a54de83d: "Fo å endre ein brukar sin seksjon må Meldingar - send til individuelle emnemedlemmar vere slått på."
   to_edit_a_user_s_section_the_appropriate_users_per_31b7a90d: "For å endre ein brukar sin seksjon må dei tilhøyrande brukerløyva (til eksempel Brukar - faglærarar), Brukar - tillat administrative handlingar i emne, og Meldingar - send til individuelle emnemedlemmar vere slått på."
+  to_edit_a_user_s_section_the_appropriate_users_per_4c6dd7de: "For å endre ein brukar sin seksjon må dei tilhøyrande brukerløyva (til eksempel Brukar - faglærarar), Brukar - tillat administrative handlingar i emne, og Meldingar - send til individuelle emnemedlemmar vere slått på."
   to_edit_a_user_s_section_users_allow_administrativ_69b3cdaa: "For å endre ein brukar sin seksjon må dei to løyva Brukar - tillat administrative handlingar i emne og Brukar - vis liste vere slått på."
   to_edit_a_user_s_section_users_allow_administrativ_966b3fcc: "For å endre ein brukar sin seksjon må dei to løyva Brukar - tillat administrative handlingar i emne og Brukar - vis liste vere slått på."
+  to_edit_a_user_s_section_users_allow_administrativ_9c445151: "For å endre ein brukar sin seksjon må dei to løyva Brukar - tillat administrative handlingar i emne og Brukar - vis liste vere slått på."
   to_edit_assignment_details_on_individual_discussio_99f718a7: "For å endre på oppgåvedetaljar på individuelle diskusjonar må Diskusjonar - administrer vere slått på."
   to_edit_blueprint_course_settings_in_course_settin_59befcfa: "For å endre innstillingar for Blueprint-emne i emneinnstillingar, må 'Blueprint-emne - legg til / endre / koble til / slett' òg vere slått på. For å legge til ei kobling til eit emne, må 'Blueprint-emne - legg til / endre / koble til / slett' og 'Emne - sjå liste' òg vere slått på. For å endre låseinnstillingar for eit kvart Blueprint-element, må dette løyvet vere slått på. For å endre låseinnstillingar for filer, må 'Emnefiler - legg til / endre / slett' òg vere slått på. For å endre låseinnstillingar for quizar, må 'Oppgåver og quizar - legg til / endre / slett' òg vere slått på. "
   to_edit_blueprint_lock_settings_from_the_assignmen_ac5af0f5: "For å endre blueprint-låseinnstillingar i oppgåveoversikta, må 'Emne - legg til / endre / slett' òg vere slått på. Dersom dette løyvet ikkje er slått på, og 'Emne - legg til / endre / slett' er slått på, kan blueprint-låseinnstillingar for ei oppgåve administrerast i oppgåvedetaljar. \n\
@@ -27470,6 +27575,7 @@ nn:
   to_make_outcome_alignment_easier_only_add_outcomes_aecf5e0e: "For å gjere justering av læringsmål enklare, legg bare til læringsmål som er viktige for det enkelte emne"
   to_manage_associated_courses_courses_view_list_and_26f4c15c: "For å kunne administrere tilknytta emner må dei to løyva \"Emner - sjå liste\" og \"Emner - legg til\" vere slått på "
   to_manage_blueprint_course_settings_in_course_sett_c3bfdd4f: "For å administrere innstillingar for blueprint-emne i emneinnstillingar må 'Emne - legg til / endre / slett' òg vere slått på."
+  to_manage_course_announcements_discussions_moderat_498f3d80: "For å kunne administrere kunngjeringar på emne så må løyve \"Diskusjonar - moderer\" vere slått på"
   to_manage_course_announcements_discussions_moderat_5f02f46e: "For å kunne administrere kunngjeringar på emne så må løyve \"Diskusjonar - moderer\" vere slått på"
   to_manage_course_content_course_content_add_edit_d_94caa77f: "For å redigere emneinnhald, må 'Emneinnhald - legg til / rediger / slett' være slått på."
   to_manage_course_content_courses_manage_and_course_c7a49f42: "For å redigere emneinnhald, må 'Emne - administrer' og \"Emneinnhald - legg til/rediger/slett\"  vere slått på."
@@ -27564,9 +27670,12 @@ nn:
       For å sjå læringsmål på eit emne i lesemodus, må 'Emneinnhald - vis' vere slått på.
       For å importere læringsmål frå læringsmålsida, må 'Vurderingsskjema - legg til / endre / slett' òg vere slått på.
       Brukarar kan sjå og opprette (men ikkje endre) vurderingsskjema for individuelle innleveringar frå Oppgåver så lenge 'Emneinnhald - vis' og 'Oppgåver og quizer - legg til / endre / slett' er slått på.
+  to_view_a_user_s_integration_id_sis_data_manage_mu_6cac8ec9: "For å sjå ein brukar sin integrasjons-ID, må også SIS Data - Administrer være skrudd på."
   to_view_a_user_s_integration_id_sis_data_manage_mu_99438830: "For å sjå ein brukar sin integrasjons-ID, må også SIS Data - Administrer være skrudd på."
   to_view_a_user_s_login_details_users_view_list_and_6d42118b: "For å sjå innlogingsdetaljane til ein bruker, må 'Brukarar - vis liste' og 'Modifiser innloggingsdetaljar for brukarar' òg vere slått på. "
+  to_view_a_user_s_login_details_users_view_list_and_faa21c46: "For å sjå innlogingsdetaljane til ein bruker, må 'Brukarar - vis liste' og 'Modifiser innloggingsdetaljar for brukarar' òg vere slått på. "
   to_view_a_user_s_sis_id_sis_data_manage_or_sis_dat_1f603502: "For å sjå ein brukar sin SIS ID, må også SIS Data - administrer eller SIS Data - les  være skrudd på."
+  to_view_a_user_s_sis_id_sis_data_manage_or_sis_dat_c673090a: "For å sjå ein brukar sin SIS ID, må også SIS Data - administrer eller SIS Data - les  være skrudd på."
   to_view_account_level_groups_groups_add_edit_delet_bf12e984: "For å sjå grupper på kontonivå, må 'Grupper - legg til / endre / slett' òg vere slått på."
   to_view_account_level_groups_groups_manage_must_al_ca16b035: "For å sjå grupper på kontonivå, må også Grupper - administrer  være skrudd på."
   to_view_account_level_groups_users_view_list_must__3e933ddf: "For å sjå grupper på kontonivå, må også Brukarar - sjå liste  være skrudd på."
@@ -27599,6 +27708,7 @@ nn:
   to_view_module_progression_grades_view_all_grades__1acc0880: "For å sjå modulprogresjon må 'Vurdering - sjå alle vurderingar' òg vere slått på."
   to_view_module_progression_grades_view_all_grades__b9fc4d6f: "For å sjå modulprogresjon må 'Vurdering - sjå alle vurderingar' òg vere slått på."
   to_view_or_edit_a_user_s_sis_id_or_integration_id__76b8d055: "For å vise eller redigere ein brukar sin SIS-ID eller integrasjon-ID må både «Brukarar - vis liste» og «Brukarar - administrer innloggingsdetaljer» også være aktivert."
+  to_view_or_edit_a_user_s_sis_id_or_integration_id__9a8aef8b: "For å vise eller redigere ein brukar sin SIS-ID eller integrasjon-ID må både «Brukarar - vis liste» og «Brukarar - administrer innloggingsdetaljer» også være aktivert."
   to_view_or_edit_a_user_s_sis_id_or_integration_id__9abfc21d: "For å sjå eller endre SIS-ID eller integrasjons-ID til ein brukar, må 'Brukarar - vis liste' og 'Brukarar - administrer innloggingsdetaljar' òg vere slått på. "
   to_view_recent_announcements_on_the_home_page_cour_5a91447e: "For å sjå nylege kunngjeringar på Heim-sida, må \"Emneinnhald - vis\" vere slått på og boksen \"vis nylege kunngjeringar på Heim-sida\" må vere haka av i emneinnstillingar"
   to_view_recent_announcements_on_the_home_page_cour_ffc52530: "For å sjå nylege kunngjeringar på emneforsida, må 'Emneinnhald - vis' vere slått på og boksen vis nylege kunngjeringar på emneforsida må vere haka av i emneinnstillingar. For å administrere kunngjeringar på emne, må 'Diskusjonar - moderer' òg vere slått på."
@@ -27612,6 +27722,7 @@ nn:
   to_view_student_analytics_in_course_analytics_grad_91d58a8a: "For å sjå aktivitetsdata for student i emnestatistikk må 'Vurderingar - sjå alle vurderingar' òg vere slått på"
   to_view_student_analytics_users_view_list_and_anal_2c2776b2: "For å sjå aktivitetsdata for studentar, må 'Brukarar - vis liste' og 'Analyse - vis' må `og vere slått på."
   to_view_student_analytics_users_view_list_and_anal_41d32ecb: "For å sjå analysedata for studentar, må 'Brukarar - vis liste' og 'Analyse - vis' òg vere slått på."
+  to_view_student_analytics_users_view_list_and_grad_44aa0d9d: "For å sjå aktivitetsdata for student, må 'Brukarar - vis liste' og 'Vurderingar - vis alle vurderingar' òg vere slått på."
   to_view_student_analytics_users_view_list_and_grad_59d0da3e: "For å sjå aktivitetsdata for student, må 'Brukarar - vis liste' og 'Vurderingar - vis alle vurderingar' òg vere slått på."
   to_view_the_account_people_page_users_view_list_mu_9d0bdb80: "For å sjå personoversikta, må 'Brukarar - vis liste' vere slått på."
   to_view_the_account_people_page_users_view_list_mu_f44cef80: "For å sjå personoversikta under konto, må 'Brukarar - vis liste' vere slått på. Dersom denne løyva er slått av, men 'Brukarar - vis login-ID-ar' er slått på, vil brukarar framleis sjå e-postadressa som login-ID. "
@@ -27668,6 +27779,7 @@ nn:
   to_view_users_and_user_account_details_users_view__ff62392: "For å vise brukarar og brukarkontodetaljer må «Brukarar - vis liste» være aktivert. For å endre brukarpassord må «Brukarar - vis liste» også være aktivert. For å vise ein brukar sin SIS-ID må «SIS-data - administrer» eller «SIS-data - les» også være aktivert. For å vise ein brukar sin integrasjons-ID må «SIS-data - administrer» også være aktivert."
   today_76e10f9c: "I dag"
   today_at_date_214c7a60: "I dag på %{date}"
+  today_b7202098: "i dag"
   toggle_alignment_details_for_title_944f605: "Vis/skul justeringsdetaljar for %{title}"
   toggle_course_card_color_overlays_b5b8137a: "Slå av/på fargelag på emnekort"
   toggle_debugging_info_a0c6babd: "Skru av/på feilsøkingsinformasjon"
@@ -27942,6 +28054,7 @@ nn:
   unassigned_permissions_6a38ca95: "Ikkje tilordna løyve"
   unassigned_roles_cb9e95ec: "Roller ikkje tilordna"
   unauthorized: uautorisert
+  unauthorized_5094f75c: Uautorisert
   unauthorized_message: "JWT-signatur er ugyldig"
   unauthorized_to_delete_this_file_a1271224: "Har ikkje autorisasjon til å fjerne denne fila"
   unauthorized_unable_to_add_messages_to_conversatio_d8b9558c: "Uautorisert, kan ikkje legge til meldingar i samtalen"
@@ -27999,6 +28112,7 @@ nn:
   unknown_881e8eb9: ukjent
   unknown_account_74d30b82: "Ukjent konto"
   unknown_answers_9688a2bc: "Ukjende svar"
+  unknown_author_40d64455: "Ukjend forfattar"
   unknown_compression_method_b6a850b5: "ukjend pakkemetode"
   unknown_conference_c4f13ad0: "Ukjent konferanse"
   unknown_content_type_ae6d08e8: "Ukjent innhaldstype"
@@ -28294,6 +28408,7 @@ nn:
   use_this_same_grade_for_the_resubmission_eaa6bf55: "Bruk same vurdering for den nye innleveringa"
   use_webcam_1ed0bf6b: "Bruk Webkamera"
   used_by_permission_314a78dd: "Med løyve"
+  used_by_screen_readers_to_describe_the_content_of__b1e76d9e: "Skjermlesarar brukar dette for å skildre innhaldet i eit bilde"
   user: 
     default_user_name: Brukar
     errors: 
@@ -28804,6 +28919,7 @@ nn:
       Brukarar og semester er knytta til konto, så eit SIS-sluttpunkt vil alltid samanstille ein brukar sine løyve og konto. Underkonto har kun eigarskap til emne og seksjonar, og eig ikkje data om brukarar.
       Ein admin for underkonto kan ikkje sjå SIS-informasjon utan at dei er tilordna ei faglærarrolle i eit emne. Ein admin for underkonto kan ikkje sjå SIS-informasjon utan emnetilknytting, fordi faglærarrolla gir løyve til å lese SIS-data på kontonivå.
   users_and_terms_are_located_at_the_account_so_the__8f3258e6: "Brukarar og semester er tilknytta kontoen, SIS endepunkt vil derfor alltid bekrefte brukaren sine løyve i samsvar med kontoen."
+  users_and_terms_are_located_at_the_account_so_the__a4a7dc27: "Brukarar og semester er tilknytta kontoen, SIS endepunkt vil derfor alltid bekrefte brukaren sine løyve i samsvar med kontoen."
   users_can_access_and_create_but_not_edit_individua_59bcb8dd: "Brukarar kan sjå og opprette (men ikkje endre) individuelle vurderingsskjema i Oppgåver når 'Oppgåver og quizar - legg til / rediger / slett' er slått på."
   users_can_access_and_create_but_not_edit_individua_72b88c41: "Brukarar kan bruke og opprette (men ikkje redigere) individuelle oppgåvevurderingsskjema via oppgåver når 'Emneinnhald - vis' og 'Oppgåver og quizar- legg til / rediger / slett' er aktiverte."
   users_can_access_and_create_but_not_edit_individua_a0b26adf: "Brukarar kan bruke og opprette (men ikkje redigere) individuelle oppgåvevurderingsskjema via oppgåver når 'Emneinnhald - vis' og 'Oppgåver og quizar- legg til / rediger / slett' er aktiverte."
@@ -28859,6 +28975,9 @@ nn:
   verification_code_5acd64ef: Stadfestingskode
   verify_3dd8f159: Stadfest
   verify_ldap_tls_certificates_70241d8e: "Verifiser LDAP TLS-sertifikat"
+  verify_that_the_user_object_in_ldap_has_search_pri_159f5647: "Verifisere at brukarobjektet i LDAP har søkeprivilegium for oppgitt søkegrunnlag."
+  verify_the_provided_filter_string_i_e_samaccountna_e496a81c: "Verifisere filterstrengen (dvs. '(sAMAccountName={{login}})')."
+  verify_the_provided_search_base_i_e_ou_people_dc_e_23c08588: "Verifisere oppgitt søkegrunnlag (i.e. 'ou=people,dc=example,dc=com')."
   verify_tls_certificate_9cfa26d1: "Verifiser TLS-sertifikat"
   version_5599c321: Versjon
   version_versionnumber_updatedat_9f5b7a5b: "Versjon %{versionNumber} %{updatedAt}"
@@ -29719,6 +29838,7 @@ nn:
   your_email_address_844297ea: "E-postadressa di"
   your_email_address_f881e583: "E-postadressa di"
   your_email_b5364bee: "E-posten din"
+  your_email_is_being_delivered_8a1d77b8: "E-posten blir levert."
   your_file_is_being_uploaded_to_gradebook_and_you_c_70e80fc7: "Fila di vert lasta opp til karakterboka, og du kan gå at av sida når som helst. Om du har ei stor CSV-fil, kan det ta nokre minutt å oppdatere endringane. Om du vil hindre overskriving av data, må du stadfeste at opplastinga er fullført og karakterboka er korrekt før du utfører fleire endringar."
   your_file_is_being_uploaded_to_the_gradebook_and_y_aa5edfc6: "Fila di vert lasta opp til karakterboka, og du kan gå at av sida når som helst. Om du har ei stor CSV-fil, kan det ta nokre minutt å oppdatere endringane. Om du vil hindre overskriving av data, må du stadfeste at opplastinga er fullført og karakterboka er korrekt før du utfører fleire endringar."
   your_grading_schemes_b785: "Dine vurderingsskjema"
@@ -29734,6 +29854,7 @@ nn:
       
       Your can view it here:
       %{url}
+  your_ldap_server_rejected_the_bind_attempt_things__9d986660: "LDAP-tenaren forkasta tilkoplingsforsøket. Dette kan du gjere:"
   your_media_has_been_uploaded_and_will_appear_here__8546af57: "Medie-fila er lasta opp, og vil bli synleg her når den er ferdig handsama."
   your_message_has_been_sent_thank_you_e0284316: "Meldinga di er send. Takk."
   your_message_was_sent_977f6583: "Meldinga di er send!"

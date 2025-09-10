@@ -28,6 +28,7 @@ import {possibleString, possibleStringRange} from '../Points'
 import {SelfAssessmentRatingButton} from '@canvas/rubrics/react/RubricAssessment/SelfAssessmentRatingButton'
 
 type HorizontalButtonDisplayProps = {
+  hidePoints: boolean
   isPreviewMode: boolean
   isSelfAssessment: boolean
   ratings: RubricRating[]
@@ -39,6 +40,7 @@ type HorizontalButtonDisplayProps = {
   shouldFocusFirstRating?: boolean
 }
 export const HorizontalButtonDisplay = ({
+  hidePoints,
   isPreviewMode,
   ratings,
   isSelfAssessment,
@@ -58,7 +60,9 @@ export const HorizontalButtonDisplay = ({
   const selectedSelfAssessmentRatingIndex = selectedSelfAssessmentRating
     ? ratings.indexOf(selectedSelfAssessmentRating)
     : -1
-  const min = criterionUseRange ? rangingFrom(ratings, selectedRatingIndex) : undefined
+  const min = criterionUseRange
+    ? rangingFrom(ratings, selectedRatingIndex, undefined, true)
+    : undefined
 
   useEffect(() => {
     if (shouldFocusFirstRating && firstRatingRef.current) {
@@ -87,7 +91,10 @@ export const HorizontalButtonDisplay = ({
           padding="xx-small"
           margin="0 xx-small small xx-small"
           data-testid={`rating-details-${selectedRatingDescription?.id}`}
-          themeOverride={{borderColorBrand: colors.contrasts.green4570, borderWidthMedium: '0.188rem'}}
+          themeOverride={{
+            borderColorBrand: colors.contrasts.green4570,
+            borderWidthMedium: '0.188rem',
+          }}
         >
           <View as="div">
             <Text size="x-small" weight="bold">
@@ -103,11 +110,13 @@ export const HorizontalButtonDisplay = ({
               )}
             />
           </View>
-          <View as="div" textAlign="end">
-            <Text size="x-small" weight="bold">
-              {getPossibleText(selectedRatingDescription?.points)}
-            </Text>
-          </View>
+          {!hidePoints && (
+            <View as="div" textAlign="end">
+              <Text size="x-small" weight="bold">
+                {getPossibleText(selectedRatingDescription?.points)}
+              </Text>
+            </View>
+          )}
         </View>
       )}
       <Flex direction={ratingOrder === 'ascending' ? 'row-reverse' : 'row'}>

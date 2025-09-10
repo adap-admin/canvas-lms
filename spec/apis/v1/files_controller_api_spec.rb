@@ -22,11 +22,9 @@ require_relative "../api_spec_helper"
 require_relative "../locked_examples"
 require "webmock/rspec"
 
-RSpec.configure do |config|
-  config.include ApplicationHelper
-end
-
 describe "Files API", type: :request do
+  include ApplicationHelper
+
   before :once do
     course_with_teacher(active_all: true, user: user_with_pseudonym)
   end
@@ -230,7 +228,7 @@ describe "Files API", type: :request do
     def upload_data
       @attachment.workflow_state = nil
       @content = Tempfile.new(["test", ".txt"])
-      def @content.content_type # rubocop:disable Lint/NestedMethodDefinition
+      def @content.content_type
         "text/plain"
       end
       @content.write("test file")
@@ -541,6 +539,15 @@ describe "Files API", type: :request do
       assert_status(201)
     end
 
+    it "fixes broken content_types" do
+      params = base_params.merge(name: "file.doc", content_type: "application/x-cfb")
+      api_call(:post,
+               "/api/v1/files/capture?#{params.to_query}",
+               params.merge(controller: "files", action: "api_capture", format: "json"))
+      attachment = Attachment.where(instfs_uuid:).first
+      expect(attachment.content_type).to eq "application/msword"
+    end
+
     describe "re-uploading a file" do
       before :once do
         @existing = Attachment.create!(
@@ -561,22 +568,22 @@ describe "Files API", type: :request do
       end
 
       it "reuses the Attachment if a file is re-uploaded to the same folder" do
-        expect(InstFS).to receive(:delete_file).with("old-instfs-uuid")
+        expect(InstFS).to receive(:delete_file).with("new-instfs-uuid")
         json = api_call(:post, "/api/v1/files/capture?#{@capture_params.to_query}", @capture_params)
         expect(json["id"]).to eq @existing.id
-        expect(@existing.reload.instfs_uuid).to eq "new-instfs-uuid"
+        expect(@existing.reload.instfs_uuid).to eq "old-instfs-uuid"
       end
 
-      it "does not delete the old instfs file if it is in use by other Attachments" do
+      it "does not delete the new instfs file if it is somehow in use by other Attachments" do
         other_course = course_factory
         other_file = @existing.clone_for(other_course)
+        other_file.instfs_uuid = "new-instfs-uuid"
         other_file.save!
         expect(InstFS).not_to receive(:delete_file)
         json = api_call(:post, "/api/v1/files/capture?#{@capture_params.to_query}", @capture_params)
         expect(json["id"]).to eq @existing.id
-        expect(@existing.reload.instfs_uuid).to eq "new-instfs-uuid"
-        expect(@existing.cloned_item_id).to be_nil
-        expect(other_file.reload.instfs_uuid).to eq "old-instfs-uuid"
+        expect(@existing.reload.instfs_uuid).to eq "old-instfs-uuid"
+        expect(other_file.reload.instfs_uuid).to eq "new-instfs-uuid"
       end
 
       it "does not reuse a deleted Attachment" do
@@ -1232,6 +1239,7 @@ describe "Files API", type: :request do
 
     it "passes along given verifiers when creating the enhanced_preview_url" do
       user_session(@user)
+      @att.root_account.disable_feature!(:disable_adding_uuid_verifier_in_api)
       get @file_path + "?include[]=enhanced_preview_url&verifier=#{@att.uuid}"
       expect(response).to be_successful
       json = json_parse
@@ -1984,6 +1992,29 @@ describe "Files API", type: :request do
 
       json = JSON.parse(response.body)
       expect(json).to eq({ "errors" => [{ "message" => "Too many file links requested.  A maximum of 100 file links can be processed per request." }] })
+    end
+
+    it "returns the display name and instfs uuid when include_display_name is passed" do
+      doc = attachment_model(context: @course, display_name: "test.docx", uploaded_data: fixture_file_upload("test.docx"), instfs_uuid: "doc")
+
+      file_urls = ["/files/#{doc.id}/download?download_frd=1", "/files/#{doc.id}", "http://example.canvas.edu/files/#{doc.id}/download"]
+      body = { user_uuid: @teacher.uuid, file_urls:, include_display_name: true }
+
+      api_call(:post, "/api/v1/rce_linked_file_instfs_ids", { controller: "files", action: "rce_linked_file_instfs_ids", format: "json" }, body, {}, expected_status: 200)
+      json = JSON.parse(response.body)
+      expect(json).to eq({
+                           "canvas_instfs_ids" => {
+                             "/files/#{doc.id}/download?download_frd=1" =>
+                                { "instfs_uuid" => "doc",
+                                  "display_name" => "test.docx" },
+                             "/files/#{doc.id}" =>
+                                { "instfs_uuid" => "doc",
+                                  "display_name" => "test.docx" },
+                             "http://example.canvas.edu/files/#{doc.id}/download" =>
+                                { "instfs_uuid" => "doc",
+                                  "display_name" => "test.docx" }
+                           }
+                         })
     end
   end
 

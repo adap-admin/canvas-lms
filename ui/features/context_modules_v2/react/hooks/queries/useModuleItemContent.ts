@@ -18,7 +18,7 @@
 
 import {useQuery} from '@tanstack/react-query'
 import {gql} from 'graphql-tag'
-import {executeQuery} from '@canvas/query/graphql'
+import {executeQuery} from '@canvas/graphql'
 import {showFlashError} from '@canvas/alerts/react/FlashAlert'
 import {useScope as createI18nScope} from '@canvas/i18n'
 
@@ -35,10 +35,23 @@ export type ModuleItemContentType =
   | 'external_url'
   | 'external_tool'
 
+export type placementContent = {
+  title: string
+  url: string
+}
+
 // Base interface for all content items
 export interface ContentItem {
   id: string
   name: string
+  // Applies to external tools and external URLs
+  url?: string
+  // Applies for external tools and module external tools.
+  domain?: string
+  description?: string
+  placements?: Record<string, placementContent>
+  // Applies for quizzes
+  quizType?: 'quiz' | 'assignment'
 }
 
 // Common response structure for all queries
@@ -58,6 +71,7 @@ export interface GraphQLResponse {
         _id: string
         name: string
         pointsPossible: number
+        submissionTypes?: string[]
         dueAt: string
         published: boolean
       }>
@@ -72,6 +86,7 @@ export interface GraphQLResponse {
         title: string
         pointsPossible: number
         published: boolean
+        type: 'assignment' | 'quiz'
       }>
       pageInfo: {
         hasNextPage: boolean
@@ -106,6 +121,7 @@ export interface GraphQLResponse {
         id: string
         name: string
         url: string
+        placements: Record<string, any>
       }>
       pageInfo: {
         hasNextPage: boolean
@@ -149,6 +165,7 @@ const ASSIGNMENTS_QUERY = gql`
             id
             name
             pointsPossible
+            submissionTypes
             dueAt
             published
           }
@@ -174,6 +191,7 @@ const QUIZZES_QUERY = gql`
             title
             pointsPossible
             published
+            quizType
           }
           pageInfo {
             hasNextPage
@@ -261,9 +279,32 @@ const EXTERNAL_TOOLS_QUERY = gql`
         externalToolsConnection(first: 100) {
           nodes {
             _id
-            id
             name
+            description
+            domain
             url
+            placements {
+              courseAssignmentsMenu {
+                title
+                url
+              }
+              moduleIndexMenuModal {
+                title
+                url
+              }
+              assignmentSelection {
+                title
+                url
+              }
+              linkSelection {
+                title
+                url
+              }
+              moduleMenuModal {
+                title
+                url
+              }
+            }
           }
           pageInfo {
             hasNextPage
@@ -295,6 +336,14 @@ function getQueryForContentType(contentType: ModuleItemContentType) {
   }
 }
 
+const hasQuizSubmissionType = (submissionTypes: unknown): boolean =>
+  Array.isArray(submissionTypes) &&
+  submissionTypes.some(
+    (t: unknown) =>
+      typeof t === 'string' &&
+      (t.toLowerCase().includes('quiz') || t.toLowerCase() === 'external_tool'),
+  )
+
 // Function to transform the query result into a standardized format
 function transformQueryResult(
   contentType: ModuleItemContentType,
@@ -314,6 +363,7 @@ function transformQueryResult(
             id: node._id,
             name: node.name,
             pointsPossible: node.pointsPossible,
+            isQuiz: hasQuizSubmissionType(node?.submissionTypes),
             dueAt: node.dueAt,
             published: node.published,
           })) || [],
@@ -327,6 +377,7 @@ function transformQueryResult(
             name: node.title,
             pointsPossible: node.pointsPossible,
             published: node.published,
+            quizType: node.quizType,
           })) || [],
         pageInfo: course?.quizzesConnection?.pageInfo,
       }
@@ -368,7 +419,10 @@ function transformQueryResult(
           course?.externalToolsConnection?.nodes?.map((node: any) => ({
             id: node._id,
             name: node.name,
+            description: node.description,
+            domain: node.domain,
             url: node.url,
+            placements: node.placements,
           })) || [],
         pageInfo: course?.externalToolsConnection?.pageInfo,
       }

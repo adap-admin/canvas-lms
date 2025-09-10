@@ -29,6 +29,7 @@ import {Text} from '@instructure/ui-text'
 import {ToggleDetails} from '@instructure/ui-toggle-details'
 import {Alert} from '@instructure/ui-alerts'
 import {View} from '@instructure/ui-view'
+import {Flex} from '@instructure/ui-flex'
 import useStore from './stores/index'
 import {RubricAssessmentTray, TraditionalView} from '@canvas/rubrics/react/RubricAssessment'
 import {Button} from '@instructure/ui-buttons'
@@ -147,6 +148,7 @@ export default function RubricTab(props) {
         criteria={rubricCriteria}
         hidePoints={hidePoints}
         isPreviewMode={true}
+        isAiEvaluated={props.isAiEvaluated}
         isFreeFormCriterionComments={props.rubric.free_form_criterion_comments}
         onUpdateAssessmentData={() => {}}
         ratingOrder={props.rubric.ratingOrder}
@@ -162,6 +164,7 @@ export default function RubricTab(props) {
         onAssessmentChange={
           props.peerReviewModeEnabled && !hasSubmittedAssessment ? onAssessmentChange : null
         }
+        isAiEvaluated={props.isAiEvaluated}
       />
     )
   }
@@ -186,13 +189,16 @@ export default function RubricTab(props) {
               {hasSubmittedAssessment ? I18n.t('View Rubric') : I18n.t('Fill Out Rubric')}
             </Button>
             <RubricAssessmentTray
+              currentUserId={ENV.current_user_id ?? ''}
               hidePoints={hidePoints}
               isOpen={rubricTrayOpen}
               isPreviewMode={hasSubmittedAssessment}
               isPeerReview={true}
+              isAiEvaluated={props.isAiEvaluated}
               onDismiss={() => setRubricTrayOpen(false)}
               rubricAssessmentData={rubricAssessmentData}
               rubric={rubricData}
+              viewModeOverride="traditional"
               onSubmit={assessment => {
                 const updatedState = {
                   score: assessment.reduce((prev, curr) => prev + (curr.points ?? 0), 0),
@@ -261,6 +267,7 @@ RubricTab.propTypes = {
   peerReviewModeEnabled: bool,
   rubricExpanded: bool,
   toggleRubricExpanded: func,
+  isAiEvaluated: bool,
 }
 
 RubricTab.defaultProps = {

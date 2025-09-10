@@ -27,11 +27,24 @@ module Lti
     before_action :require_submission
 
     def resubmit_notice
+      submission_to_notify = if submission.group_id.present?
+                               Lti::AssetProcessorNotifier.get_original_submission_for_group(submission)
+                             else
+                               submission
+                             end
       Lti::AssetProcessorNotifier.notify_asset_processors(
-        submission,
+        submission_to_notify,
         asset_processor
       )
-      head :created
+      head :no_content
+    rescue Lti::AssetProcessorNotifier::MissingGroupmateSubmissionError
+      render json: {
+               errors: {
+                 error_code: "groupmate_submission_not_found",
+                 message: "Groupmate submission could not be found"
+               }
+             },
+             status: :not_found
     end
 
     def assignment
@@ -59,33 +72,48 @@ module Lti
     end
 
     def require_access_to_context
-      return if context.is_a?(Course) && context.grants_right?(@current_user, session, :manage_grades)
+      return if context.is_a?(Course) && context.grants_any_right?(@current_user, session, :manage_grades, :view_all_grades)
 
       render status: :forbidden, plain: "invalid_request"
     end
 
+    # Format: <student_id> or "anonymous:<anonymous_id>"
     def student_id
       params.require(:student_id)
     end
 
+    def anonymous_student_id?
+      student_id.to_s.start_with?("anonymous:")
+    end
+
+    def extract_anonymous_id
+      student_id.to_s.sub("anonymous:", "")
+    end
+
     def student
-      @student ||= User.find_by(id: student_id)
+      @student ||= if anonymous_student_id?
+                     @current_submission ||= assignment.submissions.find_by(anonymous_id: extract_anonymous_id)
+                     @current_submission&.user
+                   else
+                     User.find_by(id: student_id)
+                   end
     end
 
     # "latest", 0, or any invalid value will be treated as latest
     def attempt
-      @params ||= params[:attempt].to_i
+      @attempt ||= params[:attempt].to_i
     end
 
     def submission
       @submission ||=
         begin
-          sub = assignment.submission_for_student(student)
-          if attempt.positive?
-            version = sub.versions.find { |s| s.model.attempt == attempt }&.model
+          @current_submission ||= assignment.submission_for_student(student)
+
+          if @current_submission && attempt.positive?
+            version = @current_submission.versions.find { |s| s.model.attempt == attempt }&.model
           end
 
-          version || sub
+          version || @current_submission
         end
     end
 

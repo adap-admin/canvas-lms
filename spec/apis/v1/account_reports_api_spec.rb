@@ -60,6 +60,22 @@ describe "Account Reports API", type: :request do
       expect(report_csv["last_run"]["status"]).to eq @report.workflow_state
       expect(report_csv["last_run"]["progress"]).to eq @report.progress
     end
+
+    it "includes HTML descriptions and forms if requested" do
+      json = api_call(:get,
+                      "/api/v1/accounts/#{@admin.account.id}/reports?include[]=description_html&include[]=parameters_html",
+                      { controller: "account_reports",
+                        action: "available_reports",
+                        format: "json",
+                        account_id: @admin.account.id.to_s,
+                        include: ["description_html", "parameters_html"] })
+
+      report_with_description = json.find { |r| r["description_html"].present? }
+      expect(report_with_description["description_html"]).to include("<p>")
+
+      report_with_parameters = json.find { |r| r["parameters_html"].present? }
+      expect(report_with_parameters["parameters_html"]).to include("<form")
+    end
   end
 
   describe "create" do
@@ -220,6 +236,34 @@ describe "Account Reports API", type: :request do
         expect(json["parameters"][key]).to eq value
       end
     end
+
+    describe "run_time" do
+      before :once do
+        @path = "/api/v1/accounts/#{@admin.account.id}/reports/#{@report.report_type}/#{@report.id}"
+        @params = { report: @report.report_type, controller: "account_reports", action: "show", format: "json", account_id: @admin.account.id.to_s, id: @report.id.to_s }
+      end
+
+      it "returns wait time" do
+        @report.update!(start_at: nil, end_at: nil)
+        Timecop.freeze(@report.created_at + 7.seconds) do
+          json = api_call(:get, @path, @params)
+          expect(json["run_time"].round).to eq 7
+        end
+      end
+
+      it "returns in-progress report run time" do
+        @report.update!(end_at: nil)
+        Timecop.freeze(@report.start_at + 31.seconds) do
+          json = api_call(:get, @path, @params)
+          expect(json["run_time"].round).to eq 31
+        end
+      end
+
+      it "returns completed report run time" do
+        json = api_call(:get, @path, @params)
+        expect(json["run_time"].round).to eq (@report.end_at - @report.start_at).round
+      end
+    end
   end
 
   describe "destroy" do
@@ -249,17 +293,31 @@ describe "Account Reports API", type: :request do
 
       expect(json["id"]).to eq @report.id
       expect(json["status"]).to eq "aborted"
-      expect(AccountReport.running.exists?(@report.id)).to be_falsey
+      expect(AccountReport.created_or_running.exists?(@report.id)).to be_falsey
     end
 
-    it "returns error on a report not started" do
+    it "aborts a report that hasn't started yet" do
+      @report.update!(workflow_state: "created")
+
+      json = api_call(:put,
+                      "/api/v1/accounts/#{@admin.account.id}/reports/#{@report.report_type}/#{@report.id}/abort",
+                      { report: @report.report_type, controller: "account_reports", action: "abort", format: "json", account_id: @admin.account.id.to_s, id: @report.id.to_s })
+
+      expect(json["id"]).to eq @report.id
+      expect(json["status"]).to eq "aborted"
+      expect(@report.reload).to be_aborted
+    end
+
+    it "returns error on a report that has already finished" do
+      @report.update!(workflow_state: "complete")
+
       json = api_call(:put,
                       "/api/v1/accounts/#{@admin.account.id}/reports/#{@report.report_type}/#{@report.id}/abort",
                       { report: @report.report_type, controller: "account_reports", action: "abort", format: "json", account_id: @admin.account.id.to_s, id: @report.id.to_s })
 
       expect(json["id"]).to be_nil
       expect(json["errors"]).to eq([{ "message" => "The specified resource does not exist." }])
-      expect(AccountReport.find(@report.id).workflow_state).to eq("created")
+      expect(AccountReport.find(@report.id).workflow_state).to eq("complete")
     end
   end
 end

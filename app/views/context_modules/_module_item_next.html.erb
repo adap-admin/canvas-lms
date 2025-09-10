@@ -25,6 +25,7 @@
   criterion = completion_criteria && completion_criteria.find{|c| c[:id] == module_item.id}
   show_checkpoints = @context.discussion_checkpoints_enabled? && module_item && module_item.content_type == 'DiscussionTopic' && module_item.content.checkpoints?
   item_restrictions ||= nil
+  new_mastery_connect_icon = Account.site_admin.feature_enabled?(:updated_mastery_connect_icon)
 
   @module_item_image_tags ||= {
     'indent' => "<i class='icon-arrow-right'></i>".html_safe,
@@ -94,8 +95,13 @@
         <i class="icon-quiz"></i>
         <i class="icon-quiz icon-Solid"></i>
         <i class="icon-link"></i>
-        <img id="mc_icon" src="/images/icons/<%= module_item && module_item.published? ? 'mc-assignment-pub.svg' : 'mc-assignment-unpub.svg' %>"
+        <% if new_mastery_connect_icon %>
+          <img id="mc_icon" src="/images/icons/<%= module_item && module_item.published? ? 'mc-assignment-pub-v2.svg' : 'mc-assignment-unpub-v2.svg' %>"
             alt="<%= t('Mastery Connect') %>" style="display: none; width: 1rem; height: 1rem;"/>
+        <% else %>
+          <img id="mc_icon" src="/images/icons/<%= module_item && module_item.published? ? 'mc-assignment-pub.svg' : 'mc-assignment-unpub.svg' %>"
+            alt="<%= t('Mastery Connect') %>" style="display: none; width: 1rem; height: 1rem;"/>
+        <% end %>
       </span>
     </span>
 
@@ -267,7 +273,7 @@
             data-assignment-id="<%= module_item && module_item.assignment.try(:id) %>"
             data-is-cyoeable="<%= module_item && cyoe_able?(module_item) %>"
             data-published="<%= module_item && item_data[:published_status] == 'published' %>"
-            data-publishable="<%= module_item_publishable?(module_item) %>"
+            data-publishable="<%= module_item_publishable?(module_item) && !(@context.horizon_course? && module_item&.content_type == 'Quizzes::Quiz') %>"
             data-unpublishable="<%= module_item_unpublishable?(module_item) %>"
             data-publish-at="<%= module_item_publish_at(module_item) %>"
             data-publish-title="<%= module_item && module_item.title ? module_item.title : '' %>"
@@ -461,7 +467,7 @@
           <span class="ig-type-icon" aria-hidden="true" style="display: inline-block; max-width: 1.75rem; font-size: 1.125rem; padding-left: <%= left_padding %>">
             <i class='icon-arrow-nest'></i>
           </span>
-          <% status = checkpoint.submission_for_student(@current_user)&.submission_status %>
+          <% status = checkpoint.try(:submission_for_student, @current_user).try(:submission_status) %>
           <% if status && [:submitted, :resubmitted].include?(status) %>
             <span class="ig-type-icon" aria-hidden="true" style="display: inline-block; max-width: 1rem; font-size: 1.125rem;">
               <i class='icon-complete'></i>

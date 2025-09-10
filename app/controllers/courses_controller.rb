@@ -356,6 +356,7 @@ class CoursesController < ApplicationController
   include WebZipExportHelper
   include CoursesHelper
   include NewQuizzesFeaturesHelper
+  include ObserverModuleInfo
   include ObserverEnrollmentsHelper
   include DefaultDueTimeHelper
 
@@ -367,7 +368,8 @@ class CoursesController < ApplicationController
   before_action :check_horizon_redirect, only: [:show]
 
   include HorizonMode
-  before_action :load_canvas_career, only: [:show, :settings]
+
+  before_action :load_canvas_career, only: %i[settings index]
 
   include Api::V1::Course
   include Api::V1::Progress
@@ -607,6 +609,8 @@ class CoursesController < ApplicationController
         [e.course.enrollment_term.default_term? ? 1 : 0, e.course.enrollment_term.name]
       when "enrolled_as"
         e.readable_role_name
+      when "accessibility"
+        [e.course.exceeds_accessibility_scan_limit? ? 1 : 0, accessibility_issues_count(e.course)]
       else
         if type == "past"
           [e.course.published? ? 0 : 1, Canvas::ICU.collation_key(e.long_name)]
@@ -848,6 +852,10 @@ class CoursesController < ApplicationController
   # @argument enroll_me [Boolean]
   #   Set to true to enroll the current user as the teacher.
   #
+  # @argument skip_course_template [Boolean]
+  #   If this option is set to true, the template of the account will not be applied to this course
+  #   It means copy_from_course_template will not be executed. This option is thought for a course copy.
+  #
   # @argument course[default_view]  [String, "feed"|"wiki"|"modules"|"syllabus"|"assignments"]
   #   The type of page that users will see when they first visit the course
   #   * 'feed' Recent Activity Dashboard
@@ -947,6 +955,7 @@ class CoursesController < ApplicationController
       end
 
       @course ||= (@sub_account || @account).courses.build(params_for_create)
+      @course.saving_user = @current_user
 
       if can_manage_sis
         @course.sis_source_id = sis_course_id
@@ -964,10 +973,15 @@ class CoursesController < ApplicationController
       changes = changed_settings(@course.changes, @course.settings)
 
       respond_to do |format|
-        if @course.save
-          if @course.root_account.feature_enabled?(:disable_file_verifiers_in_public_syllabus)
-            UserContent.associate_attachments_to_rce_object(@course.syllabus_body, @course, "syllabus_body", @current_user)
-          end
+        success = if value_to_boolean(params[:skip_course_template])
+                    Course.suspend_callbacks(:copy_from_course_template) do
+                      @course.save
+                    end
+                  else
+                    @course.save
+                  end
+
+        if success
           Auditors::Course.record_created(@course, @current_user, changes, source: (api_request? ? :api : :manual))
           @course.enroll_user(@current_user, "TeacherEnrollment", enrollment_state: "active") if params[:enroll_me].to_s == "true"
           @course.require_assignment_group
@@ -1035,7 +1049,7 @@ class CoursesController < ApplicationController
   # Upload a file to the course.
   #
   # This API endpoint is the first step in uploading a file to a course.
-  # See the {file:file_uploads.html File Upload Documentation} for details on
+  # See the {file:file.file_uploads.html File Upload Documentation} for details on
   # the file upload workflow.
   #
   # Only those with the "Manage Files" permission on a course can upload files
@@ -1148,7 +1162,7 @@ class CoursesController < ApplicationController
         # backcompat limit param
         params[:per_page] ||= params[:limit]
 
-        search_params = params.slice(:search_term, :enrollment_role, :enrollment_role_id, :enrollment_type, :enrollment_state, :sort)
+        search_params = params.slice(:search_term, :enrollment_role, :enrollment_role_id, :enrollment_type, :enrollment_state, :sort, :differentiation_tag_id)
         include_inactive = @context.grants_right?(@current_user, session, :read_as_admin) && value_to_boolean(params[:include_inactive])
 
         search_params[:include_inactive_enrollments] = true if include_inactive
@@ -1217,6 +1231,10 @@ class CoursesController < ApplicationController
                              else
                                enrollment_scope.active_or_pending
                              end
+
+          enrollment_types = UserSearch.validate_enrollment_types(Array(search_params[:enrollment_type])) if search_params[:enrollment_type].present?
+
+          enrollment_scope = enrollment_scope.where(type: enrollment_types) if enrollment_types.present?
           enrollments_by_user = enrollment_scope.group_by(&:user_id)
         else
           confirmed_user_ids = @context.enrollments.where.not(workflow_state: %w[invited creation_pending rejected])
@@ -1348,6 +1366,7 @@ class CoursesController < ApplicationController
   end
 
   include Api::V1::PreviewHtml
+
   # @API Preview processed html
   #
   # Preview html content processed for this course
@@ -1371,6 +1390,7 @@ class CoursesController < ApplicationController
   end
 
   include Api::V1::StreamItem
+
   # @API Course activity stream
   # Returns the current user's course-specific activity stream, paginated.
   #
@@ -1396,6 +1416,7 @@ class CoursesController < ApplicationController
   end
 
   include Api::V1::TodoItem
+
   # @API Course TODO items
   # Returns the current user's course-specific todo items.
   #
@@ -1578,7 +1599,8 @@ class CoursesController < ApplicationController
 
       js_permissions = {
         can_manage_courses: @context.account.grants_right?(@current_user, session, :manage_courses_admin),
-        manage_grading_schemes: @context.grants_right?(@current_user, session, :manage_grades),
+        manage_grading_schemes: @context.grants_right?(@current_user, session, :manage_grading_schemes),
+        set_grading_scheme: @context.grants_right?(@current_user, session, :set_grading_scheme),
         manage_students: @context.grants_right?(@current_user, session, :manage_students),
         manage_account_settings: @context.account.grants_right?(@current_user, session, :manage_account_settings),
         manage_feature_flags: @context.grants_right?(@current_user, session, :manage_feature_flags),
@@ -1903,7 +1925,15 @@ class CoursesController < ApplicationController
     if params[:reject]
       reject_enrollment(@pending_enrollment)
     elsif params[:accept]
-      accept_enrollment(@pending_enrollment)
+      if params[:action] == "show"
+        # If a user has invites to multiple sections in a course, accept all of them
+        Enrollment.invited_by_date.where(
+          user_id: @pending_enrollment.user_id,
+          course_id: @pending_enrollment.course_id
+        ).find_each { |e| accept_enrollment(e) }
+      else
+        accept_enrollment(@pending_enrollment)
+      end
     else
       redirect_to course_url(@context.id)
     end
@@ -2235,10 +2265,8 @@ class CoursesController < ApplicationController
 
       @context ||= api_find(Course.active, params[:id])
 
-      if @context.horizon_course? && !request.path.include?("/modules") && params[:invitation].blank?
-        redirect_to course_context_modules_path(@context.id)
-        return
-      end
+      # can't run in before_action because it needs @context
+      return if load_canvas_career
 
       assign_localizer
       if request.xhr?
@@ -2269,14 +2297,19 @@ class CoursesController < ApplicationController
           @context_enrollment.user = @current_user
           @course_notifications_enabled = NotificationPolicyOverride.enabled_for(@current_user, @context)
         end
+
+        @accessibility_scan_enabled =
+          @context.root_account.enable_content_a11y_checker? ? !@context.exceeds_accessibility_scan_limit? : false
       end
 
       return if check_for_xlist
 
       @unauthorized_message = t("unauthorized.invalid_link", "The enrollment link you used appears to no longer be valid.  Please contact the course instructor and make sure you're still correctly enrolled.") if params[:invitation]
       GuardRail.activate(:primary) do
-        claim_course if session[:claim_course_uuid] || params[:verification]
-        @context.claim if @context.created?
+        Course.process_as_sis do
+          claim_course if session[:claim_course_uuid] || params[:verification]
+          @context.claim if @context.created?
+        end
       end
       return if check_enrollment
 
@@ -2343,6 +2376,19 @@ class CoursesController < ApplicationController
         end
 
         return render_course_notification_settings if params[:view] == "notifications"
+
+        # Differentiation Tag Converter Message
+        if @context.is_a?(Course) && !@context.account.allow_assign_to_differentiation_tags? && @context.grants_any_right?(@current_user, session, *RoleOverride::GRANULAR_MANAGE_TAGS_PERMISSIONS)
+          tag_overrides = AssignmentOverride.active.joins(:group).where(groups: { context: @context, non_collaborative: true })
+          if tag_overrides.any?
+            @display_tag_converter_message = true
+
+            active_tag_conversion_job = @context.progresses.where(tag: DifferentiationTag::DELAYED_JOB_TAG, workflow_state: ["queued", "running"]).first
+            if active_tag_conversion_job
+              js_env(ACTIVE_TAG_CONVERSION_JOB: true)
+            end
+          end
+        end
 
         @contexts = [@context]
         case @course_home_view
@@ -2421,7 +2467,7 @@ class CoursesController < ApplicationController
           js_bundle :wiki_page_show
           css_bundle :wiki_page, :tinymce
         when "modules"
-          if (@context.grants_right?(@current_user, session, :read_as_admin) && @context.root_account.feature_enabled?(:modules_page_rewrite)) || (@is_student && @context.feature_enabled?(:modules_page_rewrite_student_view))
+          if @context.use_modules_rewrite_view?(@current_user, session)
             # Load new modules page assets
             context_modules_header_props = {
               title: t("Modules"),
@@ -2435,13 +2481,6 @@ class CoursesController < ApplicationController
                 runningProgressId: @progress&.id,
                 disabled: @modules.empty?,
                 visible: @context.grants_right?(@current_user, session, :manage_course_content_edit),
-              },
-              expandCollapseAll: {
-                label: t("Collapse All"),
-                dataUrl: context_url(@context, :context_url) + "/collapse_all_modules",
-                dataExpand: false,
-                ariaExpanded: false,
-                ariaLabel: t("Collapse All Modules"),
               },
               addModule: {
                 label: t("Add Module"),
@@ -2472,14 +2511,20 @@ class CoursesController < ApplicationController
               canAdd: @can_add,
               canEdit: @can_edit,
               canDelete: @can_delete,
+              canView: @can_view,
               canViewUnpublished: @can_view_unpublished,
               canDirectShare: can_do(@context, @current_user, :direct_share),
-              readAsAdmin: @context.grants_right?(@current_user, session, :read_as_admin)
+              readAsAdmin: @context.grants_right?(@current_user, session, :read_as_admin),
+              canManageSpeedGrader: @context.allows_speed_grader? && @context.grants_any_right?(@current_user, :manage_grades, :view_all_grades)
             }
 
+            modules_observer_info = observer_module_info
+
             js_env(MODULES_PERMISSIONS: modules_permissions)
+            js_env(MODULES_OBSERVER_INFO: modules_observer_info)
 
             js_bundle :context_modules_v2
+            css_bundle :content_next, :context_modules2, :context_modules_v2
           else
             @progress = Progress.find_by(
               context: @context,
@@ -2763,7 +2808,7 @@ class CoursesController < ApplicationController
       student = nil
       student = @context.students.find(params[:student_id]) if params[:student_id] != "none"
       # this is used for linking and un-linking enrollments
-      enrollment.associated_user_id = student ? student.id : nil
+      enrollment.associated_user_id = student&.id
       enrollment.save!
       render json: enrollment.as_json(methods: :associated_user_name)
     end
@@ -2915,7 +2960,7 @@ class CoursesController < ApplicationController
   # editable through this endpoint will be "syllabus_body"
   #
   # If an account has set prevent_course_availability_editing_by_teachers, a teacher cannot change
-  # course[start_at], course[conclude_at], or course[restrict_enrollments_to_course_dates] here.
+  # +course[start_at]+, +course[conclude_at]+, or +course[restrict_enrollments_to_course_dates]+ here.
   #
   # @argument course[account_id] [Integer]
   #   The unique ID of the account to move the course to.
@@ -3196,7 +3241,10 @@ class CoursesController < ApplicationController
       end
 
       account_id = params[:course].delete :account_id
-      if account_id && @course.account.grants_right?(@current_user, session, :manage_courses_admin)
+      sticky_account_id = params.key?(:override_sis_stickiness) &&
+                          !value_to_boolean(params[:override_sis_stickiness]) &&
+                          @course.stuck_sis_fields.include?(:account_id)
+      if account_id && !sticky_account_id && @course.account.grants_right?(@current_user, session, :manage_courses_admin)
         account = api_find(Account, account_id)
         if account && account != @course.account && account.grants_right?(@current_user, session, :manage_courses_admin)
           @course.account = account
@@ -3264,6 +3312,11 @@ class CoursesController < ApplicationController
          @course.root_account.settings[:prevent_course_renaming_by_teachers]
         params_for_update.delete :name
         params_for_update.delete :course_code
+      end
+      if !@course.account.grants_right?(@current_user, session, :manage_courses_admin) &&
+         @course.root_account.settings[:restrict_grading_scheme_editing_to_admins]
+        params_for_update.delete :grading_standard_enabled
+        params_for_update.delete :grading_standard_id
       end
       params[:course][:sis_source_id] = params[:course].delete(:sis_course_id) if api_request?
       if (sis_id = params[:course].delete(:sis_source_id)) &&
@@ -3342,6 +3395,15 @@ class CoursesController < ApplicationController
       if @course.enrollment_term && !restrict_enrollments_to_course_dates
         params_for_update[:start_at] = nil if @course.unpublished?
         params_for_update[:conclude_at] = nil
+      end
+      can_change_csp = @course.account.grants_right?(@current_user, session, :manage_courses_admin)
+      disable_csp = params_for_update.delete(:disable_csp)
+      if can_change_csp && !disable_csp.nil?
+        if value_to_boolean(disable_csp)
+          @course.disable_csp!
+        elsif !@course.csp_inherited?
+          @course.inherit_csp!
+        end
       end
 
       @default_wiki_editing_roles_was = @course.default_wiki_editing_roles || "teachers"
@@ -3438,15 +3500,13 @@ class CoursesController < ApplicationController
       disable_conditional_release if changes[:conditional_release]&.last == false
 
       @course.delay_if_production(priority: Delayed::LOW_PRIORITY).touch_content_if_public_visibility_changed(changes)
+      @course.saving_user = @current_user
 
       if @course.errors.none? && @course.save
         Auditors::Course.record_updated(@course, @current_user, changes, source: logging_source)
         @current_user.touch
         if params[:update_default_pages]
           @course.wiki.update_default_wiki_page_roles(@course.default_wiki_editing_roles, @default_wiki_editing_roles_was)
-        end
-        if @course.root_account.feature_enabled?(:disable_file_verifiers_in_public_syllabus)
-          UserContent.associate_attachments_to_rce_object(@course.syllabus_body, @course, "syllabus_body", @current_user)
         end
         # Sync homeroom enrollments and participation if enabled and course isn't a SIS import
         if @course.can_sync_with_homeroom?
@@ -3769,7 +3829,7 @@ class CoursesController < ApplicationController
   #
   # @argument permissions[] [String]
   #   List of permissions to check against the authenticated user.
-  #   Permission names are documented in the {api:RoleOverridesController#add_role Create a role} endpoint.
+  #   Permission names are documented in the {api:RoleOverridesController#manageable_permissions List assignable permissions} endpoint.
   #
   # @example_request
   #     curl https://<canvas>/api/v1/courses/<course_id>/permissions \
@@ -4012,6 +4072,130 @@ class CoursesController < ApplicationController
     end
   end
 
+  def youtube_migration
+    get_context
+
+    unless @context.feature_enabled?(:youtube_migration)
+      return render status: :not_found, template: "shared/errors/404_message"
+    end
+
+    return unless authorized_action(@context, @current_user, RoleOverride::GRANULAR_MANAGE_COURSE_CONTENT_PERMISSIONS)
+
+    js_env(COURSE_ID: @context.id)
+    js_bundle :youtube_migration
+
+    render html: "", layout: true
+  end
+
+  def youtube_migration_scan
+    get_context
+
+    unless @context.feature_enabled?(:youtube_migration)
+      return render status: :not_found, template: "shared/errors/404_message"
+    end
+
+    return unless authorized_action(@context, @current_user, RoleOverride::GRANULAR_MANAGE_COURSE_CONTENT_PERMISSIONS)
+
+    progress = YoutubeMigrationService.last_youtube_embed_scan_progress_by_course(@context)
+
+    unless progress
+      render json: { id: nil, workflow_state: nil, resources: [], total_count: 0, page: 1, per_page: 25, total_pages: 0 }, status: :ok
+      return
+    end
+
+    page = params[:page]&.to_i || 1
+    per_page = params[:per_page]&.to_i || 25
+
+    page = [page, 1].max
+    per_page = [per_page, 1].max.clamp(1, 100) # Limit per_page to max 100
+    all_resources = progress.results&.dig(:resources)&.values || []
+    total_count = progress.results&.dig(:total_count) || 0
+    total_pages = (all_resources.length.to_f / per_page).ceil
+
+    # Calculate pagination
+    start_index = (page - 1) * per_page
+    end_index = start_index + per_page - 1
+    paginated_resources = all_resources[start_index..end_index] || []
+
+    json = {
+      id: progress.id,
+      workflow_state: progress.workflow_state,
+      resources: paginated_resources,
+      total_count:,
+      page:,
+      per_page:,
+      total_pages:
+    }
+
+    render json:, status: :ok
+  end
+
+  def start_youtube_migration_scan
+    get_context
+
+    unless @context.feature_enabled?(:youtube_migration)
+      return render status: :not_found, template: "shared/errors/404_message"
+    end
+
+    return unless authorized_action(@context, @current_user, RoleOverride::GRANULAR_MANAGE_COURSE_CONTENT_PERMISSIONS)
+
+    progress = YoutubeMigrationService.queue_scan_course_for_embeds(@context)
+
+    render json: { id: progress.id, workflow_state: progress.workflow_state, resources: [], total_count: 0 }, status: :ok
+  end
+
+  def start_youtube_migration_convert
+    get_context
+
+    unless @context.feature_enabled?(:youtube_migration)
+      return render status: :not_found, template: "shared/errors/404_message"
+    end
+
+    return unless authorized_action(@context, @current_user, RoleOverride::GRANULAR_MANAGE_COURSE_CONTENT_PERMISSIONS)
+
+    embed = params.require(:embed).permit(:width, :height, :field, :id, :path, :resource_type, :src, :resource_group_key).to_h.with_indifferent_access
+    embed[:id] = embed[:id].to_i
+    embed[:field] = embed[:field].to_sym
+    scan_id = params.require(:scan_id)
+
+    service = YoutubeMigrationService.new(@context)
+    progress = service.convert_embed(scan_id, embed, user_uuid: @current_user.uuid)
+
+    render json: { id: progress.id }, status: :ok
+  end
+
+  def youtube_migration_conversion_status
+    get_context
+
+    unless @context.feature_enabled?(:youtube_migration)
+      return render status: :not_found, template: "shared/errors/404_message"
+    end
+
+    return unless authorized_action(@context, @current_user, RoleOverride::GRANULAR_MANAGE_COURSE_CONTENT_PERMISSIONS)
+
+    resource_type = params[:resource_type]
+    resource_id = params[:resource_id]
+
+    if resource_type.present? && resource_id.present?
+      resource_key = YoutubeMigrationService.generate_resource_key(resource_type, resource_id)
+      progresses = Progress.where(tag: "youtube_embed_convert", context: @context, message: resource_key)
+                           .is_pending
+                           .select(:id, :workflow_state, :results)
+
+      active_conversions = progresses.map do |progress|
+        {
+          id: progress.id,
+          workflow_state: progress.workflow_state,
+          original_embed: progress.results&.with_indifferent_access&.dig("original_embed")
+        }
+      end
+    else
+      active_conversions = []
+    end
+
+    render json: { conversions: active_conversions }, status: :ok
+  end
+
   def start_link_validation
     get_context
     return unless authorized_action(@context, @current_user, RoleOverride::GRANULAR_MANAGE_COURSE_CONTENT_PERMISSIONS)
@@ -4251,11 +4435,18 @@ class CoursesController < ApplicationController
        @context.open_enrollment &&
        (!@context_enrollment || !@context_enrollment.active?)
       :enroll
-    elsif @context_enrollment&.self_enrolled && @context_enrollment&.active?
+    elsif @context_enrollment&.self_enrolled && @context_enrollment.active?
       :unenroll
     end
   end
   helper_method :visible_self_enrollment_option
+
+  def accessibility_issues_count(course)
+    return 0 if course.exceeds_accessibility_scan_limit?
+
+    AccessibilityIssue.active.where(course:).count
+  end
+  helper_method :accessibility_issues_count
 
   private
 
@@ -4352,7 +4543,8 @@ class CoursesController < ApplicationController
       :default_due_time,
       :conditional_release,
       :post_manually,
-      :horizon_course
+      :horizon_course,
+      :disable_csp
     )
   end
 

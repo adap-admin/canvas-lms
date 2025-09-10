@@ -36,8 +36,10 @@ class WikiPage < ActiveRecord::Base
   include LockedFor
   include HtmlTextHelper
   include DatesOverridable
+  include Accessibility::Scannable
 
   include MasterCourses::Restrictor
+
   restrict_columns :content, [:body, :title]
   restrict_columns :settings, [:editing_roles, :url]
   restrict_assignment_columns
@@ -45,6 +47,7 @@ class WikiPage < ActiveRecord::Base
   restrict_columns :availability_dates, [:publish_at]
 
   include SmartSearchable
+
   use_smart_search title_column: :title,
                    body_column: :body,
                    index_scope: ->(course) { course.wiki_pages.not_deleted },
@@ -63,6 +66,7 @@ class WikiPage < ActiveRecord::Base
   has_one :master_content_tag, class_name: "MasterCourses::MasterContentTag", inverse_of: :wiki_page
   has_one :block_editor, as: :context, dependent: :destroy
   has_one :estimated_duration, dependent: :destroy, inverse_of: :wiki_page
+  has_many :attachment_associations, as: :context, inverse_of: :context
 
   accepts_nested_attributes_for :block_editor, allow_destroy: true
   accepts_nested_attributes_for :estimated_duration, allow_destroy: true
@@ -125,6 +129,12 @@ class WikiPage < ActiveRecord::Base
 
   TITLE_LENGTH = 255
   SIMPLY_VERSIONED_EXCLUDE_FIELDS = %i[workflow_state editing_roles notify_of_update].freeze
+
+  include LinkedAttachmentHandler
+
+  def self.html_fields
+    %w[body]
+  end
 
   def ensure_wiki_and_context
     self.wiki_id ||= context.wiki_id || context.wiki.id
@@ -305,8 +315,8 @@ class WikiPage < ActiveRecord::Base
 
   def set_revised_at
     self.revised_at ||= Time.zone.now
-    self.revised_at = Time.zone.now if body_changed? || title_changed?
-    @page_changed = body_changed? || title_changed?
+    self.revised_at = Time.zone.now if body_changed? || title_changed? || workflow_state_changed?
+    @page_changed = body_changed? || title_changed? || workflow_state_changed?
     true
   end
 
@@ -488,15 +498,32 @@ class WikiPage < ActiveRecord::Base
   end
 
   def participants
-    res = []
-    if context&.available?
-      res += if active?
-               context.participants(by_date: true)
-             else
-               context.participating_admins
-             end
-    end
-    res.flatten.uniq
+    return [] unless context&.available?
+    return context.participating_admins unless active?
+
+    has_selective_release = context.is_a?(Course) &&
+                            (only_visible_to_overrides || (assignment_id && assignment&.only_visible_to_overrides))
+    return context.participants(by_date: true) unless has_selective_release
+
+    res = context.participating_admins
+    all_students = context.participating_students_by_date
+    all_student_ids = all_students.pluck(:id)
+    visible_student_ids = if assignment_id
+                            AssignmentVisibility::AssignmentVisibilityService.assignments_visible_to_students(
+                              assignment_ids: assignment_id,
+                              course_ids: context.id,
+                              user_ids: all_student_ids
+                            ).map(&:user_id).uniq
+                          else
+                            WikiPageVisibility::WikiPageVisibilityService.wiki_pages_visible_to_students(
+                              course_ids: context.id,
+                              user_ids: all_student_ids,
+                              wiki_page_ids: id
+                            ).map(&:user_id).uniq
+                          end
+
+    res += all_students.where(id: visible_student_ids) if visible_student_ids.any?
+    res.uniq
   end
 
   def get_potentially_conflicting_titles(title_base)
@@ -610,6 +637,7 @@ class WikiPage < ActiveRecord::Base
                             body:,
                             workflow_state: "unpublished",
                             user_id:,
+                            saving_user: opts[:user],
                             protected_editing:,
                             editing_roles:,
                             todo_date:,
@@ -623,7 +651,8 @@ class WikiPage < ActiveRecord::Base
     if assignment && opts_with_default[:duplicate_assignment]
       result.assignment = assignment.duplicate({
                                                  duplicate_wiki_page: false,
-                                                 copy_title: result.title
+                                                 copy_title: result.title,
+                                                 user: opts[:user]
                                                })
     end
 
@@ -688,10 +717,9 @@ class WikiPage < ActiveRecord::Base
     no_assignment_page_visibilities = without_assignment_in_course(opts[:course_id])
 
     visible_wiki_pages = WikiPageVisibility::WikiPageVisibilityService.wiki_pages_visible_to_students(course_ids: opts[:course_id], user_ids: opts[:user_id])
-    visible_wiki_page_ids = visible_wiki_pages.map { |visibility| [visibility.wiki_page_id, visibility.user_id] }
-    no_assignment_page_visibilities = no_assignment_page_visibilities
-                                      .where(id: visible_wiki_page_ids.map(&:first))
-                                      .pluck(:id).group_by { |id| visible_wiki_page_ids.find { |visibility| visibility.first == id }.last }
+    visible_wiki_pages = visible_wiki_pages.select { |v| no_assignment_page_visibilities.pluck(:id).include?(v.wiki_page_id) }
+    no_assignment_page_visibilities = visible_wiki_pages.group_by(&:user_id)
+                                                        .transform_values { |visibilities| visibilities.map(&:wiki_page_id) }
 
     opts[:user_id].index_with do |user_id|
       page_ids_with_assignment = (assignment_page_visibilities[user_id] || []).map { |page_id, _| page_id }

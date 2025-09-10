@@ -36,7 +36,9 @@ RSpec.describe Mutations::UpdateDiscussionTopicParticipant do
     discussion_topic_id: nil,
     sort: nil,
     expanded: nil,
-    summary_enabled: nil
+    summary_enabled: nil,
+    has_unread_pinned_entry: nil,
+    show_pinned_entries: nil
   )
     <<~GQL
       mutation {
@@ -44,6 +46,8 @@ RSpec.describe Mutations::UpdateDiscussionTopicParticipant do
           discussionTopicId: "#{discussion_topic_id}"
           #{"sortOrder: #{sort}" unless sort.nil?}
           #{"expanded: #{expanded}" unless expanded.nil?}
+          #{"hasUnreadPinnedEntry: #{has_unread_pinned_entry}" unless has_unread_pinned_entry.nil?}
+          #{"showPinnedEntries: #{show_pinned_entries}" unless show_pinned_entries.nil?}
           #{"summaryEnabled: #{summary_enabled}" unless summary_enabled.nil?}
         }) {
           discussionTopic {
@@ -52,6 +56,8 @@ RSpec.describe Mutations::UpdateDiscussionTopicParticipant do
               sortOrder
               expanded
               summaryEnabled
+              hasUnreadPinnedEntry
+              showPinnedEntries
              }
           }
           errors {
@@ -86,20 +92,11 @@ RSpec.describe Mutations::UpdateDiscussionTopicParticipant do
   end
 
   it "does not update when discussion topic default sort order locked is true" do
-    Account.site_admin.enable_feature!(:discussion_default_sort)
     expect(discussion_type.resolve(:sortOrder)).to eq("desc")
     @topic.update!(sort_order_locked: true)
     result = run_mutation(discussion_topic_id: @topic.id, sort: :asc)
     # it did not update
     expect(result[:data][:updateDiscussionTopicParticipant][:discussionTopic][:participant][:sortOrder]).to eq("desc")
-  end
-
-  it "does update when discussion_default_sort flag is off" do
-    Account.site_admin.disable_feature!(:discussion_default_sort)
-    expect(discussion_type.resolve(:sortOrder)).to eq("desc")
-    result = run_mutation(discussion_topic_id: @topic.id, sort: :asc)
-    # it did update
-    expect(result[:data][:updateDiscussionTopicParticipant][:discussionTopic][:participant][:sortOrder]).to eq("asc")
   end
 
   it "updates a discussion topic participant's expanded" do
@@ -114,7 +111,6 @@ RSpec.describe Mutations::UpdateDiscussionTopicParticipant do
   end
 
   it "does not update when discussion topic default expand locked is true" do
-    Account.site_admin.enable_feature!(:discussion_default_expand)
     expect(discussion_type.resolve(:expanded)).to be(false)
     @topic.update!(expanded: true)
     @topic.update!(expanded_locked: true)
@@ -123,22 +119,27 @@ RSpec.describe Mutations::UpdateDiscussionTopicParticipant do
     expect(result[:data][:updateDiscussionTopicParticipant][:discussionTopic][:participant][:expanded]).to be true
   end
 
-  it "does update when discussion_default_expand flag is off" do
-    Account.site_admin.disable_feature!(:discussion_default_expand)
-    expect(discussion_type.resolve(:expanded)).to be(false)
-    result = run_mutation(discussion_topic_id: @topic.id, expanded: true)
-    # it did update
-    expect(result[:data][:updateDiscussionTopicParticipant][:discussionTopic][:participant][:expanded]).to be true
-  end
-
   it "updates a discussion topic participant's summary enabled" do
     # false by default
 
     result = run_mutation(discussion_topic_id: @topic.id, summary_enabled: true)
-    p result
     expect(result[:data][:updateDiscussionTopicParticipant][:discussionTopic][:participant][:summaryEnabled]).to be true
 
     result = run_mutation(discussion_topic_id: @topic.id, summary_enabled: false)
     expect(result[:data][:updateDiscussionTopicParticipant][:discussionTopic][:participant][:summaryEnabled]).to be false
+  end
+
+  it "updates has_unread_pinned_entry" do
+    result = run_mutation(discussion_topic_id: @topic.id, has_unread_pinned_entry: true)
+    expect(result[:data][:updateDiscussionTopicParticipant][:discussionTopic][:participant][:hasUnreadPinnedEntry]).to be(true)
+    result = run_mutation(discussion_topic_id: @topic.id, has_unread_pinned_entry: false)
+    expect(result[:data][:updateDiscussionTopicParticipant][:discussionTopic][:participant][:hasUnreadPinnedEntry]).to be(false)
+  end
+
+  it "updates show_pinned_entries" do
+    result = run_mutation(discussion_topic_id: @topic.id, show_pinned_entries: false)
+    expect(result[:data][:updateDiscussionTopicParticipant][:discussionTopic][:participant][:showPinnedEntries]).to be(false)
+    result = run_mutation(discussion_topic_id: @topic.id, show_pinned_entries: true)
+    expect(result[:data][:updateDiscussionTopicParticipant][:discussionTopic][:participant][:showPinnedEntries]).to be(true)
   end
 end

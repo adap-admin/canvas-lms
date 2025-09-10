@@ -42,18 +42,20 @@ class GradeService
 
     Here is the output schema:
     ```
-    {"properties": {"rubric_category": {"title": "Rubric Category", "description": "The name of the rubric category for which the criterion is selected", "type": "string"}, "reasoning": {"title": "Reasoning", "description": "A concise but descriptive two sentence explanation of how you arrived at the awarded score, including reference to the threshold criteria that were met.", "type": "string"}, "criterion": {"title": "Criterion", "description": "The specific rubric criterion (i.e., the highest threshold met) that best fits your evaluation.", "type": "string"}}, "required": ["rubric_category", "reasoning", "criterion"]}
+    {"properties": {"rubric_category": {"title": "Rubric Category", "description": "The name of the rubric category for which the criterion is selected", "type": "string"}, "reasoning": {"title": "Reasoning", "description": "A concise but descriptive explanation of why a criterion best suits the essay. You must justify your reasoning using text snippet from the essay and mention the threshold criterion that was met.", "type": "string"}, "criterion": {"title": "Criterion", "description": "The specific rubric criterion (i.e., the highest threshold met) that best fits your evaluation.", "type": "string"}}, "required": ["rubric_category", "reasoning", "criterion"]}
     ```
     For each rubric category, select the most appropriate criterion that matches the essay.
+    Provide reasoning for why the criterion is appropriate and include a text snippet from the essay to back it up.
     Your response must contain ONLY the JSON array - no additional text, explanations, or formatting. Any non-JSON content will cause parsing errors.
     </INSTRUCTIONS>
   TEXT
 
-  def initialize(assignment:, essay:, rubric:, root_account_uuid:)
+  def initialize(assignment:, essay:, rubric:, root_account_uuid:, current_user:)
     @assignment = assignment.to_s
     @essay = essay.to_s
     @rubric = rubric
     @root_account_uuid = root_account_uuid
+    @current_user = current_user
     @rubric_prompt_format = self.class.normalize_rubric_for_prompt(@rubric)
   end
 
@@ -72,9 +74,11 @@ class GradeService
         prompt:,
         model: "anthropic.claude-3-haiku-20240307-v1:0",
         feature_slug: "grading-assistance",
-        root_account_uuid: @root_account_uuid
-      )
-      body = JSON.parse(response)
+        root_account_uuid: @root_account_uuid,
+        current_user: @current_user
+      ).response
+
+      body = safe_parse_json_array(response)
       parsed_result = filter_repeating_keys(body)
 
       map_criteria_ids_to_grades(parsed_result, @rubric)
@@ -146,15 +150,17 @@ class GradeService
   end
 
   def map_criteria_ids_to_grades(grader_response_array, rubric_data)
-    grader_response_array.map do |item|
+    grader_response_array.filter_map do |item|
       rubric_category = item["rubric_category"]
       selected_description = item["criterion"]
 
       criterion_data = rubric_data.find { |c| c[:description] == rubric_category }
-      raise CedarAIGraderError, "Cedar GraphQL error: Missing Rubric Category '#{rubric_category}'" unless criterion_data
+      next unless criterion_data
 
-      matched_rating = (criterion_data[:ratings] || []).find { |r| r[:long_description] == selected_description }
-      raise CedarAIGraderError, "Cedar GraphQL error: Missing Criterion '#{selected_description}' from Rubric Category '#{rubric_category}'" unless matched_rating
+      matched_rating = (criterion_data[:ratings] || []).find do |r|
+        TextNormalizerHelper.normalize(r[:long_description]) == TextNormalizerHelper.normalize(selected_description)
+      end
+      next unless matched_rating
 
       {
         "id" => criterion_data[:id],
@@ -178,5 +184,22 @@ class GradeService
       .gsub("{{assignment}}", @assignment.encode(xml: :text))
       .gsub("{{essay}}", @essay.encode(xml: :text))
       .gsub("{{rubric}}", @rubric_prompt_format.to_json)
+  end
+
+  def safe_parse_json_array(response)
+    return [] if response.blank?
+
+    begin
+      parsed = JSON.parse(response)
+      return parsed.is_a?(Array) ? parsed : []
+    rescue JSON::ParserError
+      if response.include?("[") && response.include?("]")
+        json_like = response[response.index("["), response.rindex("]") - response.index("[") + 1]
+        parsed = JSON.parse(json_like)
+        return parsed.is_a?(Array) ? parsed : []
+      end
+    end
+
+    raise CedarAIGraderError, "Invalid JSON response: could not extract valid JSON array"
   end
 end

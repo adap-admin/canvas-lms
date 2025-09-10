@@ -40,6 +40,17 @@ class CalendarEvent < ActiveRecord::Base
   copy_authorized_links(:description) { [effective_context, nil] }
 
   include Workflow
+  include LinkedAttachmentHandler
+
+  def self.html_fields
+    %w[description]
+  end
+
+  def update_attachment_associations
+    return if series_uuid.present? && !series_head
+
+    super
+  end
 
   PERMITTED_ATTRIBUTES = %i[title
                             description
@@ -70,6 +81,7 @@ class CalendarEvent < ActiveRecord::Base
   has_many :child_events, -> { where.not(workflow_state: "deleted") }, class_name: "CalendarEvent", foreign_key: :parent_calendar_event_id, inverse_of: :parent_event
   belongs_to :web_conference, autosave: true
   belongs_to :root_account, class_name: "Account"
+  has_many :attachment_associations, as: :context, inverse_of: :context
 
   validates :context, :workflow_state, presence: true
   validates_associated :context, if: ->(record) { record.validate_context }
@@ -127,11 +139,13 @@ class CalendarEvent < ActiveRecord::Base
     @child_event_data.each do |data|
       if (event = current_events.delete(data[:context_code])&.first)
         event.updating_user = @updating_user
+        event.saving_user = @updating_user
         event.update(start_at: data[:start_at], end_at: data[:end_at])
       else
         context = @child_event_contexts[data[:context_code]][0]
         event = child_events.build(start_at: data[:start_at], end_at: data[:end_at])
         event.updating_user = @updating_user
+        event.saving_user = @updating_user
         event.context = context
         event.skip_sync_parent_event = true
         event.save
@@ -244,6 +258,7 @@ class CalendarEvent < ActiveRecord::Base
 
   scope :with_important_dates, -> { where(important_dates: true) }
   scope :with_blackout_date, -> { where(blackout_date: true) }
+  scope :valid_ranges, -> { where.not(start_at: nil).where.not(end_at: nil) }
 
   def validate_context!
     @validate_context = true
@@ -445,8 +460,10 @@ class CalendarEvent < ActiveRecord::Base
         appointment_group.save!
       end
       if parent_event && parent_event.child_events.empty?
-        parent_event.workflow_state = parent_event.locked? ? "active" : "deleted"
-        parent_event.save!
+        parent_event.class.suspend_callbacks(:update_attachment_associations) do
+          parent_event.workflow_state = parent_event.locked? ? "active" : "deleted"
+          parent_event.save!
+        end
       end
     end
     true
@@ -546,8 +563,6 @@ class CalendarEvent < ActiveRecord::Base
       []
     end
   end
-
-  attr_reader :updating_user
 
   def updating_user=(user)
     self.user ||= user

@@ -87,6 +87,28 @@ describe GradebooksController do
         end
       end
 
+      it "includes auto_grade_result_present in submissions_json when auto grade result exists" do
+        @assignment.grade_student(@student, grade: 10, grader: @teacher)
+        allow_any_instance_of(Submission).to receive(:auto_grade_result_present?).and_return(true)
+
+        get "grade_summary", params: { course_id: @course.id, id: @student.id }
+
+        submission = assigns[:js_env][:submissions].find { |s| s[:assignment_id] == @assignment.id }
+        expect(submission).to have_key(:auto_grade_result_present)
+        expect(submission[:auto_grade_result_present]).to be true
+      end
+
+      it "includes auto_grade_result_present as false in submissions_json when no auto grade result exists" do
+        @assignment.grade_student(@student, grade: 10, grader: @teacher)
+        allow_any_instance_of(Submission).to receive(:auto_grade_result_present).and_return(false)
+
+        get "grade_summary", params: { course_id: @course.id, id: @student.id }
+
+        submission = assigns[:js_env][:submissions].find { |s| s[:assignment_id] == @assignment.id }
+        expect(submission).to have_key(:auto_grade_result_present)
+        expect(submission[:auto_grade_result_present]).to be false
+      end
+
       it "includes submission_comments of posted submissions" do
         @assignment.anonymous_peer_reviews = true
         @assignment.save!
@@ -192,6 +214,32 @@ describe GradebooksController do
                                                   })
         end
       end
+
+      describe "asset processor functionality" do
+        it "includes asset_processors in submission data" do
+          allow_any_instance_of(AssetProcessorStudentHelper).to receive(:asset_processors).and_return([{ id: 1, title: "Test Processor" }])
+          get "grade_summary", params: { course_id: @course.id, id: @student.id }
+          submission = assigns[:js_env][:submissions].find { |s| s[:assignment_id] == @assignment.id }
+          expect(submission).to have_key(:asset_processors)
+          expect(submission[:asset_processors]).to eq([{ id: 1, title: "Test Processor" }])
+        end
+
+        it "includes asset_reports in submission data" do
+          allow_any_instance_of(AssetProcessorStudentHelper).to receive(:asset_reports).and_return([{ id: 1, priority: 0 }])
+          get "grade_summary", params: { course_id: @course.id, id: @student.id }
+          submission = assigns[:js_env][:submissions].find { |s| s[:assignment_id] == @assignment.id }
+          expect(submission).to have_key(:asset_reports)
+          expect(submission[:asset_reports]).to eq([{ id: 1, priority: 0 }])
+        end
+
+        it "includes submission_type in submission data" do
+          @assignment.submit_homework(@student, submission_type: "online_text_entry", body: "test submission")
+          get "grade_summary", params: { course_id: @course.id, id: @student.id }
+          submission = assigns[:js_env][:submissions].find { |s| s[:assignment_id] == @assignment.id }
+          expect(submission).to have_key(:submission_type)
+          expect(submission[:submission_type]).to eq("online_text_entry")
+        end
+      end
     end
 
     context "when logged in as a teacher" do
@@ -245,6 +293,13 @@ describe GradebooksController do
         get :grade_summary, params: { course_id: @course.id, id: @student.id }
         assignment_id = assigns.dig(:js_env, :assignment_groups, 0, :assignments, 0, :id)
         expect(assignment_id).to eq @assignment.id
+      end
+
+      it "returns nil for asset_reports" do
+        allow_any_instance_of(AssetProcessorStudentHelper).to receive(:asset_reports).and_return([{ id: 1, priority: 0 }])
+        get "grade_summary", params: { course_id: @course.id, id: @student.id }
+        submission = assigns[:js_env][:submissions].find { |s| s[:assignment_id] == @assignment.id }
+        expect(submission[:asset_reports]).to be_nil
       end
     end
 
@@ -935,17 +990,9 @@ describe GradebooksController do
 
       describe "outcome_service_results_to_canvas" do
         it "is set to true if outcome_service_results_to_canvas feature flag is enabled" do
-          @course.enable_feature!(:outcome_service_results_to_canvas)
           get "grade_summary", params: { course_id: @course.id, id: @student.id }
           js_env = assigns[:js_env]
           expect(js_env[:outcome_service_results_to_canvas]).to be true
-        end
-
-        it "is set to false if outcome_service_results_to_canvas feature flag is disabled" do
-          @course.disable_feature!(:outcome_service_results_to_canvas)
-          get "grade_summary", params: { course_id: @course.id, id: @student.id }
-          js_env = assigns[:js_env]
-          expect(js_env[:outcome_service_results_to_canvas]).to be false
         end
       end
     end
@@ -1059,6 +1106,61 @@ describe GradebooksController do
             user_session(@teacher)
             get :show, params: { course_id: @course.id }
             expect(assigns[:js_env][:GRADEBOOK_OPTIONS][:gradebook_score_to_ungraded_progress]).to eq(@progress)
+          end
+        end
+      end
+
+      describe "performance_improvements_for_gradebook" do
+        before do
+          user_session(@teacher)
+        end
+
+        context "when feature flag is disabled" do
+          before do
+            @course.disable_feature!(:performance_improvements_for_gradebook)
+          end
+
+          it "sets performance_improvements_for_gradebook to false in js_env" do
+            get :show, params: { course_id: @course.id }
+
+            expect(Services::PlatformServiceGradebook).not_to receive(:use_graphql?)
+            expect(assigns[:js_env][:GRADEBOOK_OPTIONS][:performance_improvements_for_gradebook]).to be false
+          end
+        end
+
+        context "when feature flag is enabled" do
+          before do
+            @course.enable_feature!(:performance_improvements_for_gradebook)
+          end
+
+          context "and PlatformServiceGradebook.use_graphql? returns true" do
+            before do
+              allow(Services::PlatformServiceGradebook).to receive(:use_graphql?)
+                .with(@course.account.global_id, @course.global_id)
+                .and_return(true)
+            end
+
+            it "sets performance_improvements_for_gradebook to true in js_env" do
+              get :show, params: { course_id: @course.id }
+
+              expect(Services::PlatformServiceGradebook).not_to receive(:use_graphql?).with(@course.account.global_id, @course.global_id)
+              expect(assigns[:js_env][:GRADEBOOK_OPTIONS][:performance_improvements_for_gradebook]).to be true
+            end
+          end
+
+          context "and PlatformServiceGradebook.use_graphql? returns false" do
+            before do
+              allow(Services::PlatformServiceGradebook).to receive(:use_graphql?)
+                .with(@course.account.global_id, @course.global_id)
+                .and_return(false)
+            end
+
+            it "sets performance_improvements_for_gradebook to false in js_env" do
+              get :show, params: { course_id: @course.id }
+
+              expect(Services::PlatformServiceGradebook).not_to receive(:use_graphql?).with(@course.account.global_id, @course.global_id)
+              expect(assigns[:js_env][:GRADEBOOK_OPTIONS][:performance_improvements_for_gradebook]).to be false
+            end
           end
         end
       end
@@ -1435,6 +1537,12 @@ describe GradebooksController do
           it "includes differentiation tag categories when user has a manage tags permission" do
             get :show, params: { course_id: @course.id }
             expect(group_categories_json.pluck("id")).to contain_exactly(category.id, category2.id, @groupless_category.id, @ncgc.id)
+          end
+
+          it "includes non_collaborative field" do
+            get :show, params: { course_id: @course.id }
+            expect(group_categories_json[-1].key?("non_collaborative")).to be_truthy
+            expect(group_categories_json[-1]["groups"][-1].key?("non_collaborative")).to be_truthy
           end
 
           it "excludes differentiation tag categories when user does not have a manage tags permission" do
@@ -1923,13 +2031,6 @@ describe GradebooksController do
               expect(returned_section_ids).to contain_exactly(@section_2.id)
             end
           end
-
-          describe "with the :limit_section_visibility_in_lmgb FF disabled" do
-            it "includes all course sections" do
-              get :show, params: { course_id: @course.id }
-              expect(returned_section_ids).to match_array([@section_2.id, @course.default_section.id])
-            end
-          end
         end
 
         describe "IMPROVED_LMGB" do
@@ -1948,35 +2049,11 @@ describe GradebooksController do
           end
         end
 
-        describe "Outcomes Friendly Description" do
-          it "is false if the feature flag is off" do
-            Account.site_admin.disable_feature! :outcomes_friendly_description
-            get :show, params: { course_id: @course.id }
-            gradebook_env = assigns[:js_env][:GRADEBOOK_OPTIONS]
-            expect(gradebook_env[:OUTCOMES_FRIENDLY_DESCRIPTION]).to be false
-          end
-
-          it "is true if the feature flag is on" do
-            Account.site_admin.enable_feature! :outcomes_friendly_description
-            get :show, params: { course_id: @course.id }
-            gradebook_env = assigns[:js_env][:GRADEBOOK_OPTIONS]
-            expect(gradebook_env[:OUTCOMES_FRIENDLY_DESCRIPTION]).to be true
-          end
-        end
-
         describe "outcome_service_results_to_canvas" do
           it "is set to true if outcome_service_results_to_canvas feature flag is enabled" do
-            @course.enable_feature!(:outcome_service_results_to_canvas)
             get :show, params: { course_id: @course.id }
             js_env = assigns[:js_env]
             expect(js_env[:outcome_service_results_to_canvas]).to be true
-          end
-
-          it "is set to false if outcome_service_results_to_canvas feature flag is disabled" do
-            @course.disable_feature!(:outcome_service_results_to_canvas)
-            get :show, params: { course_id: @course.id }
-            js_env = assigns[:js_env]
-            expect(js_env[:outcome_service_results_to_canvas]).to be false
           end
         end
 
@@ -3055,6 +3132,37 @@ describe GradebooksController do
         allow(Services::PlatformServiceSpeedgrader).to receive(:launch_url).and_return("http://example.com")
       end
 
+      context "gradebook_section_filter_id when multiselect_gradebook_filters is enabled" do
+        before do
+          Account.site_admin.enable_feature!(:multiselect_gradebook_filters)
+          Account.site_admin.enable_feature!(:platform_service_speedgrader)
+          @assignment.publish
+          @section = @course.course_sections.create!(name: "A Section")
+        end
+
+        it "includes stringified ids of selected sections" do
+          @teacher.set_preference(:gradebook_settings, @course.global_id, {
+                                    "filter_rows_by" => { "section_ids" => [@section.id.to_s] }
+                                  })
+          get "speed_grader", params: { course_id: @course, assignment_id: @assignment.id, platform_sg: true }
+          expect(assigns[:js_env].dig(:gradebook_section_filter_id, 0)).to eql @section.id.to_s
+        end
+
+        it "filters out deleted saved sections" do
+          @teacher.set_preference(:gradebook_settings, @course.global_id, {
+                                    "filter_rows_by" => { "section_ids" => [@section.id.to_s] }
+                                  })
+          @section.destroy
+          get "speed_grader", params: { course_id: @course, assignment_id: @assignment.id, platform_sg: true }
+          expect(assigns[:js_env].fetch(:gradebook_section_filter_id)).to be_empty
+        end
+
+        it "returns nil when section filters have not been used" do
+          get "speed_grader", params: { course_id: @course, assignment_id: @assignment.id, platform_sg: true }
+          expect(assigns[:js_env].fetch(:gradebook_section_filter_id)).to be_nil
+        end
+      end
+
       it "loads the platform speedgrader when the feature flag is on and the platform_sg flag is passed" do
         @assignment.publish
         Account.site_admin.enable_feature!(:platform_service_speedgrader)
@@ -3088,6 +3196,29 @@ describe GradebooksController do
         @course.disable_feature!(:platform_service_speedgrader)
         get "speed_grader", params: { course_id: @course, assignment_id: @assignment.id, platform_sg: true }
         expect(response).not_to render_template(platform_sg_template, locals: { anonymous_grading: false })
+      end
+
+      it "includes MANAGE_GRADES in js_env for platform speedgrader" do
+        @assignment.publish
+        Account.site_admin.enable_feature!(:platform_service_speedgrader)
+        get "speed_grader", params: { course_id: @course, assignment_id: @assignment.id, platform_sg: true }
+        expect(assigns[:js_env].fetch(:MANAGE_GRADES)).to be true
+      end
+
+      it "sets MANAGE_GRADES to false for users without manage_grades permission" do
+        @assignment.publish
+        Account.site_admin.enable_feature!(:platform_service_speedgrader)
+
+        # Create a user with only view_all_grades permission
+        ta = User.create!
+        @course.enroll_ta(ta)
+        role = ta.enrollments.first.role
+        @course.root_account.role_overrides.create!(permission: :manage_grades, enabled: false, role:)
+        @course.root_account.role_overrides.create!(permission: :view_all_grades, enabled: true, role:)
+
+        user_session(ta)
+        get "speed_grader", params: { course_id: @course, assignment_id: @assignment.id, platform_sg: true }
+        expect(assigns[:js_env].fetch(:MANAGE_GRADES)).to be false
       end
     end
 
@@ -3165,22 +3296,10 @@ describe GradebooksController do
         expect(js_env.fetch(:filter_speed_grader_by_student_group_feature_enabled)).to be true
       end
 
-      it "sets filter_speed_grader_by_student_group_feature_enabled to false when disabled" do
-        @course.root_account.disable_feature!(:filter_speed_grader_by_student_group)
-        get :speed_grader, params: { course_id: @course, assignment_id: @assignment }
-        expect(js_env.fetch(:filter_speed_grader_by_student_group_feature_enabled)).to be false
-      end
-
       it "sets show_comment_library to true when enabled" do
         @course.root_account.enable_feature!(:assignment_comment_library)
         get :speed_grader, params: { course_id: @course, assignment_id: @assignment }
         expect(js_env.fetch(:assignment_comment_library_feature_enabled)).to be true
-      end
-
-      it "sets show_comment_library to false when disabled" do
-        @course.root_account.disable_feature!(:assignment_comment_library)
-        get :speed_grader, params: { course_id: @course, assignment_id: @assignment }
-        expect(js_env.fetch(:assignment_comment_library_feature_enabled)).to be false
       end
 
       it "sets outcomes keys" do
@@ -3537,6 +3656,76 @@ describe GradebooksController do
 
           expect(course_settings.dig("filter_rows_by", "section_id")).to be_nil
         end
+      end
+    end
+
+    describe "selected_section_ids preference" do
+      let(:course_settings) { @teacher.reload.get_preference(:gradebook_settings, @course.global_id) }
+
+      before do
+        user_session(@teacher)
+      end
+
+      it "adds selected section IDs to the user's preference if they are not already present" do
+        section1 = @course.course_sections.first.id
+        section2 = (@course.course_sections.second || @course.course_sections.create!).id
+        post "speed_grader_settings", params: {
+          course_id: @course.id,
+          selected_section_ids: [section1, section2]
+        }
+
+        expect(course_settings.dig("filter_rows_by", "section_ids")).to match_array [section1.to_s, section2.to_s]
+        expect(course_settings["selected_view_options_filters"]).to include("sections")
+      end
+
+      it "removes already-selected section IDs from the user's preference (toggle behavior)" do
+        section1 = @course.course_sections.first.id
+        @teacher.set_preference(:gradebook_settings, @course.global_id, {
+                                  "filter_rows_by" => { "section_ids" => [section1.to_s] }
+                                })
+
+        post "speed_grader_settings", params: {
+          course_id: @course.id,
+          selected_section_ids: [section1.to_s]
+        }
+
+        expect(course_settings.dig("filter_rows_by", "section_ids")).to be_empty
+      end
+
+      it 'clears the selected sections if passed the value "all"' do
+        section1 = @course.course_sections.first.id
+        @teacher.set_preference(:gradebook_settings, @course.global_id, {
+                                  filter_rows_by: { section_ids: [section1.to_s] }
+                                })
+
+        post "speed_grader_settings", params: {
+          course_id: @course.id,
+          selected_section_ids: "all"
+        }
+
+        expect(course_settings.dig("filter_rows_by", "section_ids")).to be_nil
+      end
+
+      it "ignores invalid or non-active section IDs" do
+        invalid_id = "9999999"
+
+        post "speed_grader_settings", params: {
+          course_id: @course.id,
+          selected_section_ids: [invalid_id]
+        }
+
+        expect(course_settings.dig("filter_rows_by", "section_ids")).not_to include(invalid_id)
+      end
+
+      it "ignores section IDs that don't belong to the course" do
+        other_course_section = Course.create!.course_sections.create!
+
+        post "speed_grader_settings", params: {
+          course_id: @course.id,
+          selected_section_ids: [other_course_section.id]
+        }
+
+        expect(course_settings.dig("filter_rows_by", "section_ids")).not_to include(other_course_section.id.to_s)
       end
     end
   end

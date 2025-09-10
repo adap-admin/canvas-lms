@@ -15,7 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License along
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
-import React from 'react'
+import React, {useCallback} from 'react'
+import {Alert} from '@instructure/ui-alerts'
 import {Modal} from '@instructure/ui-modal'
 import {useScope as createI18nScope} from '@canvas/i18n'
 import {RadioInput, RadioInputGroup} from '@instructure/ui-radio-input'
@@ -27,11 +28,9 @@ import {
 } from './RegistrationWizardModalState'
 import {SimpleSelect} from '@instructure/ui-simple-select'
 import {TextInput} from '@instructure/ui-text-input'
-import {Button, CloseButton} from '@instructure/ui-buttons'
+import {Button} from '@instructure/ui-buttons'
 import {View} from '@instructure/ui-view'
 import {Text} from '@instructure/ui-text'
-import {Heading} from '@instructure/ui-heading'
-import {ProgressBar} from '@instructure/ui-progress'
 import {DynamicRegistrationWizard} from '../dynamic_registration_wizard/DynamicRegistrationWizard'
 import type {AccountId} from '../model/AccountId'
 import type {DynamicRegistrationWizardService} from '../dynamic_registration_wizard/DynamicRegistrationWizardService'
@@ -47,7 +46,6 @@ import {isValidJson} from '../../common/lib/validators/isValidJson'
 import type {FormMessage} from '@instructure/ui-form-field'
 import type {Lti1p3RegistrationWizardService} from '../lti_1p3_registration_form/Lti1p3RegistrationWizardService'
 import {EditLti1p3RegistrationWizard} from '../lti_1p3_registration_form/EditLti1p3RegistrationWizard'
-import {Responsive} from '@instructure/ui-responsive'
 import {ResponsiveWrapper} from '../registration_wizard_forms/ResponsiveWrapper'
 import {Header} from '../registration_wizard_forms/Header'
 
@@ -76,16 +74,39 @@ export const RegistrationWizardModal = (props: RegistrationWizardModalProps) => 
 
   const label = state.existingRegistrationId ? I18n.t('Edit App') : I18n.t('Install App')
 
+  /**
+   * Handles the dismissal of the modal.
+   * @returns Returns true if the user wants to close the modal, false otherwise
+   */
+  const onDismiss = useCallback(() => {
+    const confirmationMessage = state.existingRegistrationId
+      ? I18n.t('Are you sure you want to stop editing? Any changes will be lost.')
+      : I18n.t('Are you sure you want to stop registering? Any progress will be lost.')
+
+    const shouldClose = !state.registering || window.confirm(confirmationMessage)
+    if (shouldClose) {
+      state.close()
+    }
+    return shouldClose
+  }, [state])
+
   return (
     <ResponsiveWrapper
       render={modalProps => (
-        <Modal label={label} open={state.open} size={modalProps?.size || 'medium'}>
+        <Modal
+          id="registration-wizard-modal"
+          label={label}
+          open={state.open}
+          size={modalProps?.size || 'medium'}
+          onDismiss={onDismiss}
+        >
           <ModalBodyWrapper
             state={state}
             accountId={props.accountId}
             dynamicRegistrationWizardService={props.dynamicRegistrationWizardService}
             lti1p3RegistrationWizardService={props.lti1p3RegistrationWizardService}
             jsonUrlWizardService={props.jsonUrlWizardService}
+            onDismiss={onDismiss}
           />
         </Modal>
       )}
@@ -99,12 +120,14 @@ const ModalBodyWrapper = ({
   dynamicRegistrationWizardService,
   lti1p3RegistrationWizardService,
   jsonUrlWizardService,
+  onDismiss,
 }: {
   state: RegistrationWizardModalState & RegistrationWizardModalStateActions
   accountId: AccountId
   dynamicRegistrationWizardService: DynamicRegistrationWizardService
   lti1p3RegistrationWizardService: Lti1p3RegistrationWizardService
   jsonUrlWizardService: JsonUrlWizardService
+  onDismiss: () => boolean
 }) => {
   if (state.registering) {
     if (
@@ -122,7 +145,7 @@ const ModalBodyWrapper = ({
             state.close()
             state.onSuccessfulInstallation?.()
           }}
-          unregister={state.unregister}
+          onDismiss={onDismiss}
         />
       )
     } else if (state.method === 'dynamic_registration') {
@@ -132,7 +155,7 @@ const ModalBodyWrapper = ({
           dynamicRegistrationUrl={state.dynamicRegistrationUrl}
           accountId={accountId}
           unifiedToolId={state.unifiedToolId}
-          unregister={state.unregister}
+          onDismiss={onDismiss}
           registrationId={state.existingRegistrationId}
           onSuccessfulRegistration={() => {
             state.close()
@@ -155,9 +178,7 @@ const ModalBodyWrapper = ({
           }}
           registrationId={state.existingRegistrationId}
           service={lti1p3RegistrationWizardService}
-          unregister={() => {
-            state.close()
-          }}
+          onDismiss={onDismiss}
           unifiedToolId={state.unifiedToolId}
         />
       )
@@ -180,7 +201,7 @@ const ModalBodyWrapper = ({
             state.close()
             state.onSuccessfulInstallation?.()
           }}
-          unregister={state.unregister}
+          onDismiss={onDismiss}
         />
       )
     } else {
@@ -233,10 +254,28 @@ const InitializationModal = (props: InitializationModalBodyProps) => {
     }
   })
 
+  const blankConfigurationMessage = props.state.isInstructureTool
+    ? I18n.t(
+        'A configuration is not available for this tool. Please reach out to your CSM for more information on how to install it.',
+      )
+    : I18n.t(
+        'A configuration is not available for this tool. Please reach out to the tool provider for more information on how to install it.',
+      )
+
   return (
     <>
       <Header onClose={props.state.close} editing={!!props.state.existingRegistrationId} />
       <RegistrationModalBody>
+        {props.state.showBlankConfigurationMessage && (
+          <Alert
+            variant="info"
+            margin="0 0 medium"
+            hasShadow={false}
+            variantScreenReaderLabel="Information, "
+          >
+            {blankConfigurationMessage}
+          </Alert>
+        )}
         <View display="block" margin="0 0 medium 0">
           <RadioInputGroup
             description={I18n.t('Select LTI Version')}
@@ -250,7 +289,7 @@ const InitializationModal = (props: InitializationModalBodyProps) => {
             name="LTI Version"
             defaultValue={props.state.lti_version || '1p3'}
           >
-            <RadioInput value="1p3" label="1.3" />
+            <RadioInput value="1p3" label="1.3" data-pendo="lti-registration-1p3-install" />
             <RadioInput value="1p1" label="1.1" data-pendo="lti-registration-1p1-interest" />
           </RadioInputGroup>
         </View>
@@ -258,6 +297,7 @@ const InitializationModal = (props: InitializationModalBodyProps) => {
           <>
             <View display="block" margin="medium 0">
               <SimpleSelect
+                id="lti-registration-install-method-selector"
                 renderLabel={I18n.t('Install Method')}
                 assistiveText="Use arrow keys to navigate options."
                 value={props.state.method}

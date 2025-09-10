@@ -27,7 +27,6 @@ import {ZLtiOverlay, ZLtiOverlayWithVersions} from './LtiOverlay'
 import {ZLtiRegistrationAccountBinding} from './LtiRegistrationAccountBinding'
 import {ZLtiRegistrationId} from './LtiRegistrationId'
 import {ZUser} from './User'
-import {ZLtiOverlayVersion} from './LtiOverlayVersion'
 import {ZLtiPrivacyLevel} from './LtiPrivacyLevel'
 import {ZInternalPlacementConfiguration} from './internal_lti_configuration/placement_configuration/InternalPlacementConfiguration'
 
@@ -44,6 +43,7 @@ export const ZLtiRegistration = z.object({
   created_by: z.union([ZUser, z.literal('Instructure')]).optional(),
   updated_by: z.union([ZUser, z.literal('Instructure')]).optional(),
   vendor: z.string().nullable(),
+  description: z.string().nullable(),
   internal_service: z.boolean(),
   developer_key_id: ZDeveloperKeyId.nullable(),
   ims_registration_id: ZLtiImsRegistrationId.nullable(),
@@ -81,19 +81,23 @@ export const ZLtiLegacyConfiguration = ZInternalLtiConfiguration.omit({
       tool_id: z.string().nullable().optional(),
       domain: z.string().nullable().optional(),
       privacy_level: ZLtiPrivacyLevel.nullable().optional(),
-      platform: z.literal("canvas.instructure.com"),
-      settings: z.object({
-        placements: z.array(ZInternalPlacementConfiguration),
-      }).merge(ZInternalBaseLaunchSettings)
-    })
-  )
+      platform: z.literal('canvas.instructure.com'),
+      settings: z
+        .object({
+          placements: z.array(ZInternalPlacementConfiguration),
+        })
+        .merge(ZInternalBaseLaunchSettings),
+    }),
+  ),
 })
 
 export const ZLtiRegistrationWithLegacyConfiguration = ZLtiRegistration.extend({
-  overlaid_legacy_configuration: ZLtiLegacyConfiguration
+  overlaid_legacy_configuration: ZLtiLegacyConfiguration,
 })
 
-export type LtiRegistrationWithLegacyConfiguration = z.infer<typeof ZLtiRegistrationWithLegacyConfiguration>
+export type LtiRegistrationWithLegacyConfiguration = z.infer<
+  typeof ZLtiRegistrationWithLegacyConfiguration
+>
 
 export const isForcedOn = (reg: LtiRegistration) =>
   reg.inherited &&

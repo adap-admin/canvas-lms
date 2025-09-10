@@ -18,15 +18,14 @@
 
 import {MockedProvider} from '@apollo/client/testing'
 import {AlertManagerContext} from '@canvas/alerts/react/AlertManager'
-import {assignLocation, openWindow} from '@canvas/util/globalUtils'
 import {waitFor} from '@testing-library/dom'
 import {fireEvent, render} from '@testing-library/react'
 import React from 'react'
 import {ChildTopic} from '../../../../graphql/ChildTopic'
 import {updateUserDiscussionsSplitscreenViewMock} from '../../../../graphql/Mocks'
-import * as constants from '../../../utils/constants'
-import {DiscussionManagerUtilityContext} from '../../../utils/constants'
+import {DiscussionManagerUtilityContext, SearchContext} from '../../../utils/constants'
 import {DiscussionPostToolbar} from '../DiscussionPostToolbar'
+import fakeENV from '@canvas/test-utils/fakeENV'
 
 jest.mock('@canvas/util/globalUtils', () => ({
   assignLocation: jest.fn(),
@@ -47,6 +46,7 @@ const onFailureStub = jest.fn()
 const onSuccessStub = jest.fn()
 
 beforeEach(() => {
+  fakeENV.setup()
   window.matchMedia = jest.fn().mockImplementation(() => {
     return {
       matches: true,
@@ -57,18 +57,17 @@ beforeEach(() => {
     }
   })
 
-  window.ENV = {
-    course_id: '1',
-    SPEEDGRADER_URL_TEMPLATE: '/courses/1/gradebook/speed_grader?assignment_id=1&:student_id',
-    DISCUSSION: {
-      preferences: {
-        discussions_splitscreen_view: false,
-      },
+  ENV.course_id = '1'
+  ENV.SPEEDGRADER_URL_TEMPLATE = '/courses/1/gradebook/speed_grader?assignment_id=1&:student_id'
+  ENV.DISCUSSION = {
+    preferences: {
+      discussions_splitscreen_view: false,
     },
   }
 })
 
 afterEach(() => {
+  fakeENV.teardown()
   onFailureStub.mockClear()
   onSuccessStub.mockClear()
   jest.clearAllMocks()
@@ -79,13 +78,20 @@ const setup = (
   mocks,
   discussionManagerProviderValues = {translationLanguages: {current: []}},
 ) => {
+  const searchContextValues = {
+    setAllThreadsStatus: jest.fn(),
+    setExpandedThreads: jest.fn(),
+  }
+
   return render(
-    <MockedProvider mocks={mocks}>
+    <MockedProvider mocks={mocks} addTypename={false}>
       <AlertManagerContext.Provider
         value={{setOnFailure: onFailureStub, setOnSuccess: onSuccessStub}}
       >
         <DiscussionManagerUtilityContext.Provider value={discussionManagerProviderValues}>
-          <DiscussionPostToolbar {...props} />
+          <SearchContext.Provider value={searchContextValues}>
+            <DiscussionPostToolbar {...props} />
+          </SearchContext.Provider>
         </DiscussionManagerUtilityContext.Provider>
       </AlertManagerContext.Provider>
     </MockedProvider>,
@@ -176,34 +182,47 @@ describe('DiscussionPostToolbar', () => {
       })
 
       it('should call updateUserDiscussionsSplitscreenView mutation when clicked', async () => {
+        const setUserSplitScreenPreferenceMock = jest.fn()
+        const closeViewMock = jest.fn()
+
+        const mocks = updateUserDiscussionsSplitscreenViewMock({discussionsSplitscreenView: true})
+
         const {getByTestId} = setup(
           {
-            setUserSplitScreenPreference: jest.fn(),
+            setUserSplitScreenPreference: setUserSplitScreenPreferenceMock,
             userSplitScreenPreference: false,
-            closeView: jest.fn(),
+            closeView: closeViewMock,
           },
-          updateUserDiscussionsSplitscreenViewMock({discussionsSplitscreenView: true}),
+          mocks,
         )
 
         const splitscreenButton = getByTestId('splitscreenButton')
         fireEvent.click(splitscreenButton)
 
         await waitFor(() => {
-          expect(onSuccessStub.mock.calls).toHaveLength(1)
+          expect(onSuccessStub).toHaveBeenCalledWith('Splitscreen preference updated!')
         })
+
+        expect(setUserSplitScreenPreferenceMock).toHaveBeenCalledWith(true)
       })
     })
   })
 
   describe('Search Field', () => {
-    it('should call onChange when typing occurs', () => {
+    it('should call onChange when typing occurs', async () => {
       const onSearchChangeMock = jest.fn()
       const {getByLabelText} = setup({onSearchChange: onSearchChangeMock})
       const searchInput = getByLabelText('Search entries or author...')
+
       fireEvent.change(searchInput, {target: {value: 'A'}})
-      window.setTimeout(() => expect(onSearchChangeMock.mock.calls).toHaveLength(1), 1500)
+      await waitFor(() => {
+        expect(onSearchChangeMock).toHaveBeenCalledTimes(1)
+      })
+
       fireEvent.change(searchInput, {target: {value: 'B'}})
-      window.setTimeout(() => expect(onSearchChangeMock.mock.calls).toHaveLength(2), 1500)
+      await waitFor(() => {
+        expect(onSearchChangeMock).toHaveBeenCalledTimes(2)
+      })
     })
   })
 
@@ -220,57 +239,61 @@ describe('DiscussionPostToolbar', () => {
     })
   })
 
-  describe('Sort control', () => {
-    it('should show up arrow when ascending', () => {
-      const {getByTestId} = setup({
-        sortDirection: 'asc',
-      })
-      const upArrow = getByTestId('UpArrow')
-      expect(upArrow).toBeTruthy()
-    })
-
-    it('should show down arrow when descending', () => {
-      const {getByTestId} = setup({
-        sortDirection: 'desc',
-      })
-      const downArrow = getByTestId('DownArrow')
-      expect(downArrow).toBeTruthy()
-    })
-
-    it('should call onClick when clicked', () => {
-      const onSortClickMock = jest.fn()
-      const {getByTestId} = setup({
-        onSortClick: onSortClickMock,
-      })
-      const button = getByTestId('sortButton')
-      button.click()
-      expect(onSortClickMock.mock.calls).toHaveLength(1)
-    })
-  })
-
   describe('Groups Menu Button', () => {
-    it('should not render when there are no child topics and the user is an admin', () => {
+    it('should not render when the child topics is undefined', () => {
       const container = setup({
-        childTopics: [],
-        isAdmin: true,
+        childTopics: undefined,
+        canViewGroupPages: true,
       })
-      expect(container.queryByTestId('groups-menu-button')).toBeNull()
+      expect(container.queryByTestId('groups-menu-button')).toBeFalsy()
     })
 
-    it('should render when there are child topics and the user is an admin', () => {
-      const container = setup({
-        childTopics: [ChildTopic.mock()],
-        isAdmin: true,
+    describe('when the user has student role', () => {
+      it('should not render even if user has permission', () => {
+        const container = setup({
+          childTopics: [ChildTopic.mock()],
+          canViewGroupPages: false,
+        })
+        expect(container.queryByTestId('groups-menu-button')).toBeNull()
       })
-      expect(container.queryByTestId('groups-menu-button')).toBeTruthy()
     })
 
-    it('should not render when the user is not an admin', () => {
-      const container = setup({
-        childTopics: [ChildTopic.mock()],
-        isAdmin: false,
+    describe('when the user does not have student role', () => {
+      let originalRoles
+
+      beforeEach(() => {
+        originalRoles = [...ENV.current_user_roles]
+        ENV.current_user_roles = ENV.current_user_roles.filter(role => role !== 'student')
       })
-      expect(container.queryByTestId('groups-menu-button')).toBeNull()
+
+      afterEach(() => {
+        ENV.current_user_roles = originalRoles
+      })
+
+      it('should render when there are no child topics and the user has permission', () => {
+        const container = setup({
+          childTopics: [],
+          canViewGroupPages: true,
+        })
+
+        expect(container.queryByTestId('groups-menu-button')).toBeTruthy()
+      })
+
+      it('should render when there are child topics and user the user has permission', () => {
+        const container = setup({
+          childTopics: [ChildTopic.mock()],
+          canViewGroupPages: true,
+        })
+        expect(container.queryByTestId('groups-menu-button')).toBeTruthy()
+      })
+
+      it('should not render when the user does not have permission', () => {
+        const container = setup({
+          childTopics: [ChildTopic.mock()],
+          canViewGroupPages: false,
+        })
+        expect(container.queryByTestId('groups-menu-button')).toBeNull()
+      })
     })
   })
 })

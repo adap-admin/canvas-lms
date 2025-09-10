@@ -9,11 +9,12 @@
     * [File Uploads](file.file_uploads.md)
     * [API Endpoint Attributes](file.endpoint_attributes.md)
     * [Masquerading](file.masquerading.md)
+    * [Permissions](file.permissions.md)
   * OAuth2
     * [OAuth2 Overview](file.oauth.md)
     * [OAuth2 Endpoints](file.oauth_endpoints.md)
     * [Developer Keys](file.developer_keys.md)
-  * [Resources](file.all_resources.md)
+  * Resources
     <% options[:resources].each do |(resource, controllers)|
       next if resource.include?('Plagiarism')
       link = url_for("#{topicize resource}.md") %>
@@ -23,6 +24,7 @@
     * [Outcomes CSV Format](file.outcomes_csv.md)
   * Group Categories
     * [Group Categories CSV Format](file.group_category_csv.md)
+    * [Differentiation Tags CSV Format](file.differentiation_tags_csv.md)
   * SIS
     * [SIS CSV Format](file.sis_csv.md)
   * External Tools
@@ -37,6 +39,7 @@
       * [Provisioning](file.provisioning.md)
       * [PostMessage](file.lti_window_post_message.md)
       * [Platform Notification Service](file.pns.md)
+      * [Legacy 1.1 Configuration](file.tools_xml.md)
       * Placements
         * [Placements Overview](file.placements_overview.md)
         * [Navigation](file.navigation_tools.md)

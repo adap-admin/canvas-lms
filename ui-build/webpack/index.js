@@ -18,7 +18,6 @@
 
 const {resolve, join} = require('path')
 const ReactRefreshRspackPlugin = require('@rspack/plugin-react-refresh')
-const {rspack} = require('@rspack/core')
 
 // determines which folder public assets are compiled to
 const webpackPublicPath = require('./webpackPublicPath')
@@ -30,16 +29,7 @@ const {canvasDir} = require('../params')
 const isProduction = process.env.NODE_ENV === 'production'
 const isDev = process.env.NODE_ENV === 'development'
 
-const {
-  swc,
-  css,
-  fonts,
-  handlebars,
-  images,
-  istanbul,
-  instUIWorkaround,
-  webpack5Workaround,
-} = require('./webpack.rules')
+const {swc, css, fonts, handlebars, images, istanbul, graphql} = require('./webpack.rules')
 
 const {
   buildCacheOptions,
@@ -186,7 +176,7 @@ module.exports = {
 
     modules: [resolve(canvasDir, 'public/javascripts'), 'node_modules'],
 
-    extensions: ['.js', '.jsx', '.ts', '.tsx'],
+    extensions: ['.js', '.jsx', '.ts', '.tsx', '.graphql'],
   },
   module: {
     parser: {
@@ -200,13 +190,12 @@ module.exports = {
 
     rules: [
       process.env.CRYSTALBALL_MAP === '1' && istanbul, // adds ~20 seconds to build time
-      instUIWorkaround,
-      webpack5Workaround,
       css,
       images,
       fonts,
       ...swc,
       handlebars,
+      graphql,
     ].filter(Boolean),
   },
 

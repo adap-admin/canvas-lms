@@ -8,9 +8,9 @@ PATH
 GEM
   remote: https://rubygems.org/
   specs:
-    base64 (0.2.0)
-    diff-lcs (1.6.1)
-    json (2.11.3)
+    base64 (0.3.0)
+    diff-lcs (1.6.2)
+    json (2.13.2)
     rake (13.2.1)
     rspec (3.13.0)
       rspec-core (~> 3.13.0)
@@ -39,7 +39,7 @@ DEPENDENCIES
   rspec (~> 3.12)
 
 RUBY VERSION
-   ruby 3.3.3p89
+   ruby 3.4.1p0
 
 BUNDLED WITH
    2.6.7

@@ -31,7 +31,6 @@ export const defaultProps: FileFolderTableProps = {
   size: 'large',
   rows: [],
   isLoading: false,
-  contextType: 'course',
   userCanEditFilesForContext: true,
   userCanDeleteFilesForContext: true,
   userCanRestrictFilesForContext: true,
@@ -43,12 +42,24 @@ export const defaultProps: FileFolderTableProps = {
   },
   searchString: '',
   selectedRows: new Set<string>(),
-  setSelectedRows: jest.fn(),
+  selectionHandler: {
+    selectAll: jest.fn(),
+    deselectAll: jest.fn(),
+    toggleSelectAll: jest.fn(),
+    toggleSelection: jest.fn(),
+    selectRange: jest.fn(),
+  },
 }
 
 export const mockRowFocusContext = {
   setRowToFocus: jest.fn(),
   handleActionButtonRef: jest.fn(),
+}
+
+export const mockRowsContext = {
+  currentRows: [],
+  setCurrentRows: jest.fn(),
+  setSessionExpired: jest.fn(),
 }
 
 export const renderComponent = (props?: Partial<FileFolderTableProps>) => {
@@ -58,7 +69,7 @@ export const renderComponent = (props?: Partial<FileFolderTableProps>) => {
       <MockedQueryClientProvider client={queryClient}>
         <FileManagementProvider value={createMockFileManagementContext()}>
           <RowFocusProvider value={mockRowFocusContext}>
-            <RowsProvider value={{currentRows: props?.rows ?? [], setCurrentRows: jest.fn()}}>
+            <RowsProvider value={mockRowsContext}>
               <FileFolderTable {...defaultProps} {...props} />
             </RowsProvider>
           </RowFocusProvider>

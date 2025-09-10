@@ -21,6 +21,7 @@ require "canvas/draft_state_validations"
 
 class Quizzes::Quiz < ActiveRecord::Base
   extend RootAccountResolver
+
   self.table_name = "quizzes"
 
   include Workflow
@@ -34,6 +35,7 @@ class Quizzes::Quiz < ActiveRecord::Base
   include Plannable
   include Canvas::DraftStateValidations
   include LockedFor
+  include LinkedAttachmentHandler
 
   attr_readonly :context_id, :context_type
   attr_accessor :notify_of_update, :saved_by, :saved_by_new_quizzes_migration
@@ -68,7 +70,7 @@ class Quizzes::Quiz < ActiveRecord::Base
   }
   sanitize_field :description, CanvasSanitize::SANITIZE
   copy_authorized_links(:description) { [context, nil] }
-  validates_with HorizonValidators::QuizzesValidator, if: -> { context.is_a?(Course) && context.horizon_course? }, on: :create
+  validates_with HorizonValidators::QuizzesValidator, if: -> { context.is_a?(Course) && context.horizon_course? }
 
   before_save :generate_quiz_data_on_publish, if: :workflow_state_changed?
   before_save :build_assignment
@@ -98,6 +100,7 @@ class Quizzes::Quiz < ActiveRecord::Base
   resolves_root_account through: :context
 
   include MasterCourses::Restrictor
+
   restrict_columns :content, [:title, :description]
   restrict_columns :settings, %i[
     quiz_type
@@ -123,6 +126,11 @@ class Quizzes::Quiz < ActiveRecord::Base
   ]
   restrict_assignment_columns
   restrict_columns :state, [:workflow_state]
+
+  has_many :attachment_associations, as: :context, inverse_of: :context
+  def self.html_fields
+    %w[description]
+  end
 
   # override has_one relationship provided by simply_versioned
   def current_version_unidirectional
@@ -241,6 +249,7 @@ class Quizzes::Quiz < ActiveRecord::Base
       unless deleted?
         assignment.workflow_state = published? ? "published" : "unpublished"
       end
+      assignment.saving_user = saving_user if saving_user
       assignment.save
       self.assignment_id = assignment.id
     end
@@ -501,6 +510,7 @@ class Quizzes::Quiz < ActiveRecord::Base
       a.submission_types = "online_quiz"
       a.assignment_group_id = self.assignment_group_id
       a.saved_by = :quiz
+      a.saving_user = saving_user if saving_user
       if saved_by == :migration && a.update_cached_due_dates?
         a.needs_update_cached_due_dates = true
       end
@@ -823,7 +833,10 @@ class Quizzes::Quiz < ActiveRecord::Base
       question["question_data"] = assessment_question.question_data
       question.assessment_question = assessment_question
       question.assessment_question_version = assessment_question.version_number
-      question.save
+      Quizzes::QuizQuestion.suspend_callbacks(:update_attachment_associations) do
+        question.save
+        question.copy_attachment_associations_from(assessment_question)
+      end
       question
     end
     questions.compact.uniq
@@ -1044,7 +1057,7 @@ class Quizzes::Quiz < ActiveRecord::Base
 
     last_quiz_activity = [
       published_at || created_at,
-      quiz_submissions.completed.order("updated_at DESC").limit(1).pick(:updated_at)
+      quiz_submissions.completed.order(updated_at: :desc).limit(1).pick(:updated_at)
     ].compact.max
 
     candidate_stats = quiz_statistics.report_type(report_type).where(quiz_stats_opts).last

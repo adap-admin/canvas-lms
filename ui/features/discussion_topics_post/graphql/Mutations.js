@@ -153,6 +153,7 @@ export const UPDATE_DISCUSSION_ENTRY = gql`
     $fileId: ID
     $removeAttachment: Boolean
     $quotedEntryId: ID
+    $pinType: DiscussionEntryPinningType
   ) {
     updateDiscussionEntry(
       input: {
@@ -161,6 +162,7 @@ export const UPDATE_DISCUSSION_ENTRY = gql`
         fileId: $fileId
         removeAttachment: $removeAttachment
         quotedEntryId: $quotedEntryId
+        pinType: $pinType
       }
     ) {
       discussionEntry {
@@ -283,4 +285,23 @@ export const UPDATE_DISCUSSION_TOPIC_PARTICIPANT = gql`
       }
     }
   }
+`
+
+export const RESTORE_DELETED_DISCUSSION_ENTRY = gql`
+  mutation RestoreDeletedDiscussionEntry($discussionEntryId: ID!) {
+    restoreDeletedDiscussionEntry(input: {discussionEntryId: $discussionEntryId}) {
+      discussionEntry {
+        ...DiscussionEntry
+        anonymousAuthor {
+          ...AnonymousUser
+        }
+      }
+      errors {
+        ...Error
+      }
+    }
+  }
+  ${DiscussionEntry.fragment}
+  ${AnonymousUser.fragment}
+  ${Error.fragment}
 `

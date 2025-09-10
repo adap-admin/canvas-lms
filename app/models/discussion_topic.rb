@@ -32,8 +32,14 @@ class DiscussionTopic < ActiveRecord::Base
   include DuplicatingObjects
   include LockedFor
   include DatesOverridable
+  include LinkedAttachmentHandler
+
+  def self.html_fields
+    %w[message]
+  end
 
   REQUIRED_CHECKPOINT_COUNT = 2
+  MAX_ENTRIES_PINNED = 10
 
   restrict_columns :content, [:title, :message]
   restrict_columns :settings, %i[require_initial_post
@@ -44,6 +50,10 @@ class DiscussionTopic < ActiveRecord::Base
                                  allow_rating
                                  only_graders_can_rate
                                  sort_by_rating
+                                 sort_order
+                                 expanded
+                                 sort_order_locked
+                                 expanded_locked
                                  group_category_id]
   restrict_columns :state, [:workflow_state]
   restrict_columns :availability_dates, %i[unlock_at delayed_post_at lock_at]
@@ -112,11 +122,13 @@ class DiscussionTopic < ActiveRecord::Base
   has_many :insights, class_name: "DiscussionTopicInsight"
   has_many :insight_entries, class_name: "DiscussionTopicInsight::Entry"
   has_one :estimated_duration, dependent: :destroy, inverse_of: :discussion_topic
+  has_many :attachment_associations, as: :context, inverse_of: :context
 
   validates_with HorizonValidators::DiscussionsValidator, if: -> { context.is_a?(Course) && context.horizon_course? }
   validates_associated :discussion_topic_section_visibilities
   validates :context_id, :context_type, presence: true
   validates :discussion_type, inclusion: { in: DiscussionTypes::TYPES }
+  validates :sort_order, inclusion: { in: SortOrder::TYPES }
   validates :message, length: { maximum: maximum_long_text_length, allow_blank: true }
   validates :title, length: { maximum: maximum_string_length, allow_nil: true }
   # For our users, when setting checkpoints, the value must be between 1 and 10.
@@ -151,6 +163,7 @@ class DiscussionTopic < ActiveRecord::Base
   after_create :create_materialized_view
 
   include SmartSearchable
+
   use_smart_search title_column: :title,
                    body_column: :message,
                    index_scope: ->(course) { course.discussion_topics.active },
@@ -273,6 +286,8 @@ class DiscussionTopic < ActiveRecord::Base
     d_type ||= context.feature_enabled?("react_discussions_post") ? DiscussionTypes::THREADED : DiscussionTypes::NOT_THREADED
     self.discussion_type = d_type
 
+    self.sort_order ||= SortOrder::DEFAULT
+
     @content_changed = message_changed? || title_changed?
 
     default_submission_values
@@ -292,6 +307,9 @@ class DiscussionTopic < ActiveRecord::Base
       allow_rating
       only_graders_can_rate
       sort_by_rating
+      sort_order_locked
+      expanded
+      expanded_locked
     ].each { |attr| self[attr] = false if self[attr].nil? }
   end
   protected :default_values
@@ -384,6 +402,7 @@ class DiscussionTopic < ActiveRecord::Base
         topic = DiscussionTopic.where(context_id: group, context_type: "Group", root_topic_id: self).first
         topic ||= group.discussion_topics.build { |dt| dt.root_topic = self }
         topic.message = message
+        topic.reply_to_entry_required_count = reply_to_entry_required_count if reply_to_entry_required_count
         topic.title = CanvasTextHelper.truncate_text("#{title} - #{group.name}", { max_length: 250 }) # because of course people do this
         topic.assignment_id = assignment_id
         topic.attachment_id = attachment_id
@@ -431,6 +450,7 @@ class DiscussionTopic < ActiveRecord::Base
       if saved_change_to_group_category_id?
         assignment.validate_assignment_overrides(force_override_destroy: true)
       end
+      assignment.updating_user = updating_user
       assignment.save
     end
 
@@ -533,6 +553,10 @@ class DiscussionTopic < ActiveRecord::Base
                           allow_rating:,
                           only_graders_can_rate:,
                           sort_by_rating:,
+                          sort_order:,
+                          sort_order_locked:,
+                          expanded:,
+                          expanded_locked:,
                           todo_date:,
                           is_section_specific:,
                           anonymous_state:,
@@ -800,6 +824,8 @@ class DiscussionTopic < ActiveRecord::Base
           topic_participant.expanded = opts[:expanded] if opts.key?(:expanded)
           topic_participant.sort_order = opts[:sort_order] if opts.key?(:sort_order)
           topic_participant.summary_enabled = opts[:summary_enabled] if opts.key?(:summary_enabled)
+          topic_participant.show_pinned_entries = opts[:show_pinned_entries] if opts.key?(:show_pinned_entries)
+          topic_participant.has_unread_pinned_entry = opts[:has_unread_pinned_entry] if opts.key?(:has_unread_pinned_entry)
           topic_participant.save
         end
       end
@@ -1113,6 +1139,9 @@ class DiscussionTopic < ActiveRecord::Base
 
     @can_unpublish = if assignment
                        !assignment.has_student_submissions? && !assignment.has_student_submissions_for_sub_assignments?
+                     elsif !opts[:has_student_entries].nil?
+                       # Use preloaded data if available to avoid N+1 queries
+                       !opts[:has_student_entries]
                      else
                        student_ids = opts[:student_ids] || context.all_real_student_enrollments.select(:user_id)
                        if for_group_discussion?
@@ -1305,6 +1334,7 @@ class DiscussionTopic < ActiveRecord::Base
       shard.activate do
         entry = discussion_entries.new(message:, user:)
         if entry.grants_right?(user, :create) && !comments_disabled? && !locked_announcement?
+          entry.saving_user = user
           entry.save!
           entry
         else
@@ -1423,8 +1453,11 @@ class DiscussionTopic < ActiveRecord::Base
     given { |user, session| !root_topic_id && context.grants_all_rights?(user, session, :read_forum, :moderate_forum) }
     can :update and can :read_as_admin and can :delete and can :read and can :attach
 
+    given { |user, session| !root_topic_id && context.grants_all_rights?(user, session, :read_forum, :view_group_pages) }
+    can :view_group_pages
+
     given { |user, session| root_topic&.grants_right?(user, session, :read_as_admin) }
-    can :read_as_admin
+    can :read_as_admin and can :view_group_pages
 
     given { |user, session| root_topic&.grants_right?(user, session, :delete) }
     can :delete
@@ -1779,6 +1812,8 @@ class DiscussionTopic < ActiveRecord::Base
   end
 
   def user_name
+    return nil if anonymous? && !context.user_is_instructor?(user)
+
     user&.name
   end
 
@@ -1895,7 +1930,7 @@ class DiscussionTopic < ActiveRecord::Base
         locked = { object: self, module: item.context_module }
       elsif locked? # nothing more specific, it's just locked
         locked = { object: self, can_view: true }
-      elsif (l = root_topic&.low_level_locked_for?(user, opts)) # rubocop:disable Lint/DuplicateBranch
+      elsif (l = root_topic&.low_level_locked_for?(user, opts))
         locked = l
       end
       locked
@@ -2204,7 +2239,7 @@ class DiscussionTopic < ActiveRecord::Base
   end
 
   def sort_order_for_user(current_user = nil)
-    return sort_order if Account.site_admin.feature_enabled?(:discussion_default_sort) && sort_order_locked
+    return sort_order if sort_order_locked
 
     current_user ||= self.current_user
     participant_sort_order = participant(current_user)&.sort_order
@@ -2213,7 +2248,7 @@ class DiscussionTopic < ActiveRecord::Base
   end
 
   def expanded_for_user(current_user = nil)
-    return expanded if Account.site_admin.feature_enabled?(:discussion_default_expand) && expanded_locked
+    return expanded if expanded_locked
 
     current_user ||= self.current_user
     participant_expanded = participant(current_user)&.expanded
@@ -2222,6 +2257,14 @@ class DiscussionTopic < ActiveRecord::Base
     end
 
     participant_expanded
+  end
+
+  def graded?
+    assignment_id.present?
+  end
+
+  def pinned_entries
+    discussion_entries.pinned
   end
 
   private
@@ -2235,5 +2278,26 @@ class DiscussionTopic < ActiveRecord::Base
     if !expanded && expanded_locked
       errors.add(:expanded_locked, t("Cannot lock a collapsed discussion"))
     end
+  end
+
+  # Bulk insert participants for announcements - called from Announcement model
+  def bulk_insert_participants(user_ids)
+    return if user_ids.empty?
+
+    current_time = Time.zone.now
+    participants_data = user_ids.map do |user_id|
+      {
+        discussion_topic_id: id,
+        user_id:,
+        workflow_state: "unread",
+        unread_entry_count: 1,
+        subscribed: false, # Default for bulk creation of announcements
+        root_account_id: self.root_account_id,
+        created_at: current_time,
+        updated_at: current_time
+      }
+    end
+
+    DiscussionTopicParticipant.bulk_insert(participants_data)
   end
 end

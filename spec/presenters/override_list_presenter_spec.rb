@@ -19,6 +19,7 @@
 
 describe OverrideListPresenter do
   include TextHelper
+
   before do
     allow(AssignmentOverrideApplicator).to receive(:assignment_overridden_for)
       .with(assignment, user).and_return overridden_assignment
@@ -163,7 +164,7 @@ describe OverrideListPresenter do
         override.assignment_override_students.create!(user: second_user, assignment:)
         override.save!
 
-        @due_date = presenter.assignment.formatted_dates_hash_visible_to(user).first
+        @due_date = presenter.assignment.dates_hash_visible_to(user).first
       end
 
       it "returns a dynamically generated title based on the number of current and invited users" do
@@ -325,6 +326,427 @@ describe OverrideListPresenter do
           end)
             .not_to be_nil
         end
+      end
+    end
+  end
+
+  describe "#formatted_due_for" do
+    context "with everyone option" do
+      it "returns 'Everyone' when no other due dates exist" do
+        formatted_override = { options: ["Course"] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("Everyone")
+      end
+
+      it "returns 'Everyone else' when other due dates exist" do
+        formatted_override = { options: ["Course"] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: true)
+        expect(result).to eq("Everyone else")
+      end
+
+      it "handles nil option as everyone" do
+        formatted_override = { options: [nil] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("Everyone")
+      end
+    end
+
+    context "with section options" do
+      it "returns singular section count" do
+        formatted_override = { options: ["CourseSection"] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("1 Section")
+      end
+
+      it "returns plural section count" do
+        formatted_override = { options: %w[CourseSection CourseSection CourseSection] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("3 Sections")
+      end
+    end
+
+    context "with group options" do
+      it "returns singular group count" do
+        formatted_override = { options: ["Group"] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("1 Group")
+      end
+
+      it "returns plural group count" do
+        formatted_override = { options: ["Group", "Group"] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("2 Groups")
+      end
+    end
+
+    context "with tag options" do
+      it "returns singular tag count" do
+        formatted_override = { options: ["Tag"] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("1 Tag")
+      end
+
+      it "returns plural tag count" do
+        formatted_override = { options: %w[Tag Tag Tag] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("3 Tags")
+      end
+    end
+
+    context "with student options" do
+      it "returns singular student count" do
+        formatted_override = { options: ["student1"] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("1 Student")
+      end
+
+      it "returns plural student count" do
+        formatted_override = { options: ["student5"] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("5 Students")
+      end
+
+      it "sums multiple student counts" do
+        formatted_override = { options: ["student3", "student2"] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("5 Students")
+      end
+
+      it "handles student options without numbers" do
+        formatted_override = { options: ["student"] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("")
+      end
+    end
+
+    context "with mastery paths option" do
+      it "returns mastery paths text" do
+        formatted_override = { options: ["Noop"] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("Mastery Paths")
+      end
+    end
+
+    context "with mixed options" do
+      it "combines multiple option types correctly" do
+        formatted_override = { options: %w[Course CourseSection Group Tag student3 Noop] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: true)
+        expect(result).to eq("Everyone else, 1 Section, 1 Group, 1 Tag, 3 Students, Mastery Paths")
+      end
+
+      it "combines multiple counts of same type" do
+        formatted_override = { options: %w[CourseSection CourseSection Group Group Group] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("2 Sections, 3 Groups")
+      end
+    end
+
+    context "with no options" do
+      it "returns empty string" do
+        formatted_override = { options: [] }
+        result = presenter.formatted_due_for(formatted_override)
+        expect(result).to eq("")
+      end
+    end
+
+    context "with invalid/unknown options" do
+      it "ignores unknown options" do
+        formatted_override = { options: %w[UnknownType CourseSection InvalidOption] }
+        result = presenter.formatted_due_for(formatted_override, other_due_dates_exist: false)
+        expect(result).to eq("1 Section")
+      end
+    end
+  end
+
+  context "non-collaborative groups" do
+    let!(:collaborative_group_category) { course.group_categories.create!(name: "Collaborative Category") }
+    let!(:non_collaborative_group_category) { course.group_categories.create!(name: "Non-Collaborative Category", non_collaborative: true) }
+    let!(:collaborative_group) { collaborative_group_category.groups.create!(name: "Collaborative Group", context: course) }
+    let!(:non_collaborative_group) { non_collaborative_group_category.groups.create!(name: "Non-Collaborative Group", context: course) }
+    let!(:another_non_collaborative_group) { non_collaborative_group_category.groups.create!(name: "Another Non-Collaborative Group", context: course) }
+
+    describe "#convert_non_collaborative_groups_to_tags" do
+      it "returns empty array when given empty overrides" do
+        result = presenter.convert_non_collaborative_groups_to_tags([])
+        expect(result).to eq([])
+      end
+
+      it "leaves collaborative groups unchanged" do
+        overrides = [
+          {
+            options: ["group-#{collaborative_group.id}", "section-123"],
+            due_at: 1.day.from_now
+          }
+        ]
+
+        result = presenter.convert_non_collaborative_groups_to_tags(overrides)
+
+        expect(result).to eq([
+                               {
+                                 options: ["group-#{collaborative_group.id}", "section-123"],
+                                 due_at: 1.day.from_now
+                               }
+                             ])
+      end
+
+      it "converts non-collaborative groups to tags" do
+        overrides = [
+          {
+            options: ["group-#{non_collaborative_group.id}", "section-123"],
+            due_at: 1.day.from_now
+          }
+        ]
+
+        result = presenter.convert_non_collaborative_groups_to_tags(overrides)
+
+        expect(result).to eq([
+                               {
+                                 options: ["tag-#{non_collaborative_group.id}", "section-123"],
+                                 due_at: 1.day.from_now
+                               }
+                             ])
+      end
+
+      it "handles mixed collaborative and non-collaborative groups" do
+        overrides = [
+          {
+            options: ["group-#{collaborative_group.id}", "group-#{non_collaborative_group.id}", "section-123"],
+            due_at: 1.day.from_now
+          }
+        ]
+
+        result = presenter.convert_non_collaborative_groups_to_tags(overrides)
+
+        expect(result).to eq([
+                               {
+                                 options: ["group-#{collaborative_group.id}", "tag-#{non_collaborative_group.id}", "section-123"],
+                                 due_at: 1.day.from_now
+                               }
+                             ])
+      end
+
+      it "handles multiple overrides with different group types" do
+        overrides = [
+          {
+            options: ["group-#{collaborative_group.id}"],
+            due_at: 1.day.from_now
+          },
+          {
+            options: ["group-#{non_collaborative_group.id}", "group-#{another_non_collaborative_group.id}"],
+            due_at: 2.days.from_now
+          }
+        ]
+
+        result = presenter.convert_non_collaborative_groups_to_tags(overrides)
+
+        expect(result).to eq([
+                               {
+                                 options: ["group-#{collaborative_group.id}"],
+                                 due_at: 1.day.from_now
+                               },
+                               {
+                                 options: ["tag-#{non_collaborative_group.id}", "tag-#{another_non_collaborative_group.id}"],
+                                 due_at: 2.days.from_now
+                               }
+                             ])
+      end
+
+      it "ignores options that don't match group format" do
+        overrides = [
+          {
+            options: %w[student-123 section-456 everyone invalid-format],
+            due_at: 1.day.from_now
+          }
+        ]
+
+        result = presenter.convert_non_collaborative_groups_to_tags(overrides)
+
+        expect(result).to eq([
+                               {
+                                 options: %w[student-123 section-456 everyone invalid-format],
+                                 due_at: 1.day.from_now
+                               }
+                             ])
+      end
+
+      it "handles non-existent group IDs gracefully" do
+        non_existent_group_id = Group.maximum(:id).to_i + 1000
+        overrides = [
+          {
+            options: ["group-#{non_existent_group_id}", "section-123"],
+            due_at: 1.day.from_now
+          }
+        ]
+
+        result = presenter.convert_non_collaborative_groups_to_tags(overrides)
+
+        expect(result).to eq([
+                               {
+                                 options: ["group-#{non_existent_group_id}", "section-123"],
+                                 due_at: 1.day.from_now
+                               }
+                             ])
+      end
+
+      it "optimizes database queries by batching group lookups" do
+        overrides = [
+          {
+            options: ["group-#{non_collaborative_group.id}"],
+            due_at: 1.day.from_now
+          },
+          {
+            options: ["group-#{another_non_collaborative_group.id}"],
+            due_at: 2.days.from_now
+          }
+        ]
+
+        expect(Group).to receive(:non_collaborative).once.and_call_original
+
+        presenter.convert_non_collaborative_groups_to_tags(overrides)
+      end
+
+      it "preserves all other override properties" do
+        custom_property = "custom_value"
+        overrides = [
+          {
+            options: ["group-#{non_collaborative_group.id}"],
+            due_at: 1.day.from_now,
+            lock_at: 2.days.from_now,
+            unlock_at: 1.day.ago,
+            custom_property:
+          }
+        ]
+
+        result = presenter.convert_non_collaborative_groups_to_tags(overrides)
+
+        expect(result.first[:custom_property]).to eq(custom_property)
+        expect(result.first[:due_at]).to eq(overrides.first[:due_at])
+        expect(result.first[:lock_at]).to eq(overrides.first[:lock_at])
+        expect(result.first[:unlock_at]).to eq(overrides.first[:unlock_at])
+      end
+    end
+
+    describe "#convert_non_collaborative_groups_to_tags_v2" do
+      it "returns empty array when given empty overrides" do
+        result = presenter.convert_non_collaborative_groups_to_tags_v2([])
+        expect(result).to eq([])
+      end
+
+      it "converts non-collaborative groups to tags" do
+        overrides = [
+          {
+            set_type: "Group",
+            set_id: non_collaborative_group.id,
+            due_at: 1.day.from_now
+          }
+        ]
+
+        result = presenter.convert_non_collaborative_groups_to_tags_v2(overrides)
+
+        expect(result.first[:set_type]).to eq("Tag")
+        expect(result.first[:set_id]).to eq(non_collaborative_group.id)
+      end
+
+      it "leaves collaborative groups unchanged" do
+        overrides = [
+          {
+            set_type: "Group",
+            set_id: collaborative_group.id,
+            due_at: 1.day.from_now
+          }
+        ]
+
+        result = presenter.convert_non_collaborative_groups_to_tags_v2(overrides)
+
+        expect(result.first[:set_type]).to eq("Group")
+        expect(result.first[:set_id]).to eq(collaborative_group.id)
+      end
+
+      it "handles mixed override types correctly" do
+        section = course.course_sections.create!(name: "Test Section")
+        overrides = [
+          {
+            set_type: "Group",
+            set_id: non_collaborative_group.id,
+            due_at: 1.day.from_now
+          },
+          {
+            set_type: "Group",
+            set_id: collaborative_group.id,
+            due_at: 2.days.from_now
+          },
+          {
+            set_type: "CourseSection",
+            set_id: section.id,
+            due_at: 3.days.from_now
+          }
+        ]
+
+        result = presenter.convert_non_collaborative_groups_to_tags_v2(overrides)
+
+        expect(result[0][:set_type]).to eq("Tag") # non-collaborative group converted
+        expect(result[1][:set_type]).to eq("Group") # collaborative group unchanged
+        expect(result[2][:set_type]).to eq("CourseSection") # section unchanged
+      end
+
+      it "preserves all other override attributes" do
+        due_date = 1.day.from_now
+        overrides = [
+          {
+            set_type: "Group",
+            set_id: non_collaborative_group.id,
+            due_at: due_date,
+            unlock_at: 1.hour.ago,
+            lock_at: 2.days.from_now,
+            title: "Test Override"
+          }
+        ]
+
+        result = presenter.convert_non_collaborative_groups_to_tags_v2(overrides)
+
+        expect(result.first[:set_type]).to eq("Tag")
+        expect(result.first[:set_id]).to eq(non_collaborative_group.id)
+        expect(result.first[:due_at]).to eq(due_date)
+        expect(result.first[:unlock_at]).to eq(overrides.first[:unlock_at])
+        expect(result.first[:lock_at]).to eq(overrides.first[:lock_at])
+        expect(result.first[:title]).to eq("Test Override")
+      end
+
+      it "handles non-existent group IDs gracefully" do
+        non_existent_id = Group.maximum(:id).to_i + 1
+        overrides = [
+          {
+            set_type: "Group",
+            set_id: non_existent_id,
+            due_at: 1.day.from_now
+          }
+        ]
+
+        result = presenter.convert_non_collaborative_groups_to_tags_v2(overrides)
+
+        expect(result.first[:set_type]).to eq("Group") # unchanged since group doesn't exist
+        expect(result.first[:set_id]).to eq(non_existent_id)
+      end
+
+      it "ignores non-Group override types" do
+        section = course.course_sections.create!(name: "Test Section")
+        overrides = [
+          {
+            set_type: "CourseSection",
+            set_id: section.id,
+            due_at: 1.day.from_now
+          },
+          {
+            set_type: "Course",
+            set_id: course.id,
+            due_at: 2.days.from_now
+          }
+        ]
+
+        result = presenter.convert_non_collaborative_groups_to_tags_v2(overrides)
+
+        expect(result[0][:set_type]).to eq("CourseSection")
+        expect(result[1][:set_type]).to eq("Course")
       end
     end
   end
